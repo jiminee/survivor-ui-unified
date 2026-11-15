@@ -22,3 +22,5 @@ SurvivorUI/Fonts/*
 SurvivorUI/Media/
 # The installer is built by installer\build.bat and attached to releases
 installer/*.exe
+# macOS Finder metadata
+.DS_Store
