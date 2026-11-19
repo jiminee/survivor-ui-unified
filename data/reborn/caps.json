@@ -1,0 +1,7 @@
+[
+{"key":"cdr","name":"Cooldown reduction","percent":80,"text":"The most cooldown reduction that counts: a spell's cooldown never gets shorter than what is left of its base.","raised_by":[]},
+{"key":"crit","name":"Critical strike chance","percent":100,"text":"The most critical strike chance a hero can have, whatever adds to it.","raised_by":[]},
+{"key":"red","name":"Damage reduction","percent":60,"text":"The most damage reduction a hero can have, whatever adds to it.","raised_by":[{"class":"warrior","talent":"titan","name":"Titan","percent":10}]},
+{"key":"echo","name":"Chance to cast again","percent":100,"text":"The most chance to cast a spell again a hero can have: at the cap every cast goes off twice, never a third time.","raised_by":[]},
+{"key":"haste","name":"Haste buff","percent":60,"text":"The most a haste buff can take off a cooldown, whatever grows it.","raised_by":[]}
+]
