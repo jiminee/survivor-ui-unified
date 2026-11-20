@@ -685,3 +685,17 @@ bannerEvents:SetScript("OnEvent", function()
 		end
 	end
 end)
+
+-- Poll periodically because Reborn may update lair data without the legacy addon event.
+local lairPoll = CreateFrame("Frame")
+local lairPollElapsed = 0
+
+lairPoll:SetScript("OnUpdate", function(self, elapsed)
+	lairPollElapsed = lairPollElapsed + (elapsed or 0)
+
+	-- Check twice per second rather than on every frame.
+	if lairPollElapsed >= 0.5 then
+		lairPollElapsed = 0
+		CheckLairs()
+	end
+end)

@@ -399,6 +399,11 @@ local function Row(index)
 			GameTooltip:SetPoint("TOPRIGHT", this, "TOPLEFT", -((this:GetLeft() or 0) - (list:GetLeft() or 0)) - 6, 0)
 		end
 		GameTooltip:SetAction(this.actionSlot)
+		-- Keep the Build List tooltip above panels during card selection.
+		GameTooltip:SetFrameStrata("TOOLTIP")
+		GameTooltip:SetFrameLevel(1000)
+		-- Restore full opacity if card selection has faded the shared tooltip.
+		GameTooltip:SetAlpha(1)
 		GameTooltip:Show()
 	end)
 	row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1594,6 +1599,20 @@ local GEAR_PAINT = {
 	empty = { fill = 0.06, edge = 0.15, plain = true },
 }
 local PLAIN = { 0.5, 0.5, 0.55 }
+-- Reborn's rarity values and the original Jewelry worn preview's colors.
+-- Common has no rarity color, so it uses the addon's neutral gray.
+local REBORN_GEAR_COLORS = {
+    [0] = PLAIN,
+    [1] = { 0.12, 1, 0 },       -- Uncommon: green
+    [2] = { 0, 0.44, 0.87 },    -- Rare: blue
+    [3] = { 0.64, 0.21, 0.93 }, -- Epic: purple
+    [4] = { 1, 0.5, 0 },        -- Legendary: orange
+}
+-- Return the color for a Reborn jewelry piece, using neutral gray if unknown.
+local function RebornGearColor(piece)
+    local color = REBORN_GEAR_COLORS[tonumber(piece.rarity) or 0] or PLAIN
+    return color[1], color[2], color[3]
+end
 -- For the options' preview: the panel's measures and its looks.
 SurvivorUI_BUILD_LOOK.gear = { top = GEAR_TOP, row = GEAR_ROW, slots = table.getn(GEAR_SLOTS), paint = GEAR_PAINT, plain = PLAIN }
 
@@ -1687,7 +1706,16 @@ for index = 1, table.getn(GEAR_SLOTS) do
 
 	line:EnableMouse(true)
 	line:SetScript("OnEnter", function()
-		if this.slot and GetInventoryItemLink("player", this.slot) then
+		-- Reborn keeps worn jewelry in AZS_GEAR rather than inventory slots.
+		if this.rebornGear then
+			GameTooltip:SetOwner(this, "ANCHOR_LEFT")
+			GameTooltip:ClearLines()
+			GameTooltip:AddLine(this.rebornGear.name or "?")
+			if this.rebornGear.text and this.rebornGear.text ~= "" then
+				GameTooltip:AddLine(this.rebornGear.text, 1, 1, 1, true)
+			end
+			GameTooltip:Show()
+		elseif this.slot and GetInventoryItemLink("player", this.slot) then
 			GameTooltip:SetOwner(this, "ANCHOR_LEFT")
 			GameTooltip:SetInventoryItem("player", this.slot)
 			GameTooltip:Show()
@@ -1909,21 +1937,127 @@ local function PlaceGear(line, place)
 	end
 end
 
+-- Reborn exposes worn jewelry as AZS_GEAR records, not character inventory links.
+-- Rebuild the five display positions in the same order as the character pane.
+local function RebornGearRows()
+	local rows, rings, trinkets = {}, {}, {}
+	for index = 1, table.getn(AZS_GEAR) do
+		local piece = AZS_GEAR[index]
+		if type(piece) == "table" then
+			if piece.slot == "amulet" then
+				rows[1] = piece
+			elseif piece.slot == "ring" then
+				table.insert(rings, piece)
+			elseif piece.slot == "trinket" then
+				table.insert(trinkets, piece)
+			end
+		end
+	end
+
+	rows[2], rows[3] = rings[1], rings[2]
+	rows[4], rows[5] = trinkets[1], trinkets[2]
+	return rows
+end
+
+-- Convert Reborn's full bonus sentence into the same short tags as item tooltips.
+local function RebornGearTags(piece)
+	local text, lines = piece.text or "", {}
+	local from = 1
+	while from <= string.len(text) do
+		local at = string.find(text, ". ", from, true)
+		if at then
+			table.insert(lines, string.lower(EnglishLine(string.sub(text, from, at - 1))))
+			from = at + 2
+		else
+			table.insert(lines, string.lower(EnglishLine(string.sub(text, from))))
+			break
+		end
+	end
+	return TagsOf(lines)
+end
+
 local function DrawGear()
 	worn.title:SetText(SurvivorUI_T("Jewelry"))
 	local db = Settings()
 	local paint = GEAR_PAINT[db.jewelryColor or "row"] or GEAR_PAINT.row
+	-- AZS_GEAR is authoritative in Reborn; keep the original inventory path otherwise.
+	local reborn = Running() and type(AZS_GEAR) == "table" and RebornGearRows() or nil
 	local shown = 0
 	for index = 1, table.getn(GEAR_SLOTS) do
 		local slot, label = GEAR_SLOTS[index][1], GEAR_SLOTS[index][2]
 		local line = gearLines[index]
 		line.slot = slot
-		local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
-		if link or db.jewelryEmpty ~= false then
+		local piece = reborn and reborn[index]
+		line.rebornGear = piece
+		local link = not reborn and GetInventoryItemLink and GetInventoryItemLink("player", slot)
+		if piece or link or db.jewelryEmpty ~= false then
 			shown = shown + 1
 			PlaceGear(line, shown)
 		end
-		if link then
+
+		if piece then
+			-- Read the jewelry name and its bonuses from Reborn's gear record.
+			local name = SurvivorUI_Native(piece.name or "?")
+			local normalized = { tags = RebornGearTags(piece) }
+
+			-- Keep the existing choice between the piece's name and its slot/stats.
+			if db.jewelryNames then
+				GearText(line, GearWords(label, nil, name), "", true)
+			else
+				local left, right = GearWords(label, normalized)
+				GearText(line, left, right)
+			end
+
+			-- Get the color from Reborn's rarity value.
+			local r, g, b = RebornGearColor(piece)
+
+			-- Apply the selected Rarity Color display mode.
+			if paint.plain then
+				-- "The words" and "None" use a neutral row background.
+				PaintGear(line, PLAIN[1], PLAIN[2], PLAIN[3], paint.fill, paint.edge)
+			else
+				-- "The row" uses the piece's actual rarity color.
+				PaintGear(line, r, g, b, paint.fill, paint.edge)
+			end
+
+			-- Only "The words" mode colors the text by rarity.
+			if not paint.words then
+				r, g, b = 1, 1, 1
+			end
+
+			-- Apply the selected color to both text fields.
+			line.label:SetTextColor(r, g, b)
+			line.tags:SetTextColor(r, g, b)
+			line:Show()
+		elseif link then
+			-- Preserve the original inventory-item coloring behavior.
+			local r, g, b = Quality(link)
+
+			-- Keep the existing choice between the item's name and its stats.
+			if db.jewelryNames then
+				local _, _, name = string.find(link, "%[(.-)%]")
+				GearText(line, GearWords(label, nil, name), "", true)
+			else
+				local left, right = GearWords(label, ReadPiece(slot, link))
+				GearText(line, left, right)
+			end
+
+			-- Apply the selected display mode using the inventory item's quality.
+			if paint.plain then
+				PaintGear(line, PLAIN[1], PLAIN[2], PLAIN[3], paint.fill, paint.edge)
+			else
+				PaintGear(line, r, g, b, paint.fill, paint.edge)
+			end
+
+			-- Only "The words" mode colors the text by quality.
+			if not paint.words then
+				r, g, b = 1, 1, 1
+			end
+
+			line.label:SetTextColor(r, g, b)
+			line.tags:SetTextColor(r, g, b)
+			line:Show()
+		elseif link then
 			local r, g, b = Quality(link)
 			if db.jewelryNames then
 				local _, _, name = string.find(link, "%[(.-)%]")
@@ -1932,14 +2066,23 @@ local function DrawGear()
 				local left, right = GearWords(label, ReadPiece(slot, link))
 				GearText(line, left, right)
 			end
+			-- Get this jewelry piece's actual Reborn rarity color.
+			local r, g, b = RebornGearColor(piece)
+
+			-- Apply the selected Rarity Color display mode.
 			if paint.plain then
+				-- "The words" and "None": use the neutral row background.
 				PaintGear(line, PLAIN[1], PLAIN[2], PLAIN[3], paint.fill, paint.edge)
 			else
+				-- "The row": fill the row with the piece's rarity color.
 				PaintGear(line, r, g, b, paint.fill, paint.edge)
 			end
+
+			-- Only "The words" colors the text by rarity.
 			if not paint.words then
 				r, g, b = 1, 1, 1
 			end
+
 			line.label:SetTextColor(r, g, b)
 			line.tags:SetTextColor(r, g, b)
 			line:Show()

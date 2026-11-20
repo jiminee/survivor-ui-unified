@@ -68,7 +68,7 @@ local function Short(value)
 end
 
 local function Playing()
-	if not (AZS_GetPhase and AZS_UNITS) then
+	if not (AZS_GetPhase and SurvivorUI_Units) then
 		return false
 	end
 	local phase = AZS_GetPhase()
@@ -788,8 +788,9 @@ local function Update()
 	if settings.bossBars and Playing() then
 		local shape = Shape(SHAPE)
 		local picked = {}
-		for index = 1, table.getn(AZS_UNITS) do
-			local unit = AZS_UNITS[index]
+		local units = SurvivorUI_Units()
+		for index = 1, table.getn(units) do
+			local unit = units[index]
 			if Wanted(unit, shape) then
 				table.insert(picked, unit)
 			end

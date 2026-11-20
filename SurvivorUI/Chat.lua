@@ -30,6 +30,9 @@ local LOWEST = 34               -- the chat's foot over the screen's: room for t
 local FILL = { 0.035, 0.035, 0.045 }
 local DIM = { 0.55, 0.55, 0.60 }
 local LIT = { 0.92, 0.92, 0.92 }
+-- Track whether the mouse is over the chat text area or the tab strip.
+local panelHover = false
+local tabAreaHover = false
 
 local function Settings()
 	SurvivorUIDB = SurvivorUIDB or {}
@@ -110,7 +113,7 @@ end
 ------------------------------------------------------------------------------
 -- The pieces.
 
-local panel, rule, underline, copy, grip
+local panel, rule, underline, copy, grip, tabHover
 local tabs = {}
 local unread = {}               -- [window name] = true: a line came to it unseen
 local hider = CreateFrame("Frame")
@@ -118,6 +121,14 @@ hider:Hide()
 
 local function Shown()
 	return SELECTED_DOCK_FRAME or DEFAULT_CHAT_FRAME or ChatFrame1
+end
+
+-- Return the edit box belonging to the currently selected chat window.
+-- Fall back to ChatFrame1EditBox for clients without a selected-frame reference.
+local function GetChatEditBox()
+    return (SELECTED_CHAT_FRAME and SELECTED_CHAT_FRAME.editBox)
+		or getglobal("ChatFrame1EditBox")
+		or ChatFrameEditBox
 end
 
 -- A box's four sides, one pixel each, made on a frame round it or round one
@@ -151,16 +162,24 @@ local function ColorEdges(sides, r, g, b, a)
 	end
 end
 
+
 local function Paint()
 	if not panel then
 		return
 	end
+
 	local accent = SurvivorUI_ACCENT or { 1, 0.82, 0 }
 	local shown = Shown()
+	local showTabs = panelHover or tabAreaHover
+
 	underline:Hide()
+
 	for index = 1, table.getn(tabs) do
 		local tab = tabs[index]
-		if tab:IsShown() then
+
+		if showTabs and tab.window then
+			tab:Show()
+
 			local color = DIM
 			if tab.window == shown then
 				color = accent
@@ -172,16 +191,21 @@ local function Paint()
 			elseif tab.hover or unread[tab.window:GetName()] then
 				color = LIT
 			end
+
 			tab.text:SetTextColor(color[1], color[2], color[3])
+
 			if unread[tab.window:GetName()] and tab.window ~= shown then
 				tab.dot:SetVertexColor(accent[1], accent[2], accent[3], 1)
 				tab.dot:Show()
 			else
 				tab.dot:Hide()
 			end
+		else
+			tab:Hide()
 		end
 	end
 end
+
 
 -- No backgrounds (the options' No backgrounds, Experimental), the chat not
 -- kept there: the Panel look's ground, edges and tabs' rule away, the text on
@@ -202,10 +226,12 @@ local function Strength()
 	local edged = (SurvivorUI_ChatLocked() or bare) and 0 or 1
 	ColorEdges(panel.edges, 0, 0, 0, math.min(1, alpha + 0.15) * edged)
 	rule:SetVertexColor(1, 1, 1, 0.07 * alpha * edged)
-	local edit = ChatFrameEditBox
-	if edit and edit.survivorBack and edit.survivorEdges then
-		edit.survivorBack:SetVertexColor(FILL[1], FILL[2], FILL[3], math.max(alpha, 0.92))
-		ColorEdges(edit.survivorEdges, 0, 0, 0, 1)
+	-- Match the input field to the panel while preserving focus-based transparency.
+	local edit = GetChatEditBox()
+	if edit and edit.survivorBack then
+		local focused = edit.survivorEditFocused
+		local inputAlpha = focused and math.max(alpha, 0.92) or 0
+		edit.survivorBack:SetVertexColor(FILL[1], FILL[2], FILL[3], inputAlpha)
 	end
 end
 -- Painted again as the options change No backgrounds (Options.lua).
@@ -358,7 +384,7 @@ end
 -- low the box would leave the screen has it over it instead, looked at each
 -- time it opens.
 local function PlaceEdit()
-	local edit = ChatFrameEditBox
+	local edit = GetChatEditBox()
 	if not (edit and edit.survivorBack) then
 		return
 	end
@@ -379,16 +405,13 @@ local function PlaceEdit()
 end
 
 local function DressEdit(onPanel)
-	local edit = ChatFrameEditBox
+	local edit = GetChatEditBox()
 	if not edit then
 		return
 	end
 	if not edit.survivorBack then
 		-- SurvivorUI.lua's StyleChat makes it; the panel needs it from here on.
 		return
-	end
-	if not edit.survivorEdges then
-		edit.survivorEdges = Edges(edit, "BORDER", edit.survivorBack)
 	end
 	-- The game's art has a middle piece with no name, between its Left and
 	-- Right: known by its file.
@@ -397,7 +420,9 @@ local function DressEdit(onPanel)
 		local region = regions[index]
 		local file = region.GetTexture and region:GetTexture()
 		if type(file) == "string" and string.find(string.lower(file), "chatinputborder", 1, true) then
-			region:SetTexture("")
+			-- Remove and hide both normal and focused stock input-border artwork.
+			region:SetTexture(nil)
+			region:Hide()
 		end
 	end
 	local size = tonumber(Settings().chatSize) or 10
@@ -408,9 +433,9 @@ local function DressEdit(onPanel)
 	end
 	-- The field is the box less 5 at its top and foot.
 	edit:SetHeight(size + 20)
+	-- Keep the dark translucent background without adding a decorative border.
 	if not onPanel then
 		edit.survivorBack:SetVertexColor(0.04, 0.04, 0.06, 0.8)
-		ColorEdges(edit.survivorEdges, 0, 0, 0, 0)
 	end
 	if not edit.survivorPlaced then
 		edit.survivorPlaced = true
@@ -703,6 +728,11 @@ local function Build()
 	rule:SetPoint("TOPLEFT", panel, "TOPLEFT", 1, -(HEAD + 1))
 	rule:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -1, -(HEAD + 1))
 	rule:SetHeight(1)
+	-- Invisible region used to detect the mouse over the tab row.
+	-- Mouse position is checked by the panel's OnUpdate handler.
+	tabHover = CreateFrame("Frame", nil, panel)
+	tabHover:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, 0)
+	tabHover:SetPoint("BOTTOMRIGHT", panel, "TOPRIGHT", 0, -HEAD)
 	underline = panel:CreateTexture(nil, "ARTWORK")
 	underline:SetTexture(FLAT)
 	underline:SetHeight(1)
@@ -741,13 +771,35 @@ local function Build()
 			end
 		end
 	end
-	-- Once a second, for what reaches no hook: the chat filter switched, a
-	-- window renamed from its menu.
-	local wait = 0
+	-- Check mouse position independently of frame mouse events.
+	-- This works even though the chat window sits above the panel.
+	local refreshWait = 0
+	local hoverWait = 0
+
 	panel:SetScript("OnUpdate", function()
-		wait = wait + arg1
-		if wait >= 1 then
-			wait = 0
+		local elapsed = arg1 or 0
+
+		-- Check hover states 20 times per second.
+		hoverWait = hoverWait + elapsed
+		if hoverWait >= 0.05 then
+			hoverWait = 0
+
+			-- The chat text area and tab row have separate bounds.
+			local overChat = MouseIsOver and MouseIsOver(ChatFrame1) or false
+			local overTabs = MouseIsOver and tabHover and MouseIsOver(tabHover) or false
+
+			-- Only repaint when the mouse changes areas.
+			if overChat ~= panelHover or overTabs ~= tabAreaHover then
+				panelHover = overChat
+				tabAreaHover = overTabs
+				Paint()
+			end
+		end
+
+		-- Refresh occasionally for renamed or newly docked windows.
+		refreshWait = refreshWait + elapsed
+		if refreshWait >= 1 then
+			refreshWait = 0
 			Refresh()
 		end
 	end)

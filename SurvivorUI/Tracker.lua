@@ -22,6 +22,10 @@ local FONT_BUMP = SurvivorUI_FONT_BUMP or 0
 
 local WIDTH = 220
 local BOSS_SLOTS = 5             -- lines kept for bosses, more if the zone has more
+local BOSS_ROW_GAP = 1           -- breathing room after every boss-related row
+local TIMELINE_GAP = 6           -- space between the next-boss row and the timeline
+local TIMELINE_HEIGHT = 6        -- one thickness in campaign and Endless
+local TIMELINE_SLOT = 13         -- shared vertical space reserved for the bar and pip area
 
 local function Settings()
 	SurvivorUIDB = SurvivorUIDB or {}
@@ -145,6 +149,10 @@ head.zone = HeadText(12, nil, "LEFT")
 head.zone:SetHeight(14)
 head.state = HeadText(9, nil, "RIGHT")
 head.clock = HeadText(18, "THICKOUTLINE")
+-- Reborn's campaign uses Rift progress, not a clock schedule; these labels
+-- identify the next boss and show the server-reported progress percentage.
+head.riftTitle = HeadText(9, nil, "LEFT")
+head.riftValue = HeadText(9, nil, "RIGHT")
 
 -- Left of the clock, a coin for the next cache, drawn as metal (a reeded
 -- rim, a star in relief): gold when the gold carried pays for the cache
@@ -532,16 +540,21 @@ end
 -- The bosses.
 
 local lastSeconds
+local riftCompleted             -- stays full after 100% until that boss is defeated
+local riftBossKey                -- the scheduled boss whose appearance completed this Rift
+local riftBossName               -- remembered so the optional boss stays listed after death
+local riftBossDefeated            -- latched once the Rift boss is no longer alive
 local bossSeenUp = {}             -- [boss] = true once seen alive
 local bossKilled = {}             -- [boss] = the run second it was seen to fall
 
 -- The boss alive under this name, for its health.
 local function LiveBoss(name)
-	if not AZS_UNITS then
+	if not SurvivorUI_Units then
 		return nil
 	end
-	for index = 1, table.getn(AZS_UNITS) do
-		local unit = AZS_UNITS[index]
+	local units = SurvivorUI_Units()
+	for index = 1, table.getn(units) do
+		local unit = units[index]
 		local kind = Field(unit, "kind", 1)
 		if (kind == "boss" or kind == "final") and Field(unit, "name", 3) == name then
 			return unit
@@ -644,13 +657,26 @@ end
 -- time; the next to come says how long. In endless mode the game brings the
 -- zone's bosses back on these same lines: frozen, each stays as it stood at
 -- the victory, slain at the second it first fell.
-local function FillBossLine(line, entry, index, seconds, isNext, frozen)
+local function FillBossLine(line, entry, index, seconds, isNext, frozen, reborn)
 	local name = Field(entry, "name", 3) or "?"
 	local at = Num(Field(entry, "at", 2))
 	local state = Field(entry, "state", 5) or "due"
 	local key = index..name
+	local unit = LiveBoss(name)
 	if frozen then
-		state = "dead"
+		-- In either Endless mode, the zone bosses return one at a time.
+		-- The schedule remains frozen at victory, so use live unit presence to
+		-- show the returning boss's health instead of leaving every row defeated.
+		if unit then
+			state = "up"
+			bossSeenUp[key] = true
+		else
+			state = "dead"
+			-- Original Endless retains the actual time this repeat boss fell.
+			if bossSeenUp[key] and not bossKilled[key] then
+				bossKilled[key] = seconds
+			end
+		end
 	elseif state == "up" then
 		bossSeenUp[key] = true
 	elseif state == "dead" and bossSeenUp[key] and not bossKilled[key] then
@@ -665,8 +691,11 @@ local function FillBossLine(line, entry, index, seconds, isNext, frozen)
 	if state == "dead" then
 		local color = STATE_COLORS.dead
 		line.name:SetTextColor(color[1], color[2], color[3])
-		-- The second it came, and the second it fell when that was seen.
-		if bossKilled[key] then
+		-- Reborn's Rift bosses have no fixed arrival second to display.
+		-- Keep the original scheduled-time and kill-time detail unchanged.
+		if reborn then
+			line.time:SetText(SurvivorUI_T("Defeated"))
+		elseif bossKilled[key] then
 			line.time:SetText("|cff8a8a8a"..Clock(at).."  /|r  "..Clock(bossKilled[key]))
 		else
 			line.time:SetText(Clock(at))
@@ -676,14 +705,17 @@ local function FillBossLine(line, entry, index, seconds, isNext, frozen)
 		local color = STATE_COLORS.up
 		line.name:SetTextColor(color[1], color[2], color[3])
 		local share = ""
-		local unit = LiveBoss(name)
 		if unit then
 			local hpm = Num(Field(unit, "hpm", 5))
 			if hpm > 0 then
 				share = math.floor(Num(Field(unit, "hp", 4)) / hpm * 100 + 0.5).."%   "
 			end
 		end
-		line.time:SetText("|cffff8c40"..share.."|r"..Clock(at))
+		if reborn then
+			line.time:SetText("|cffff8c40"..share.."|r"..SurvivorUI_T("Alive"))
+		else
+			line.time:SetText("|cffff8c40"..share.."|r"..Clock(at))
+		end
 		line.time:SetTextColor(1, 1, 1)
 		-- In place of its boss bar: its health filling the line, the line a
 		-- button that targets it.
@@ -708,7 +740,10 @@ local function FillBossLine(line, entry, index, seconds, isNext, frozen)
 	else
 		local color = isNext and STATE_COLORS.next or WAITING
 		line.name:SetTextColor(color[1], color[2], color[3])
-		if isNext then
+		if reborn then
+			-- Reborn bosses have no fixed arrival times in either campaign or endless.
+			line.time:SetText(isNext and "|cffffd24d"..SurvivorUI_T("Next").."|r" or "")
+		elseif isNext then
 			line.time:SetText("|cffffd24d"..SurvivorUI_TF("in {1}", Clock(at - seconds)).."|r   "..Clock(at))
 		else
 			line.time:SetText(Clock(at))
@@ -719,11 +754,9 @@ local function FillBossLine(line, entry, index, seconds, isNext, frozen)
 end
 
 ------------------------------------------------------------------------------
--- The elites alive (AZS_UNITS), under the guardians: a small bar each, its
--- health in the fight's orange. The game tells of no fight but the health, so
--- one that has taken a hit is bright, one still whole dim. Eight fit (4 to 12,
--- as chosen): the hurt first, the lowest leftmost, then the ones seen longest;
--- the rest only in the count. A click targets one.
+-- The elites alive, under the guardians: in the original API, a small bar
+-- each, its health in the fight's orange. Reborn reports their live count but
+-- not per-elite health, so its version keeps the count and the same option.
 
 local ELITE_GAP, ELITE_HEIGHT = 2, 7
 
@@ -737,6 +770,109 @@ local ELITE_COLOR = { 0.35, 1.00, 0.20 }
 
 local function TrackerElites()
 	return not (SurvivorUIDB and SurvivorUIDB.trackerElites == false)
+end
+
+------------------------------------------------------------------------------
+-- Reborn's optional Rift boss: unlike the zone's scheduled bosses, it has
+-- its own unit kind and is shown in a separate health section beneath them.
+-- The original game has no such unit kind, and this section is Reborn-only.
+head.riftBossTitle = HeadText(9, nil, "LEFT")
+head.riftBossTitle:SetTextColor(0.72, 0.55, 0.88)
+head.riftBossTitle:SetText(SurvivorUI_T("Rift boss"))
+head.riftBossLine = CreateFrame("Button", nil, head)
+head.riftBossLine:SetWidth(WIDTH)
+head.riftBossLine:SetHeight(13)
+head.riftBossLine.backing = head.riftBossLine:CreateTexture(nil, "BACKGROUND")
+head.riftBossLine.backing:SetTexture(FLAT)
+head.riftBossLine.backing:SetAllPoints(head.riftBossLine)
+head.riftBossLine.backing:SetVertexColor(0.12, 0.12, 0.15, 0.9)
+head.riftBossLine.fill = head.riftBossLine:CreateTexture(nil, "BORDER")
+head.riftBossLine.fill:SetTexture(FLAT)
+head.riftBossLine.fill:SetPoint("TOPLEFT", head.riftBossLine, "TOPLEFT", 0, 0)
+head.riftBossLine.fill:SetHeight(13)
+head.riftBossLine.name = head.riftBossLine:CreateFontString(nil, "OVERLAY")
+head.riftBossLine.name:SetFont(SurvivorUI_FONT, 9 + FONT_BUMP, "OUTLINE")
+head.riftBossLine.name:SetPoint("LEFT", head.riftBossLine, "LEFT", 2, 0)
+head.riftBossLine.name:SetJustifyH("LEFT")
+head.riftBossLine.health = head.riftBossLine:CreateFontString(nil, "OVERLAY")
+head.riftBossLine.health:SetFont(SurvivorUI_FONT, 9 + FONT_BUMP, "OUTLINE")
+head.riftBossLine.health:SetPoint("RIGHT", head.riftBossLine, "RIGHT", -2, 0)
+head.riftBossLine.health:SetJustifyH("RIGHT")
+head.riftBossLine:SetScript("OnClick", function()
+	if this.target and TargetByName then
+		TargetByName(this.target, true)
+	end
+end)
+head.riftBossLine:Hide()
+head.riftBossTitle:Hide()
+
+-- Keep Reborn's optional Rift boss in the list after its live unit vanishes.
+-- AZS_UNITS supplies the live name and health; the first disappearance after
+-- seeing that unit marks the encounter defeated, just like a fallen zone boss.
+local function RiftBossRow(y, reborn)
+	local unit
+	if reborn and SurvivorUI_Units and not riftBossDefeated then
+		local units = SurvivorUI_Units()
+		for index = 1, table.getn(units) do
+			local candidate = units[index]
+			if Field(candidate, "kind", 1) == "rift" then
+				unit = candidate
+				break
+			end
+		end
+	end
+
+	-- Remember the name while alive; a zero-health record or its later removal
+	-- permanently changes the row to the defeated state for this run.
+	if unit then
+		riftBossName = Field(unit, "name", 3) or riftBossName or SurvivorUI_T("Rift boss")
+		if Num(Field(unit, "hp", 4)) <= 0 then
+			riftBossDefeated = true
+		end
+	elseif riftBossName then
+		riftBossDefeated = true
+	end
+
+	if not reborn or not riftBossName then
+		head.riftBossTitle:Hide()
+		head.riftBossLine:Hide()
+		return y
+	end
+
+	local line = head.riftBossLine
+	line.name:SetText(riftBossName)
+	line.fill:SetWidth(0)
+	line.target = nil
+	line:EnableMouse(false)
+	if riftBossDefeated then
+		-- Match the other defeated boss rows: retain the name and show its tag.
+		-- Hide the health fill outright; setting its width to zero can leave a
+		-- thin sliver visible on some clients after the boss has been damaged.
+		line.fill:Hide()
+		local color = STATE_COLORS.dead
+		line.name:SetTextColor(color[1], color[2], color[3])
+		line.health:SetText(SurvivorUI_T("Defeated"))
+		line.health:SetTextColor(color[1], color[2], color[3])
+	else
+		local hp = Num(Field(unit, "hp", 4))
+		local hpm = Num(Field(unit, "hpm", 5))
+		local share = hpm > 0 and math.max(0, math.min(1, hp / hpm)) or 1
+		line.name:SetTextColor(1, 1, 1)
+		line.health:SetText(math.floor(share * 100 + 0.5).."%")
+		line.health:SetTextColor(1, 1, 1)
+		line.fill:SetWidth(math.max(1, WIDTH * share))
+		line.fill:Show()
+		-- Purple distinguishes this optional Rift encounter from scheduled bosses.
+		line.fill:SetVertexColor(0.62, 0.38, 0.82, 1)
+		line.target = riftBossName
+		line:EnableMouse(true)
+	end
+	head.riftBossTitle:ClearAllPoints()
+	head.riftBossTitle:SetPoint("TOPLEFT", head, "TOPLEFT", 0, y - 6)
+	head.riftBossTitle:Show()
+	y = y - 18
+	y = Put(line, y, 13)
+	return y - BOSS_ROW_GAP
 end
 
 head.eliteTitle = HeadText(9, nil, "LEFT")
@@ -794,7 +930,7 @@ local function HideElites()
 	end
 end
 
-local function EliteRow(y)
+local function EliteRow(y, game, reborn)
 	if not TrackerElites() then
 		head.eliteTitle:Hide()
 		head.eliteCount:Hide()
@@ -805,7 +941,7 @@ local function EliteRow(y)
 	end
 	local alive, present = {}, {}
 	local now = GetTime()
-	local units = AZS_UNITS or {}
+	local units = SurvivorUI_Units and SurvivorUI_Units() or {}
 	for index = 1, table.getn(units) do
 		local unit = units[index]
 		if Field(unit, "kind", 1) == "elite" then
@@ -835,6 +971,29 @@ local function EliteRow(y)
 		return a.id < b.id
 	end)
 	local total, hurt = table.getn(alive), 0
+	-- Reborn's AZS_UNITS carries bosses and the Rift, not individual elites.
+	-- Its run table still reports the live elite count, so retain the Elites
+	-- option with a count-only row rather than inventing per-elite health bars.
+	if reborn then
+		local count = math.max(0, Num(game and game.el))
+		if count == 0 and SurvivorUIDB and SurvivorUIDB.trackerElitesHide then
+			HideElites()
+			return y
+		end
+		head.eliteTitle:ClearAllPoints()
+		head.eliteTitle:SetPoint("TOPLEFT", head, "TOPLEFT", 0, y - ELITE_TOP)
+		head.eliteTitle:Show()
+		head.eliteCount:ClearAllPoints()
+		head.eliteCount:SetPoint("TOPRIGHT", head, "TOPRIGHT", 0, y - ELITE_TOP)
+		head.eliteCount:SetText(count > 0
+			and "|cffffffff"..SurvivorUI_TF("{1} alive", count).."|r"
+			or SurvivorUI_T("|cff8a8a8anone|r"))
+		head.eliteCount:Show()
+		for index = 1, table.getn(head.elites) do
+			head.elites[index]:Hide()
+		end
+		return y - ELITE_TOP - ELITE_LINE
+	end
 	-- With none alive, no row at all, when chosen; else it keeps its room.
 	if total == 0 and SurvivorUIDB and SurvivorUIDB.trackerElitesHide then
 		HideElites()
@@ -1086,6 +1245,10 @@ local function Draw(game, phase)
 	-- The clock going back means a new run: forget the last one's bosses.
 	if lastSeconds and seconds + 3 < lastSeconds then
 		bossSeenUp, bossKilled = {}, {}
+		riftCompleted = nil
+		riftBossKey = nil
+		riftBossName = nil
+		riftBossDefeated = nil
 	end
 	lastSeconds = seconds
 
@@ -1133,7 +1296,12 @@ local function Draw(game, phase)
 		length = Num(game.fin)
 	end
 	local endless = Num(game.endl) == 1
-	if endless or length <= 0 then
+	-- The Reborn API adds nbs/nbm; its run length is not an expected finish
+	-- time for the tracker. Show elapsed time alone in Reborn, while retaining
+	-- the original elapsed/length display for the original game.
+	local reborn = game.nbm ~= nil or game.nbs ~= nil
+	local riftBased = game.nbm == "rift" and not endless
+	if reborn or endless or length <= 0 then
 		head.clock:SetText(Clock(seconds))
 	else
 		head.clock:SetText(Clock(seconds).." |cff8a8a8a/|r |cffb0b0b0"..Clock(length).."|r")
@@ -1175,27 +1343,128 @@ local function Draw(game, phase)
 		coin.pays = nil
 		coin:Hide()
 	end
-	-- Room over the timeline for the next boss's countdown.
-	y = y - 12
-
-	-- The timeline: green up to now (purple in endless mode), a white cap
-	-- where now is, each boss's pip in its own color.
-	local gone = length > 0 and math.min(1, seconds / length) or 1
-	head.timeline:SetValue(gone)
+	-- Keep one reusable countdown row for Endless. It now sits above the
+	-- timeline, while its former place in the boss list remains deliberately
+	-- blank so the spacing before "Endless bosses slain" does not change.
+	local nextLine = head.nextBoss
+	if not nextLine then
+		nextLine = BossLine(table.getn(head.bosses) + 1)
+		head.bosses[table.getn(head.bosses)] = nil
+		head.nextBoss = nextLine
+		head.endlessSlain = BossLine(table.getn(head.bosses) + 1)
+		head.bosses[table.getn(head.bosses)] = nil
+	end
+	local nextIn = tonumber(game.nb) or -1
+	-- Keep the countdown row visible throughout Endless mode.
+	-- While a boss is active, show 00:00 instead of hiding the row.
 	if endless then
-		head.timeline:SetStatusBarColor(0.70, 0.40, 1.00, 1)
+		nextLine.name:SetText(SurvivorUI_T("Next boss"))
+		nextLine.name:SetTextColor(1, 1, 1)
+
+		local remaining = math.max(0, nextIn)
+		nextLine.time:SetText("|cffffd24d"..SurvivorUI_TF("in {1}", Clock(remaining)).."|r")
+
+		y = Put(nextLine, y, 13)
+		y = y - BOSS_ROW_GAP
 	else
-		head.timeline:SetStatusBarColor(0.30, 0.80, 0.35, 1)
+		nextLine:Hide()
 	end
-	if endless or gone >= 1 then
+
+	-- The original game and Reborn endless use a time-based timeline. Reborn
+	-- Keep the Endless countdown closer to its bar without changing campaign spacing.
+	if riftBased then
+		local schedule = AZS_SCHEDULE or {}
+		local nextName = game.nbn
+		if not nextName or nextName == "" then
+			for index = 1, table.getn(schedule) do
+				if Field(schedule[index], "state", 5) == "due" then
+					nextName = Field(schedule[index], "name", 3)
+					break
+				end
+			end
+		end
+		head.riftTitle:SetText(SurvivorUI_T("Next boss")..": "..(nextName or "?"))
+		head.riftTitle:ClearAllPoints()
+		-- Center the campaign label in the same 13px row used by the Endless
+		-- countdown, so their text baselines line up exactly.
+		head.riftTitle:SetPoint("LEFT", head, "TOPLEFT", 0, y - TIMELINE_SLOT / 2)
+		head.riftTitle:Show()
+		local progress = math.max(0, math.min(100, tonumber(game.rift) or 0))
+		-- Reaching 100% completes the Rift, but the game may reset its live
+		-- percentage as soon as the boss appears. Keep the bar full through the
+		-- fight instead of treating that reset as the start of a new Rift.
+		if progress >= 100 then
+			riftCompleted = true
+		end
+		-- Remember which scheduled boss appeared after this Rift completed.
+		-- Only that boss changing to dead releases the held 100% bar.
+		if riftCompleted then
+			for index = 1, table.getn(schedule) do
+				local entry = schedule[index]
+				local name = Field(entry, "name", 3) or "?"
+				local key = index..name
+				local state = Field(entry, "state", 5) or "due"
+				if state == "up" then
+					riftBossKey = key
+				elseif state == "dead" and riftBossKey == key then
+					riftCompleted = nil
+					riftBossKey = nil
+					break
+				end
+			end
+		end
+		local shownProgress = riftCompleted and 100 or progress
+		head.riftValue:SetText(string.format("%d%%", math.floor(shownProgress + 0.5)))
+		head.riftValue:SetTextColor(1, 0.82, 0.25)
+		head.riftValue:ClearAllPoints()
+		-- Keep the percentage centered on the same row as the title.
+		head.riftValue:SetPoint("RIGHT", head, "TOPRIGHT", 0, y - TIMELINE_SLOT / 2)
+		head.riftValue:Show()
+		-- Reserve the same row, row gap and shorter title-to-bar gap as Endless.
+		y = y - TIMELINE_SLOT - BOSS_ROW_GAP - TIMELINE_GAP
+		head.timeline:SetHeight(TIMELINE_HEIGHT)
+		head.timeline:SetValue(shownProgress / 100)
+		-- Use the Original campaign green for Reborn campaign Rift progress.
+		-- A completed Rift stays full but dim green until its boss is defeated.
+		if riftCompleted then
+			head.timeline:SetStatusBarColor(0.16, 0.42, 0.19, 0.78)
+			head.riftValue:SetTextColor(0.52, 0.68, 0.54)
+		else
+			head.timeline:SetStatusBarColor(0.30, 0.80, 0.35, 1)
+			head.riftValue:SetTextColor(1, 0.82, 0.25)
+		end
 		head.now:Hide()
+		y = Put(head.timeline, y, TIMELINE_SLOT)
 	else
-		head.now:ClearAllPoints()
-		head.now:SetPoint("CENTER", head.timeline, "LEFT", WIDTH * gone, 0)
-		head.now:Show()
+		-- Use the same gap, thickness and reserved slot in Endless as campaign.
+		y = y - TIMELINE_GAP
+		head.timeline:SetHeight(TIMELINE_HEIGHT)
+		head.riftTitle:Hide()
+		head.riftValue:Hide()
+		-- The timeline: green up to now (purple in endless mode), a white cap
+		-- where now is, each boss's pip in its own color.
+		local gone = length > 0 and math.min(1, seconds / length) or 1
+		-- Reborn Endless has no Rift-progress value. Keep its purple timeline
+		-- fully filled as a mode indicator; its separate boss countdown remains.
+		if reborn and endless then
+			gone = 1
+		end
+		head.timeline:SetValue(gone)
+		if endless then
+			head.timeline:SetStatusBarColor(0.70, 0.40, 1.00, 1)
+		else
+			head.timeline:SetStatusBarColor(0.30, 0.80, 0.35, 1)
+		end
+		if endless or gone >= 1 then
+			head.now:Hide()
+		else
+			head.now:ClearAllPoints()
+			head.now:SetPoint("CENTER", head.timeline, "LEFT", WIDTH * gone, 0)
+			head.now:Show()
+		end
+		-- Room under it for the pips' lower half.
+		y = Put(head.timeline, y, TIMELINE_SLOT)
 	end
-	-- Room under it for the pips' lower half.
-	y = Put(head.timeline, y, 13)
 
 	local schedule = AZS_SCHEDULE or {}
 	local count = table.getn(schedule)
@@ -1216,55 +1485,56 @@ local function Draw(game, phase)
 		end
 		local final = Num(Field(entry, "final", 4)) == 1
 		local at = Num(Field(entry, "at", 2))
-		local pip = head.ticks[index]
-		if not pip then
-			pip = SurvivorUI_NewPip(head.timeline)
-			head.ticks[index] = pip
+		-- Reborn uses its own run progression (Rift in campaign, time in
+		-- endless), not the Original game's boss-position diamonds. Keep those
+		-- markers exclusive to Original so the two trackers cannot be confused.
+		if not reborn then
+			local pip = head.ticks[index]
+			if not pip then
+				pip = SurvivorUI_NewPip(head.timeline)
+				head.ticks[index] = pip
+			end
+			local spot = length > 0 and WIDTH * math.min(1, at / length) or WIDTH
+			SurvivorUI_PaintPip(pip, isNext and "next" or state, final)
+			pip:ClearAllPoints()
+			pip:SetPoint("CENTER", head.timeline, "LEFT", spot, 0)
+			pip:Show()
+			-- Over the next boss's pip only, the time until it comes.
+			SurvivorUI_PipCountdown(pip, isNext and at > seconds and Clock(at - seconds) or nil, spot, WIDTH)
 		end
-		local spot = length > 0 and WIDTH * math.min(1, at / length) or WIDTH
-		SurvivorUI_PaintPip(pip, isNext and "next" or state, final)
-		pip:ClearAllPoints()
-		pip:SetPoint("CENTER", head.timeline, "LEFT", spot, 0)
-		pip:Show()
-		-- Over the next boss's pip only, the time until it comes.
-		SurvivorUI_PipCountdown(pip, isNext and at > seconds and Clock(at - seconds) or nil, spot, WIDTH)
 
 		local line = BossLine(index)
-		FillBossLine(line, entry, index, seconds, isNext, endless)
+		FillBossLine(line, entry, index, seconds, isNext, endless, reborn)
 		y = Put(line, y, 13)
+		y = y - BOSS_ROW_GAP
 	end
-	for index = count + 1, table.getn(head.ticks) do
-		head.ticks[index]:Hide()
+	if reborn then
+		-- No Original-game boss diamonds in either Reborn campaign or endless.
+		for index = 1, table.getn(head.ticks) do
+			head.ticks[index]:Hide()
+		end
+	else
+		for index = count + 1, table.getn(head.ticks) do
+			head.ticks[index]:Hide()
+		end
 	end
 	for index = count + 1, table.getn(head.bosses) do
 		head.bosses[index]:Hide()
 	end
-	-- Empty lines keep their room.
-	y = y - (slots - count) * 13
+	-- Empty slots keep their room, including the same gap as visible boss rows.
+	y = y - (slots - count) * (13 + BOSS_ROW_GAP)
 
 	-- Endless mode: the schedule is spent and bosses return on a timer, so one
 	-- more line, kept all run long, says when the next comes (not which: the
 	-- game does not say), and in endless mode one under it, the bosses slain
 	-- since it began.
-	local nextLine = head.nextBoss
-	if not nextLine then
-		nextLine = BossLine(table.getn(head.bosses) + 1)
-		head.bosses[table.getn(head.bosses)] = nil
-		head.nextBoss = nextLine
-		head.endlessSlain = BossLine(table.getn(head.bosses) + 1)
-		head.bosses[table.getn(head.bosses)] = nil
-	end
-	local nextIn = tonumber(game.nb) or -1
-	if endless and nextIn >= 0 then
-		nextLine.name:SetText(SurvivorUI_T("Next boss"))
-		nextLine.name:SetTextColor(1, 1, 1)
-		nextLine.time:SetText("|cffffd24d"..SurvivorUI_TF("in {1}", Clock(nextIn)).."|r")
-		y = Put(nextLine, y, 13)
-	else
-		nextLine:Hide()
-		if not tight then
-			y = y - 13
-		end
+	-- Leave the former countdown position empty in both Endless versions.
+	-- This preserves the established separation before the bosses-slain row.
+	if endless then
+		y = y - (13 + BOSS_ROW_GAP)
+	elseif not tight then
+		-- Preserve the existing empty slot in non-compact campaign layouts.
+		y = y - (13 + BOSS_ROW_GAP)
 	end
 	local slain = EndlessSlain(game)
 	if slain then
@@ -1274,16 +1544,20 @@ local function Draw(game, phase)
 		slainLine.time:SetText(slain)
 		slainLine.time:SetTextColor(1, 1, 1)
 		y = Put(slainLine, y, 13)
+		y = y - BOSS_ROW_GAP
 	else
 		head.endlessSlain:Hide()
 	end
+	-- Reborn's optional Rift boss gets its own health row directly below the
+	-- zone bosses, before the guardian and elite sections. Original stays clear.
+	y = RiftBossRow(y, reborn)
 	-- The guardians' bar, when it stands here (Guardians.lua).
 	local above = y
 	if SurvivorUI_GuardianBar then
 		y = SurvivorUI_GuardianBar(head, y)
 	end
-	-- The elites alive, under it (with no elite, their room kept or not).
-	y = EliteRow(y)
+	-- The elites alive, under it. Reborn supplies a count, not per-elite health.
+	y = EliteRow(y, game, reborn)
 	if y ~= above then
 		head.foot = y
 	end
@@ -1320,9 +1594,14 @@ function SurvivorUI_TrackerSnapshot()
 		zoneName = (GetRealZoneText and GetRealZoneText()) or GetZoneText() or ""
 	end
 	local schedule = AZS_SCHEDULE or {}
+	local reborn = game.nbm ~= nil or game.nbs ~= nil
 	local shot = {
-		zone = zoneName, phase = phase, lives = Num(game.lives), seconds = seconds, length = length,
+		zone = zoneName, phase = phase, lives = Num(game.lives), seconds = seconds,
+		length = reborn and 0 or length,
 		endless = Num(game.endl) == 1 or nil, heroic = tonumber(zone.heroic),
+		reborn = reborn or nil,
+		riftBased = game.nbm == "rift" and Num(game.endl) ~= 1 or nil,
+		rift = game.nbm == "rift" and math.max(0, math.min(100, tonumber(game.rift) or 0)) or nil,
 		hyper = SurvivorUI_IsHyper({ hyper = zone.hyper, len = length }) or nil,
 		slots = math.max(BOSS_SLOTS, Num(zone.bt), table.getn(schedule)),
 		bosses = {},
@@ -1354,7 +1633,7 @@ function SurvivorUI_TrackerSnapshot()
 	-- The elites alive, the hurt first, the lowest leftmost.
 	if TrackerElites() then
 		local shares, hurt = {}, 0
-		local units = AZS_UNITS or {}
+		local units = SurvivorUI_Units and SurvivorUI_Units() or {}
 		for index = 1, table.getn(units) do
 			local unit = units[index]
 			if Field(unit, "kind", 1) == "elite" then
@@ -1395,6 +1674,8 @@ local function HideLines()
 	head.zone:Hide()
 	head.state:Hide()
 	head.clock:SetText("")
+	head.riftTitle:Hide()
+	head.riftValue:Hide()
 	head.timeline:Hide()
 	head.shade:Hide()
 	for _, line in pairs(head.bosses) do

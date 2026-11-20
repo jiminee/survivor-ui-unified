@@ -190,7 +190,7 @@ end
 
 -- The bosses alive now, by name: a fear does not take them.
 local function IsBoss(name)
-	for _, unit in pairs(AZS_UNITS or {}) do
+	for _, unit in pairs(SurvivorUI_Units and SurvivorUI_Units() or {}) do
 		local kind = unit.kind or unit[1]
 		if (kind == "boss" or kind == "final") and (unit.name or unit[3]) == name then
 			return true

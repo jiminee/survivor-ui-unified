@@ -373,8 +373,10 @@ end
 
 local function Health()
 	local health = {}
-	for index = 1, table.getn(AZS_UNITS or {}) do
-		local entry = AZS_UNITS[index]
+	-- Use the filtered current list; do not retain the game's API table.
+	local units = SurvivorUI_Units and SurvivorUI_Units() or {}
+	for index = 1, table.getn(units) do
+		local entry = units[index]
 		local id = tonumber(Field(entry, "id", 2))
 		if id then
 			health[id] = { tonumber(Field(entry, "hp", 4)) or 0, tonumber(Field(entry, "hpm", 5)) or 0 }

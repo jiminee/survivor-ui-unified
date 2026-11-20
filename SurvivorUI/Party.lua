@@ -88,8 +88,27 @@ local function ClassColor(class)
 end
 
 -- The game's party lines ({ name, class, dmg, dps, share, top, topdps }), and
--- the last ones it sent this run, should they be gone as it ends.
+-- an addon-owned copy of the last ones it sent this run, should they be gone
+-- as it ends. Reborn replaces API tables on server updates, so never retain
+-- the live AZS_PARTY table itself.
 local lastLines, lastLinesAt
+
+-- Copy each party row so the snapshot remains valid after the game replaces
+-- its AZS_PARTY table. The fields in these rows are scalar display values.
+local function CopyPartyLines(lines)
+	local copy = {}
+	for index = 1, table.getn(lines or {}) do
+		local line = lines[index]
+		if type(line) == "table" then
+			local row = {}
+			for key, value in pairs(line) do
+				row[key] = value
+			end
+			table.insert(copy, row)
+		end
+	end
+	return copy
+end
 
 local function PartyLines()
 	if AZS_PARTY and table.getn(AZS_PARTY) > 0 then
@@ -919,7 +938,8 @@ watch:SetScript("OnUpdate", function()
 	end
 	elapsed = 0
 	if AZS_PARTY and table.getn(AZS_PARTY) > 0 then
-		lastLines, lastLinesAt = AZS_PARTY, GetTime()
+		-- Keep a snapshot rather than a reference to the game's live table.
+		lastLines, lastLinesAt = CopyPartyLines(AZS_PARTY), GetTime()
 	end
 	local revive = Revive()
 	local framesOn = Feature("partyFrames")

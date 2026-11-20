@@ -18,8 +18,7 @@
 --
 --   Also: the hero's buffs and debuffs above the player frame with time left
 --   and stacks, cooldown numbers on the buttons, a square minimap, a flat
---   chat panel scrolled with the mouse wheel, and the micro buttons in the
---   bottom right corner, shown when the mouse reaches them.
+--   chat panel scrolled with the mouse wheel.
 --
 --   Friz Quadrata on every piece of interface text, a flat tooltip, and small
 --   quick damage numbers in place of the engine's (/sui damage switches back).
@@ -286,9 +285,13 @@ end
 -- the run before showed frozen in the next (the boss bars, the run tracker)
 -- until a new one came. So each list is marked with the run's second it came
 -- at; the run's clock gone back before it (a new run), or no run on (back in
--- the world), it is emptied until the game sends the next.
+-- the world), SurvivorUI hides the old list until the game sends the next.
+-- Keep this state locally: AZS_UNITS belongs to the game and must never be
+-- replaced or cleared by the addon. Reborn also replaces its API tables when
+-- server updates arrive, so readers should always ask for the current list.
 do
-	local seen, seenAt
+	local seen, seenAt, unitsHidden
+	local seenUnits
 	local watch = CreateFrame("Frame")
 	local wait = 0
 	watch:SetScript("OnUpdate", function()
@@ -298,15 +301,30 @@ do
 		end
 		wait = 0
 		local now = AZS_GetRunTime and AZS_GetRunTime()
-		if AZS_UNITS_UPDATED ~= seen then
-			seen, seenAt = AZS_UNITS_UPDATED, now
+		local currentUnits = AZS_UNITS
+
+		-- Detect fresh data through either the update marker or a replaced table.
+		if AZS_UNITS_UPDATED ~= seen or currentUnits ~= seenUnits then
+			seen, seenUnits, seenAt = AZS_UNITS_UPDATED, currentUnits, now
+			-- A fresh game update makes the current list usable again.
+			unitsHidden = nil
 		end
 		local phase = AZS_GetPhase and AZS_GetPhase()
 		local stale = phase == "ready" or (now and seenAt and now + 3 < seenAt)
-		if stale and AZS_UNITS and table.getn(AZS_UNITS) > 0 then
-			AZS_UNITS = {}
+		if stale then
+			unitsHidden = true
 		end
 	end)
+
+	-- Every module reads the current game-owned table through this accessor.
+	-- Returning an empty addon-owned table hides stale entries without
+	-- modifying AZS_UNITS or retaining a reference to an older API table.
+	function SurvivorUI_Units()
+		if unitsHidden then
+			return {}
+		end
+		return AZS_UNITS or {}
+	end
 end
 
 -- The game's own screens the addon puts its own in place of (the clock, the
@@ -1363,6 +1381,61 @@ if stockPlace then
 	end
 end
 
+------------------------------------------------------------------------------
+-- The native micro-menu belongs to the game's stock interface, not SurvivorUI.
+-- Like FieldKit, give the existing buttons a dedicated parent instead of
+-- hiding MainMenuBar (which also owns SurvivorUI's native action buttons).
+-- The parent stays hidden, so a button's own Show() cannot make it visible.
+-- Reapply the parent when the game or another addon reparents the buttons.
+local NATIVE_MICRO_BUTTONS = {
+	"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton",
+	"QuestLogMicroButton", "SocialsMicroButton", "WorldMapMicroButton",
+	"MainMenuMicroButton", "HelpMicroButton", "FriendsMicroButton",
+	"AchievementMicroButton", "PVPMicroButton",
+	"LFDMicroButton", "DungeonFinderMicroButton",
+}
+
+-- This hidden container isolates the micro-buttons without hiding the action bar.
+local nativeMicroButtonCage = CreateFrame("Frame", "SurvivorUIMicroButtonCage", UIParent)
+nativeMicroButtonCage:SetWidth(1)
+nativeMicroButtonCage:SetHeight(1)
+nativeMicroButtonCage:SetPoint("CENTER", UIParent, "BOTTOM", 0, -100)
+nativeMicroButtonCage:Hide()
+
+local function SuppressNativeMicroButtons()
+	for _, name in pairs(NATIVE_MICRO_BUTTONS) do
+		local button = getglobal(name)
+		if button then
+			-- Reparenting is the important part: the hidden parent keeps the
+			-- button invisible even when the stock UI calls button:Show().
+			if button:GetParent() ~= nativeMicroButtonCage then
+				button:SetParent(nativeMicroButtonCage)
+				button:ClearAllPoints()
+				button:SetPoint("CENTER", nativeMicroButtonCage, "CENTER", 0, 0)
+			end
+			if button.EnableMouse then
+				button:EnableMouse(false)
+			end
+			button:Hide()
+		end
+	end
+end
+
+-- Catch buttons created or restored after login, and repair later reparenting.
+local nativeMicroButtonWatch = CreateFrame("Frame")
+nativeMicroButtonWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
+nativeMicroButtonWatch:RegisterEvent("ADDON_LOADED")
+nativeMicroButtonWatch:SetScript("OnEvent", SuppressNativeMicroButtons)
+local nativeMicroButtonElapsed = 0
+nativeMicroButtonWatch:SetScript("OnUpdate", function()
+	nativeMicroButtonElapsed = nativeMicroButtonElapsed + arg1
+	if nativeMicroButtonElapsed < 0.1 then
+		return
+	end
+	nativeMicroButtonElapsed = 0
+	SuppressNativeMicroButtons()
+end)
+
 local function LayoutBar()
 	-- The bags: a run has nothing to keep in them, so B and Shift+B open none;
 	-- with the action bar (Modules), as its bag buttons go.
@@ -1487,10 +1560,21 @@ for index = 1, AURA_MAX do
 	aura.count = Text(aura, 9, "BOTTOMRIGHT", -1, 1)
 
 	aura:RegisterForClicks("RightButtonUp")
-	aura:SetScript("OnClick", function() if this.helpful then CancelPlayerBuff(this.buffIndex) end end)
+	-- Use the appropriate cancellation function for the active client API.
+	aura:SetScript("OnClick", function()
+		if this.helpful then
+			if GetPlayerBuff then CancelPlayerBuff(this.buffIndex)
+			elseif CancelUnitBuff then CancelUnitBuff("player", this.buffIndex)
+			end
+		end
+	end)
+	-- Show the tooltip using the matching buff or debuff API.
 	aura:SetScript("OnEnter", function()
 		GameTooltip:SetOwner(this, "ANCHOR_TOPLEFT")
-		GameTooltip:SetPlayerBuff(this.buffIndex)
+		if GetPlayerBuff then GameTooltip:SetPlayerBuff(this.buffIndex)
+		elseif this.helpful then GameTooltip:SetUnitBuff("player", this.buffIndex)
+		else GameTooltip:SetUnitDebuff("player", this.buffIndex)
+		end
 	end)
 	aura:SetScript("OnLeave", function() GameTooltip:Hide() end)
 	aura:Hide()
@@ -1499,33 +1583,70 @@ end
 
 local function UpdateAuras()
 	local shown = 0
+	local modernAPI = not GetPlayerBuff
+
+	-- Display helpful buffs first, followed by harmful debuffs.
 	for pass = 1, 2 do
 		local filter = pass == 1 and "HELPFUL" or "HARMFUL"
-		for slot = 0, 15 do
-			local buffIndex = GetPlayerBuff(slot, filter)
-			if buffIndex and buffIndex >= 0 and shown < AURA_MAX then
+
+		-- The original API uses zero-based slots; UnitBuff uses one-based slots.
+		for slot = 1, 16 do
+			local buffIndex, texture, count, left
+
+			if modernAPI then
+				-- Reborn provides the original texture/count return shape.
+				buffIndex = slot
+				if pass == 1 then
+					texture, count = UnitBuff("player", slot)
+				else
+					texture, count = UnitDebuff("player", slot)
+				end
+
+				-- An empty slot should not create an aura entry.
+				if not texture then
+					buffIndex = nil
+				end
+			else
+				-- Keep the original game's buff API working unchanged.
+				buffIndex = GetPlayerBuff(slot - 1, filter)
+				if buffIndex and buffIndex >= 0 then
+					texture = GetPlayerBuffTexture(buffIndex)
+					left = GetPlayerBuffTimeLeft(buffIndex)
+					count = GetPlayerBuffApplications(buffIndex)
+				else
+					buffIndex = nil
+				end
+			end
+
+			if buffIndex and texture and shown < AURA_MAX then
 				shown = shown + 1
 				local aura = auras[shown]
+
+				-- Store the index and type for clicks and tooltips.
 				aura.buffIndex = buffIndex
 				aura.helpful = pass == 1
-				aura.texture:SetTexture(GetPlayerBuffTexture(buffIndex))
 
-				-- A debuff wears a red border.
+				-- Use the texture returned by the active API.
+				aura.texture:SetTexture(texture)
+
+				-- Debuffs retain their red border.
 				if pass == 1 then
 					aura.border:SetVertexColor(0, 0, 0, 1)
 				else
 					aura.border:SetVertexColor(0.85, 0.10, 0.10, 1)
 				end
 
-				local left = GetPlayerBuffTimeLeft(buffIndex)
+				-- Reborn's compatibility functions do not provide remaining time.
 				aura.time:SetText(left and left > 0 and TimeText(left) or "")
 
-				local count = GetPlayerBuffApplications(buffIndex)
+				-- Display stack counts when more than one application exists.
 				aura.count:SetText(count and count > 1 and count or "")
 				aura:Show()
 			end
 		end
 	end
+
+	-- Hide unused aura frames.
 	for index = shown + 1, AURA_MAX do
 		auras[index]:Hide()
 	end
@@ -1951,6 +2072,7 @@ local function SquareMinimap()
 	for _, name in pairs({
 		"MinimapBorder", "MinimapBorderTop", "MinimapZoomIn", "MinimapZoomOut",
 		"MinimapToggleButton", "GameTimeFrame", "MiniMapWorldMapButton",
+		"MiniMapTracking",
 	}) do
 		Hide(name)
 	end
@@ -2076,64 +2198,6 @@ local function SquareMinimap()
 end
 
 ------------------------------------------------------------------------------
--- The micro buttons (character, talents, map, menu, help) go to the bottom
--- left corner, under the chat: the bottom right one is the damage meter's.
--- The others are chained to the first, so moving it moves all.
-
-local function MoveMicroButtons()
-	local first = getglobal("CharacterMicroButton")
-	if first then
-		first:ClearAllPoints()
-		first:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 4, 2)
-	end
-end
-
-------------------------------------------------------------------------------
--- The micro buttons stay out of sight until the mouse reaches their corner.
-
-local MICRO_BUTTONS = {
-	"CharacterMicroButton", "SpellbookMicroButton", "TalentMicroButton", "QuestLogMicroButton",
-	"SocialsMicroButton", "WorldMapMicroButton", "MainMenuMicroButton", "HelpMicroButton",
-}
-
-local microZone = CreateFrame("Frame", "SurvivorUIMicroZone", UIParent)
-microZone:SetWidth(170)
-microZone:SetHeight(60)
-microZone:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
-
-local microAlpha = 0
-microZone:SetScript("OnUpdate", function()
-	local want = MouseIsOver(this) and 1 or 0
-	if microAlpha == want then
-		return
-	end
-
-	-- A quick fade either way.
-	local step = arg1 * 6
-	if want > microAlpha then
-		microAlpha = math.min(1, microAlpha + step)
-	else
-		microAlpha = math.max(0, microAlpha - step)
-	end
-	for _, name in pairs(MICRO_BUTTONS) do
-		local button = getglobal(name)
-		if button then
-			button:SetAlpha(microAlpha)
-		end
-	end
-end)
-
-local function HideMicroButtons()
-	microAlpha = 0
-	for _, name in pairs(MICRO_BUTTONS) do
-		local button = getglobal(name)
-		if button then
-			button:SetAlpha(0)
-		end
-	end
-end
-
-------------------------------------------------------------------------------
 -- Chat: no scroll buttons, no tab art. Two looks (the options, Chat: Look):
 -- the panel (Chat.lua: one dark panel with the tabs along its top, the
 -- default), or the text on the world itself, a flat dark backing behind it
@@ -2205,8 +2269,26 @@ local function ChatWheel()
 	end
 end
 
+-- Tracks the controller responsible for original chat-tab hover behavior.
+local chatTabHoverFrame
+
 local function StyleChat()
 	Hide("ChatFrameMenuButton")
+
+	-- Hide the Social / Friends button above the chat window.
+	Hide("FriendsMicroButton")
+
+	-- Hide the complete stock chat button frames.
+	-- Reborn groups its side buttons and background inside ButtonFrame.
+	-- The existence check keeps this compatible with the original game.
+	for index = 1, 10 do
+		local buttonFrame = getglobal("ChatFrame"..index.."ButtonFrame")
+		if buttonFrame then
+			buttonFrame:Hide()
+			-- Prevent the game's UI from showing the buttons again.
+			buttonFrame.Show = function() end
+		end
+	end
 
 	for index = 1, 7 do
 		local name = "ChatFrame"..index
@@ -2260,31 +2342,226 @@ local function StyleChat()
 					art:SetTexture("")
 				end
 			end
+
+			-- Style the original chat tab and its text.
+			local tab = getglobal(name.."Tab")
 			local tabText = getglobal(name.."TabText")
+
+			if tab then
+				-- Keep the tab available for mouse detection while transparent.
+				tab:EnableMouse(true)
+				tab:SetAlpha(0)
+				tab.survivorAlpha = 0
+
+				-- Keep references to the game's original tab textures.
+				-- These provide the correct feathered edges and hover appearance.
+				tab.survivorHighlightRegions = {
+					getglobal(name.."TabHighlightLeft"),
+					getglobal(name.."TabHighlightMiddle"),
+					getglobal(name.."TabHighlightRight"),
+				}
+
+				-- Keep references to the selected-tab textures separately.
+				tab.survivorSelectedRegions = {
+					getglobal(name.."TabSelectedLeft"),
+					getglobal(name.."TabSelectedMiddle"),
+					getglobal(name.."TabSelectedRight"),
+				}
+
+				-- Keep references to the new-message glow separately.
+				tab.survivorGlowRegions = {
+					getglobal(name.."TabGlowLeft"),
+					getglobal(name.."TabGlow"),
+					getglobal(name.."TabGlowRight"),
+				}
+
+				-- Start with the hover, selected, and message-glow art hidden.
+				-- Preserve the original textures so they can be shown later.
+				for _, regions in pairs({
+					tab.survivorHighlightRegions,
+					tab.survivorSelectedRegions,
+					tab.survivorGlowRegions,
+				}) do
+					for _, region in pairs(regions) do
+						if region then
+							region:SetAlpha(0)
+						end
+					end
+				end
+			end
+
 			if tabText then
+				-- Keep the label readable without the stock tab artwork.
 				tabText:SetFont(SurvivorUI_FONT, 11 + FONT_BUMP, "OUTLINE")
 			end
 		end
 	end
 
+
+	-- Control original chat-tab visibility and highlighting.
+	-- Mouse polling avoids replacing the game's existing tab scripts.
+	if not chatTabHoverFrame then
+		chatTabHoverFrame = CreateFrame("Frame", nil, UIParent)
+
+		chatTabHoverFrame:SetScript("OnUpdate", function(self, elapsed)
+			local showTabs = false
+			local hoveredTab
+
+			-- Find whether the mouse is over a chat window or a tab.
+			for index = 1, 7 do
+				local chat = getglobal("ChatFrame"..index)
+				local tab = getglobal("ChatFrame"..index.."Tab")
+
+				if chat and tab and tab:IsShown() then
+					local overTab = MouseIsOver and MouseIsOver(tab)
+					local overChat = MouseIsOver and MouseIsOver(chat)
+
+					if overTab or overChat then
+						showTabs = true
+					end
+
+					if overTab then
+						hoveredTab = tab
+					end
+				end
+			end
+
+			local accent = SurvivorUI_ACCENT or { 1, 0.82, 0 }
+			local fadeStep = elapsed * 10
+
+			-- Fade tabs in and out quickly and update their colors.
+			for index = 1, 7 do
+				local chat = getglobal("ChatFrame"..index)
+				local tab = getglobal("ChatFrame"..index.."Tab")
+				local tabText = getglobal("ChatFrame"..index.."TabText")
+
+				if chat and tab then
+					-- Move the tab alpha toward its visibility target.
+					local targetAlpha = showTabs and 1 or 0
+					local currentAlpha = tab.survivorAlpha or 0
+
+					if currentAlpha < targetAlpha then
+						currentAlpha = math.min(targetAlpha, currentAlpha + fadeStep)
+					elseif currentAlpha > targetAlpha then
+						currentAlpha = math.max(targetAlpha, currentAlpha - fadeStep)
+					end
+
+					tab.survivorAlpha = currentAlpha
+					tab:SetAlpha(currentAlpha)
+
+					-- Give the selected tab a stronger blue hover highlight.
+					local highlightTarget = 0
+
+					if hoveredTab == tab then
+						if SELECTED_CHAT_FRAME == chat then
+							highlightTarget = 0.85
+						else
+							highlightTarget = 0.55
+						end
+					end
+
+					-- Fade the original three-piece highlight independently.
+					local highlightAlpha = tab.survivorHighlightAlpha or 0
+
+					if highlightAlpha < highlightTarget then
+						highlightAlpha = math.min(highlightTarget, highlightAlpha + fadeStep)
+					elseif highlightAlpha > highlightTarget then
+						highlightAlpha = math.max(highlightTarget, highlightAlpha - fadeStep)
+					end
+
+					tab.survivorHighlightAlpha = highlightAlpha
+
+					-- Apply the same blue tint and alpha to each original highlight piece.
+					if tab.survivorHighlightRegions then
+						for _, region in pairs(tab.survivorHighlightRegions) do
+							if region then
+								-- Explicitly show the original texture when the hover highlight is active.
+								if highlightAlpha > 0 then
+									region:Show()
+								else
+									region:Hide()
+								end
+
+								-- Apply the blue tint and current fade opacity.
+								region:SetVertexColor(0.10, 0.32, 0.80)
+								region:SetAlpha(highlightAlpha)
+							end
+						end
+					end
+
+					-- Keep the hovered tab white and the selected tab yellow.
+					if tabText then
+						if hoveredTab == tab then
+							tabText:SetTextColor(1, 1, 1)
+						elseif SELECTED_CHAT_FRAME == chat then
+							tabText:SetTextColor(accent[1], accent[2], accent[3])
+						else
+							tabText:SetTextColor(0.55, 0.55, 0.60)
+						end
+					end
+				end
+			end
+		end)
+	end
+
 	ApplyChatBackground()
 
-	-- The edit box: a flat field under the chat.
-	local edit = getglobal("ChatFrameEditBox")
+	-- Find the active chat window's edit box.
+	-- Reborn uses individual edit boxes such as ChatFrame1EditBox.
+	local edit = (SELECTED_CHAT_FRAME and SELECTED_CHAT_FRAME.editBox)
+		or getglobal("ChatFrame1EditBox")
+		or getglobal("ChatFrameEditBox")
+
 	if edit then
-		for _, piece in pairs({ "Left", "Mid", "Right" }) do
-			local art = getglobal("ChatFrameEditBox"..piece)
-			if art then
-				art:SetTexture("")
+		-- Remove the stock normal and focused input-border textures.
+		for _, region in pairs({ edit:GetRegions() }) do
+			if region and region.GetTexture then
+				local texture = region:GetTexture()
+
+				if type(texture) == "string"
+					and string.find(string.lower(texture), "chatinputborder", 1, true) then
+					region:SetTexture(nil)
+					region:Hide()
+				end
 			end
 		end
+
+		-- Create the custom typing background if it does not already exist.
 		if not edit.survivorBack then
 			edit.survivorBack = edit:CreateTexture(nil, "BACKGROUND")
 			edit.survivorBack:SetTexture(FLAT)
-			edit.survivorBack:SetVertexColor(0.04, 0.04, 0.06, 0.8)
 			edit.survivorBack:SetPoint("TOPLEFT", edit, "TOPLEFT", 4, -5)
 			edit.survivorBack:SetPoint("BOTTOMRIGHT", edit, "BOTTOMRIGHT", -4, 5)
 		end
+
+		-- Track focus locally for compatibility with the original game.
+		local editFocused = false
+
+		-- Update the typing background based on the tracked focus state.
+		local function UpdateEditBackground()
+			local alpha = editFocused and 0.8 or 0
+			edit.survivorBack:SetVertexColor(0.04, 0.04, 0.06, alpha)
+		end
+
+		-- Install focus handlers using the original game's SetScript API.
+		if not edit.survivorFocusHooks then
+			edit:SetScript("OnEditFocusGained", function()
+				editFocused = true
+				edit.survivorEditFocused = true
+				UpdateEditBackground()
+			end)
+
+			edit:SetScript("OnEditFocusLost", function()
+				editFocused = false
+				edit.survivorEditFocused = false
+				UpdateEditBackground()
+			end)
+
+			edit.survivorFocusHooks = true
+		end
+
+		-- Start transparent until the player activates the edit box.
+		UpdateEditBackground()
 	end
 
 	-- The panel around it all, or not (Chat.lua).
@@ -4499,10 +4776,6 @@ loader:SetScript("OnEvent", function()
 		end
 		if Feature("minimap") then
 			SquareMinimap()
-		end
-		if Feature("microMenu") then
-			MoveMicroButtons()
-			HideMicroButtons()
 		end
 		if Feature("fonts") then
 			ApplyFonts()

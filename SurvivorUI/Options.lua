@@ -2014,8 +2014,6 @@ local MODULES = {
 			"The chat without its frame.", true },
 		{ "Square minimap", FeatureOn("minimap"), FeatureToggle("minimap"),
 			"The minimap square, its buttons tidied.", true },
-		{ "Menu buttons on hover", FeatureOn("microMenu"), FeatureToggle("microMenu"),
-			"The game's menu buttons in the bottom left corner, shown on hover.", true },
 		{ "White outline", OnUnlessOff("hover"), Call("SurvivorUI_ToggleHover"),
 			"Around the frame or button the mouse is on." },
 		{ "Nameplates", PlatesOn, function() Plates("none") end,
@@ -3293,7 +3291,7 @@ do
 
 	-- A boss alive's health, by its name (AZS_UNITS).
 	function TR.Health(name)
-		for _, unit in pairs(AZS_UNITS or {}) do
+		for _, unit in pairs(SurvivorUI_Units and SurvivorUI_Units() or {}) do
 			local kind = TR.Field(unit, "kind", 1)
 			if (kind == "boss" or kind == "final") and TR.Field(unit, "name", 3) == name then
 				return tonumber(TR.Field(unit, "hp", 4)) or 0, tonumber(TR.Field(unit, "hpm", 5)) or 0
@@ -3308,13 +3306,35 @@ do
 		if not lairs or table.getn(lairs) == 0 then
 			return nil
 		end
+
 		local healths = {}
-		for _, unit in pairs(AZS_UNITS or {}) do
-			if TR.Field(unit, "kind", 1) == "guardian" then
-				local hp, hpm = tonumber(TR.Field(unit, "hp", 4)) or 0, tonumber(TR.Field(unit, "hpm", 5)) or 0
-				healths[tonumber(TR.Field(unit, "id", 2)) or 0] = hpm > 0 and hp / hpm or nil
+		-- Reborn provides guardian health directly through its lair records.
+		local lairs = AZS_GetLairs and AZS_GetLairs() or AZS_LAIRS
+		if type(lairs) == "table" then
+			for _, lair in pairs(lairs) do
+				if type(lair) == "table" then
+					local id = tonumber(TR.Field(lair, "id", 4)) or 0
+					local hp = tonumber(TR.Field(lair, "hp", 12)) or 0
+					local hpm = tonumber(TR.Field(lair, "hpm", 13)) or 0
+					if id > 0 and hpm > 0 then
+						healths[id] = hp / hpm
+					end
+				end
 			end
 		end
+
+		-- Retain the original game's guardian unit data as a fallback.
+		for _, unit in pairs(SurvivorUI_Units and SurvivorUI_Units() or {}) do
+			if TR.Field(unit, "kind", 1) == "guardian" then
+				local hp = tonumber(TR.Field(unit, "hp", 4)) or 0
+				local hpm = tonumber(TR.Field(unit, "hpm", 5)) or 0
+				local id = tonumber(TR.Field(unit, "id", 2)) or 0
+				if id > 0 and not healths[id] and hpm > 0 then
+					healths[id] = hp / hpm
+				end
+			end
+		end
+
 		local since = (phase == "playing" and AZS_LAIRS_UPDATED) and GetTime() - AZS_LAIRS_UPDATED or 0
 		local px, py, facing
 		if SurvivorUI_HeroWorld then

@@ -3,8 +3,8 @@
 --
 -- A small list of what the run has dropped, newest on top, each with the run
 -- second it came: the left column's last, under This Run and Biggest Crits,
--- and only once something has dropped. The game's addon API says nothing
--- about loot, so this reads the chat window's "You receive loot: [item]" lines.
+-- and only once something has dropped. Original reads the game's chat loot
+-- lines; Reborn also uses AZSLOOT events so quiet chat cannot hide a drop.
 --
 -- Hover an item for its tooltip, once the hero has worn it in a run (the
 -- game's loot line has no details). Hold Alt and drag to move; /sui loot
@@ -186,7 +186,10 @@ learner:SetScript("OnEvent", function()
 end)
 
 local entries = {}              -- newest first: { item, name, color, count, new, at }
-local earned = { total = 0 }    -- the run's marks, oldest first: { amount, at, when, paid, boss }
+local earned = { total = 0 }    -- the run's currency, oldest first: { amount, at, when, paid, boss }
+-- Reborn has AZS_GEAR; its duplicate-drop currency is gold rather than Marks.
+-- Gold messages below also switch this mode on, in case the gear table is late.
+local currencyMode = type(AZS_GEAR) == "table" and "gold" or "marks"
 local bars = {}
 
 local function Bar(index)
@@ -267,7 +270,7 @@ end
 -- The quality by its color, as the game's links have them.
 local QUALITIES = {
 	ff9d9d9d = "poor", ffffffff = "common", ff1eff00 = "uncommon", ff0070dd = "rare",
-	ffa335ee = "epic", ffff8000 = "legendary", ffe6cc80 = "artifact",
+	ffa335ee = "epic", ffff8000 = "legendary", ffe6bf73 = "pvp", ffe6cc80 = "artifact",
 }
 
 -- Its background, unless switched off (the options, Loot list); and none at
@@ -293,7 +296,12 @@ SurvivorUI_Grounds.loot = Ground
 
 local function Draw()
 	local settings = Settings()
-	log.marks:SetText(SurvivorUI_TF("Marks: {1}", Amount(earned.total)))
+	-- Recheck after login: Reborn may populate AZS_GEAR after this file loads.
+	if type(AZS_GEAR) == "table" then
+		currencyMode = "gold"
+	end
+	local label = currencyMode == "gold" and "Gold: {1}" or "Marks: {1}"
+	log.marks:SetText(SurvivorUI_TF(label, Amount(earned.total)))
 	head:SetWidth(math.max(14, log.marks:GetStringWidth()) + 8)
 	Ground()
 	local count = math.min(settings.lootLines or MAX_LINES, table.getn(entries))
@@ -324,6 +332,14 @@ local function Draw()
 			bar.name:SetWidth(room)
 		end
 		bar.name:SetText(entry.name)
+		-- Keep item names white for every quality except Common.
+		-- Common rows use the Poor-quality gray text for contrast.
+		if string.lower(entry.color or "") == "ffffffff"
+			or string.lower(entry.color or "") == "common" then
+			bar.name:SetTextColor(0.616, 0.616, 0.616)
+		else
+			bar.name:SetTextColor(1, 1, 1)
+		end
 		local nameWidth = math.min(bar.name:GetStringWidth(), room)
 		bar.extra:ClearAllPoints()
 		bar.extra:SetPoint("LEFT", bar, "LEFT", 5 + nameWidth, 0)
@@ -335,6 +351,116 @@ local function Draw()
 	end
 	log:SetHeight(TOP + TITLE_HEIGHT + count * ROW_HEIGHT + TOP)
 end
+
+-- Reborn's loot event and its chat line can arrive in either order. Keep
+-- short-lived per-item counters so the two reports describe one drop, rather
+-- than adding the same drop to the list twice.
+local lootEventColors = {}
+local lootEventPending = {}
+local lootChatPending = {}
+local LOOT_PAIR_WINDOW = 2
+
+-- Normalize item names before comparing chat text with AZSLOOT event names.
+-- Some chat paths include WoW color escapes or hyperlink markup inside the
+-- extracted name, while AZS_Fields(msg).name supplies plain text. Removing
+-- presentation markup gives both paths the same cache key and row name.
+-- This helper uses only the original game's Lua string functions, so it is
+-- safe when the Reborn/AZS API is not present.
+local function NormalizeLootName(name)
+	if type(name) ~= "string" then
+		return nil
+	end
+
+	-- Remove WoW's eight-digit color prefix and its reset marker.
+	name = string.gsub(name, "|c%x%x%x%x%x%x%x%x", "")
+	name = string.gsub(name, "|r", "")
+
+	-- Remove hyperlink metadata while keeping the human-readable item name.
+	name = string.gsub(name, "|H[^|]*|h", "")
+	name = string.gsub(name, "|h", "")
+
+	-- A full hyperlink can leave square brackets around the item name.
+	name = string.gsub(name, "^%[(.*)%]$", "%1")
+
+	-- Trim whitespace so cosmetic differences do not affect cache matching.
+	name = string.gsub(name, "^%s+", "")
+	name = string.gsub(name, "%s+$", "")
+	return name
+end
+
+-- Store standard rarity colors in the same eight-character ARGB format
+-- used by the game's item links and by QualityColor above.
+local LOOT_RARITY_COLORS = {
+	[0] = "ffffffff", -- Common
+	[1] = "ff1eff00", -- Uncommon
+	[2] = "ff0070dd", -- Rare
+	[3] = "ffa335ee", -- Epic
+	[4] = "ffff8000", -- Legendary
+	[5] = "ffe6bf73", -- PvP
+}
+
+-- Resolve generated gear colors at event time, after Reborn has loaded them.
+-- Generated rarities begin at 6 and each tier supplies a six-character RGB hex.
+local function LootRarityColor(rarity)
+	rarity = tonumber(rarity)
+	if rarity == nil then
+		return nil
+	end
+	local color = LOOT_RARITY_COLORS[rarity]
+	if color then
+		return color
+	end
+	local tiers = AZS_GEN and AZS_GEN.gearTiers
+	local tier = tiers and tiers[rarity - 5]
+	if tier and type(tier.color) == "string" and string.len(tier.color) == 6 then
+		return "ff" .. string.lower(tier.color)
+	end
+end
+
+-- Consume one matching report from the other source while it is still recent.
+-- This keeps event-first and chat-first delivery from double-counting a drop.
+local function TakeLootPair(queue, name, now)
+	local pending = queue[name]
+	if not pending then
+		return false
+	end
+	if now - pending.at > LOOT_PAIR_WINDOW then
+		queue[name] = nil
+		return false
+	end
+	pending.count = pending.count - 1
+	if pending.count <= 0 then
+		queue[name] = nil
+	end
+	return true
+end
+
+-- Remember one report while waiting briefly for the matching report source.
+local function MarkLootPair(queue, name, now)
+	local pending = queue[name]
+	if not pending or now - pending.at > LOOT_PAIR_WINDOW then
+		pending = { count = 0, at = now }
+		queue[name] = pending
+	end
+	pending.count = pending.count + 1
+	pending.at = now
+end
+
+-- Apply event rarity to the row, whether the event came before or after chat.
+local function SetLootEventColor(name, color)
+	if not color then
+		return
+	end
+	lootEventColors[name] = color
+	for index = 1, table.getn(entries) do
+		local entry = entries[index]
+		if NormalizeLootName(entry.name) == name then
+			entry.name = name
+			entry.color = color
+		end
+	end
+end
+
 ------------------------------------------------------------------------------
 -- Reading the chat. The game's loot line does not come as the stock loot
 -- event with an item link, so the addon reads what the chat window shows,
@@ -358,14 +484,25 @@ local NEW = {
 	"Nou în colecția ta", "Нове у вашій колекції", "コレクションに新しく追加", "Novinka ve tvé sbírce",
 }
 
--- What follows "You receive loot:" (or its own words), or nil.
+-- What follows a recognized loot prefix, or nil.
+-- Supports both direct loot messages and boss-drop messages.
 local function Received(message)
+	-- Keep support for the existing localized "You receive loot:" formats.
 	for _, words in pairs(RECEIVE) do
 		local _, last = string.find(message, words, 1, true)
 		if last then
 			return string.sub(message, last + 1)
 		end
 	end
+
+    -- Support boss drops with or without square brackets.
+    -- Example: "The Final Guardian drops Some Item."
+    local _, last = string.find(message, " drops ", 1, true)
+    if last then
+        return string.sub(message, last + 1)
+    end
+
+	-- Keep the existing fallback for other English loot messages.
 	local _, _, rest = string.find(message, "You receive [%a ]+: (.+)")
 	return rest
 end
@@ -419,6 +556,25 @@ local function MarksEarned(text)
 	end
 end
 
+-- Reborn reports duplicate drops directly with the loot name and gold amount.
+-- Example: "Field Marshal's Gauntlets already collected: +125 gold.".
+local function GoldEarned(text)
+	local _, _, loot, amount = string.find(text or "", "(.+) already collected: %+([%d%.,]+) gold%.")
+	if not (loot and amount) then
+		return nil
+	end
+	-- Preserve the item's chat-link color before removing its display markup.
+	-- Reborn's duplicate-gold line can be the only report for this drop, so
+	-- this color is the fallback when no AZSLOOT rarity event was received.
+	local _, _, chatColor = string.find(loot, "|c(%x%x%x%x%x%x%x%x)")
+	-- Remove chat color wrappers, then trim the loot name for the history card.
+	loot = string.gsub(loot, "|c%x%x%x%x%x%x%x%x", "")
+	loot = string.gsub(loot, "|r", "")
+	loot = string.gsub(loot, "^%s+", "")
+	loot = string.gsub(loot, "%s+$", "")
+	return loot, Number(amount), chatColor and string.lower(chatColor) or nil
+end
+
 local standing, fallen = {}, {} -- the bosses alive, [id] = name; those just gone, oldest first
 
 -- One just gone: the name for a boss's line that came first, else kept for
@@ -453,22 +609,43 @@ local function Field(entry, name, index)
 end
 
 local function LookAtBosses()
-	if not AZS_UNITS then
+	if not SurvivorUI_Units then
 		return
 	end
+
 	local seen = {}
-	for index = 1, table.getn(AZS_UNITS) do
-		local unit = AZS_UNITS[index]
+	-- Read the current boss list through the addon's stale-data filter.
+	local units = SurvivorUI_Units()
+	for index = 1, table.getn(units) do
+		local unit = units[index]
 		local kind = Field(unit, "kind", 1)
 		if (kind == "final" or kind == "boss" or kind == "guardian") and (tonumber(Field(unit, "hp", 4)) or 0) > 0 then
 			seen[Field(unit, "id", 2)] = Field(unit, "name", 3)
 		end
 	end
+
+	-- Reborn keeps guardian health in lair records instead of AZS_UNITS.
+	if type(lairs) == "table" then
+		for index = 1, table.getn(lairs) do
+			local lair = lairs[index]
+			if type(lair) == "table" then
+				local id = tonumber(Field(lair, "id", 4)) or 0
+				local hp = tonumber(Field(lair, "hp", 12)) or 0
+				local hpm = tonumber(Field(lair, "hpm", 13)) or 0
+				if id > 0 and hp > 0 and hpm > 0 then
+					seen[id] = Field(lair, "name", 3)
+				end
+			end
+		end
+	end
+
+	-- Any previously standing boss or guardian no longer present has fallen.
 	for id, name in pairs(standing) do
 		if not seen[id] then
 			Fell(name)
 		end
 	end
+
 	standing = seen
 	local now = GetTime()
 	while fallen[1] and now - fallen[1].when > FELL_WINDOW do
@@ -489,6 +666,18 @@ local function AddMarks(amount, paid)
 		row.paid = true
 		row.boss = Claim(now)
 	end
+	earned.total = earned.total + amount
+end
+
+-- Reborn names the loot item on the gold line, so no boss-fall inference is needed.
+-- Keep each payment as its own history row and add it to the run's total.
+local function AddGold(amount, loot)
+	currencyMode = "gold"
+	local now = GetTime()
+	table.insert(earned, {
+		amount = amount, at = RunSeconds(), when = now,
+		paid = true, loot = loot,
+	})
 	earned.total = earned.total + amount
 end
 
@@ -572,13 +761,14 @@ end
 local function FillCard(marks)
 	local rows = marks.rows or {}
 	local count = table.getn(rows)
-	card.title:SetText(SurvivorUI_TF("{1} marks this run", Amount(marks.total or 0)))
+	local title = currencyMode == "gold" and "{1} gold this run" or "{1} marks this run"
+	card.title:SetText(SurvivorUI_TF(title, Amount(marks.total or 0)))
 	local first = math.max(1, count - HISTORY + 1)
 	for index = first, count do
 		local each = rows[index]
 		local row = CardRow(index - first + 1)
 		row.at:SetText(each.at and Clock(each.at) or "")
-		row.name:SetText(each.boss or SurvivorUI_T(each.paid and "A boss" or "Repeated loot"))
+		row.name:SetText(each.loot or each.boss or SurvivorUI_T(each.paid and "A boss" or "Repeated loot"))
 		row.amount:SetText("+"..Amount(each.amount))
 		row.at:Show()
 		row.name:Show()
@@ -592,7 +782,7 @@ local function FillCard(marks)
 		row.amount:Hide()
 	end
 	-- Under them, what the hero's class has, once the game has said.
-	local stock = marks.class
+	local stock = currencyMode == "marks" and marks.class or nil
 	local foot = 0
 	if stock then
 		foot = 20
@@ -610,7 +800,11 @@ local function FillCard(marks)
 end
 
 local function RunMarks()
-	return { total = earned.total, class = Stocks()[ClassKey()], rows = earned }
+	if type(AZS_GEAR) == "table" then
+		currencyMode = "gold"
+	end
+	local classTotal = currencyMode == "marks" and Stocks()[ClassKey()] or nil
+	return { total = earned.total, class = classTotal, rows = earned, currency = currencyMode }
 end
 
 head:SetScript("OnEnter", function()
@@ -630,26 +824,41 @@ end)
 head:SetScript("OnLeave", function() card:Hide() end)
 log:SetScript("OnHide", function() card:Hide() end)
 
--- The same line can arrive twice, by the event and by the window, and the same
--- piece twice in a moment twice by each: a line counts only when the way that
--- has brought it most brings it once more. Each line kept apart for a second,
--- as a boss's two lines can come in by the two ways one across the other.
+-- The same line may reach more than one chat window, or both the event
+-- and a chat window. Count each source separately so a routed duplicate
+-- is ignored, while a genuine repeat from the same source is kept.
 local recent = {}
 
 local function Fresh(text, way)
 	local now = GetTime()
+
+	-- Discard old lines so the same loot can be counted again later.
 	for line, seen in pairs(recent) do
 		if now - seen.at >= 1 then
 			recent[line] = nil
 		end
 	end
+
 	local seen = recent[text]
 	if not seen then
-		seen = { at = now, event = 0, window = 0 }
+		seen = { at = now, sources = {} }
 		recent[text] = seen
 	end
-	seen[way] = seen[way] + 1
-	return seen[way] > seen[way == "event" and "window" or "event"]
+
+	-- Count this occurrence from its particular source.
+	local sources = seen.sources
+	sources[way] = (sources[way] or 0) + 1
+
+	-- Only accept it when this source has more occurrences than
+	-- all the other sources combined.
+	local other = 0
+	for source, count in pairs(sources) do
+		if source ~= way then
+			other = other + count
+		end
+	end
+
+	return sources[way] > other
 end
 
 local function Add(message, way)
@@ -657,16 +866,42 @@ local function Add(message, way)
 	if not rest then
 		return
 	end
+	-- Extract the item name from brackets when available.
 	local _, _, name = string.find(rest, "%[(.-)%]")
+
+	-- Otherwise, accept a plain-text boss-drop item name.
+	if not name then
+		-- Remove the trailing period and surrounding whitespace.
+		name = string.gsub(rest, "%s*%.%s*$", "")
+		name = string.gsub(name, "^%s+", "")
+		name = string.gsub(name, "%s+$", "")
+	end
 	if not name then
 		return
 	end
+	-- Keep the row's display name clean, and use the same normalized value
+	-- as the AZSLOOT cache even when the source text contained color escapes.
+	name = NormalizeLootName(name)
+	if not name or name == "" then
+		return
+	end
 	local _, _, color = string.find(rest, "|c(%x%x%x%x%x%x%x%x)[^%[]*%[")
+	-- Reborn's AZSLOOT rarity is authoritative; chat-link colors can be
+	-- generic or misleading for Reborn gear, so use them only as a fallback.
+	color = lootEventColors[name] or color
 	local _, _, item = string.find(rest, "|H(item:[%d:%-]+)|h")
 	local _, _, count = string.find(rest, "%]|?h?|?r?x(%d+)")
 
 	if not Fresh(rest, way) then
 		return
+	end
+
+	-- If AZSLOOT already added this drop, this chat line only supplies any
+	-- hyperlink/count/new details that the event did not carry.
+	local now = GetTime()
+	local matchedEvent = TakeLootPair(lootEventPending, name, now)
+	if not matchedEvent then
+		MarkLootPair(lootChatPending, name, now)
 	end
 
 	if item then
@@ -682,10 +917,20 @@ local function Add(message, way)
 	-- The same piece again: its one row, counted, on top again.
 	for index = 1, table.getn(entries) do
 		local entry = entries[index]
-		if entry.name == name then
+		if NormalizeLootName(entry.name) == name then
 			table.remove(entries, index)
-			entry.count = (entry.count or 1) + (tonumber(count) or 1)
+			-- Normalize older row names before putting the row back on top.
+			entry.name = name
+			if matchedEvent then
+				-- The event already counted this drop; only honor a larger stack count.
+				entry.count = math.max(entry.count or 1, tonumber(count) or 1)
+			else
+				entry.count = (entry.count or 1) + (tonumber(count) or 1)
+			end
 			entry.item = entry.item or item
+			-- Always prefer the current Reborn rarity over an older row color.
+			-- This also corrects a previously miscolored copy of the same item.
+			entry.color = lootEventColors[name] or color or entry.color
 			entry.new = entry.new or IsNew(rest)
 			entry.at = RunSeconds()
 			table.insert(entries, 1, entry)
@@ -704,12 +949,114 @@ local function Add(message, way)
 	Draw()
 end
 
+-- AZSLOOT is Reborn's authoritative live drop report. Create or increment the
+-- list row here, even when Reborn sends no matching chat loot line at all.
+-- A later chat line is paired with this event and enriches the same row rather
+-- than counting the drop a second time.
+local function AddEventLoot(name, color)
+	local now = GetTime()
+	SetLootEventColor(name, color)
+
+	-- Chat may have created this row just before the server's loot event arrived.
+	if TakeLootPair(lootChatPending, name, now) then
+		Draw()
+		return
+	end
+
+	-- A fresh event is a real drop, so count it even if this item is already listed.
+	for index = 1, table.getn(entries) do
+		local entry = entries[index]
+		if NormalizeLootName(entry.name) == name then
+			table.remove(entries, index)
+			entry.name = name
+			entry.count = (entry.count or 1) + 1
+			entry.color = color or entry.color
+			entry.at = RunSeconds()
+			table.insert(entries, 1, entry)
+			MarkLootPair(lootEventPending, name, now)
+			Draw()
+			return
+		end
+	end
+
+	-- The first copy of an item starts a row with a count of one.
+	table.insert(entries, 1, {
+		name = name, color = color, count = 1, at = RunSeconds(),
+	})
+	while table.getn(entries) > 30 do
+		table.remove(entries)
+	end
+	MarkLootPair(lootEventPending, name, now)
+	Draw()
+end
+
+-- Listen for every Reborn loot event, not just events that can be matched to
+-- a chat line. The event's name is enough to show the drop; rarity improves it.
+if AZS and AZS.On and AZS_Fields then
+	AZS.On("AZSLOOT", function(msg)
+		-- Respect the Loot list option just like the chat-message path does.
+		if not Settings().lootLog then
+			return
+		end
+		local loot = AZS_Fields(msg)
+		if not loot or not loot.name then
+			return
+		end
+		local name = NormalizeLootName(loot.name)
+		if not name or name == "" then
+			return
+		end
+		AddEventLoot(name, LootRarityColor(loot.rarity))
+	end)
+end
+
+-- A duplicate-drop gold message also names a real dropped item. Use it as a
+-- fallback row source if no AZSLOOT event was received for that drop.
+local function AddGoldLoot(name, chatColor)
+	name = NormalizeLootName(name)
+	if not name or name == "" then
+		return
+	end
+	local now = GetTime()
+	local matchedEvent = TakeLootPair(lootEventPending, name, now)
+	if not matchedEvent then
+		MarkLootPair(lootChatPending, name, now)
+	end
+	-- AZSLOOT is authoritative; retain the chat color as a fallback for gold-only drops.
+	local color = lootEventColors[name] or chatColor
+	for index = 1, table.getn(entries) do
+		local entry = entries[index]
+		if NormalizeLootName(entry.name) == name then
+			table.remove(entries, index)
+			entry.name = name
+			if not matchedEvent then
+				entry.count = (entry.count or 1) + 1
+			end
+			entry.color = color or entry.color
+			entry.at = RunSeconds()
+			table.insert(entries, 1, entry)
+			Draw()
+			return
+		end
+	end
+	table.insert(entries, 1, {
+		name = name, color = color, count = 1, at = RunSeconds(),
+	})
+	while table.getn(entries) > 30 do
+		table.remove(entries)
+	end
+	Draw()
+end
+
 local lastSeconds
 
 local function NewRun()
 	entries = {}
 	earned = { total = 0 }
 	fallen = {}
+	-- Do not let a delayed report from the previous run pair with a new drop.
+	lootEventPending = {}
+	lootChatPending = {}
 	Draw()
 end
 
@@ -722,14 +1069,23 @@ local function Seen(text, way)
 	-- "<hero> enters <zone>. Move to begin.": a new run, an empty list.
 	if string.find(text, "Move to begin", 1, true) then
 		NewRun()
-	elseif string.find(text, "[", 1, true) then
-		Add(text, way)
 	else
-		local amount, total = MarksEarned(text)
-		if amount and Fresh(text, way) then
-			AddMarks(amount, true)
-			Stock(total)
+		-- Reborn supplies the loot name and amount in one gold-payment message.
+		local loot, gold, chatColor = GoldEarned(text)
+		if loot and gold and Fresh(text, way) then
+			AddGold(gold, loot)
+			AddGoldLoot(loot, chatColor)
 			Draw()
+		-- Process both bracketed loot messages and plain-text boss drops.
+		elseif string.find(text, "[", 1, true) or string.find(text, " drops ", 1, true) then
+			Add(text, way)
+		else
+			local amount, total = MarksEarned(text)
+			if amount and Fresh(text, way) then
+				AddMarks(amount, true)
+				Stock(total)
+				Draw()
+			end
 		end
 	end
 end
@@ -740,23 +1096,42 @@ for _, name in pairs({ "CHAT_MSG_LOOT", "CHAT_MSG_SYSTEM", "CHAT_MSG_MONEY", "CH
 end
 events:SetScript("OnEvent", function() Seen(arg1, "event") end)
 
+-- Watch each chat window: ASR may route loot messages to a window
+-- other than the default one.
 local function Watch(frame)
 	if not frame or frame.survivorLootWatched then
 		return
 	end
+
+	-- Remember that this window has been hooked.
 	frame.survivorLootWatched = true
+
 	local stock = frame.AddMessage
 	frame.AddMessage = function(self, text, r, g, b, id, hold)
-		Seen(text, "window")
+		-- Use the window name as the source for duplicate detection.
+		Seen(text, self:GetName() or "window")
+
 		-- Read, a loot line can stay out of the chat: the list has it
 		-- (the options, Chat; ChatFilter.lua).
 		if text and Settings().lootLog and SurvivorUI_ChatFilter and SurvivorUI_ChatFilter("Loot")
-			and (Received(text) or MarksEarned(text)) then
+			and (Received(text) or MarksEarned(text) or GoldEarned(text)) then
 			return
 		end
+
 		return stock(self, text, r, g, b, id, hold)
 	end
 end
+
+-- Install the hook on every available numbered chat window.
+local function WatchWindows()
+	for index = 1, NUM_CHAT_WINDOWS or 7 do
+		Watch(getglobal("ChatFrame"..index))
+	end
+
+	-- Also cover the default frame if it is not one of the numbered windows.
+	Watch(DEFAULT_CHAT_FRAME)
+end
+
 -- Shown during a run (or while it holds loot), hidden by /sui loot.
 local watcher = CreateFrame("Frame")
 local elapsed, looked = 0, 0
@@ -834,8 +1209,8 @@ function SurvivorUI_LootList(most)
 	return list
 end
 
--- And the run's marks, as the title's card has them: { total, class, rows },
--- a row { amount, at, boss, paid } each, the oldest first. Nil with the list
+-- And the run's currency, as the title's card has it: { total, class, rows, currency },
+-- a row { amount, at, boss or loot, paid } each, the oldest first. Nil with the list
 -- switched off, as nothing is read then.
 function SurvivorUI_RunMarks()
 	if not Settings().lootLog then
@@ -845,7 +1220,7 @@ function SurvivorUI_RunMarks()
 	local rows, count = {}, table.getn(earned)
 	for index = math.max(1, count - HISTORY + 1), count do
 		local each = earned[index]
-		table.insert(rows, { amount = each.amount, at = each.at, boss = each.boss, paid = each.paid })
+		table.insert(rows, { amount = each.amount, at = each.at, boss = each.boss, loot = each.loot, paid = each.paid })
 	end
 	marks.rows = rows
 	return marks
@@ -893,7 +1268,7 @@ end
 local loader = CreateFrame("Frame")
 loader:RegisterEvent("PLAYER_ENTERING_WORLD")
 loader:SetScript("OnEvent", function()
-	Watch(DEFAULT_CHAT_FRAME)
+	WatchWindows()
 	ApplyGameHud()
 	local settings = Settings()
 	if settings.lootLeft then

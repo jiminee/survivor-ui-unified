@@ -2,12 +2,11 @@
 -- Survivor UI: the ability tooltip, laid out again.
 --
 -- The game writes an ability's tooltip itself: the name and rank, how it is
--- cast and its cooldown, a description, then "Upgrades: ...", "Your bonuses:
--- ..." and "Talents: ..." as comma lists, and the crit chance. This file reads
--- those lines back once the game has written them and lays them out again:
--- a summary under the name, the numbers of the description in white, each
--- upgrade, bonus and talent on a line of its own, and a rule between the
--- sections. The tooltip stays where the game placed it.
+-- cast and its cooldown, a description, then its upgrade, bonus and talent
+-- lists. This file reads those lines and lays them out again. On Reborn, where
+-- the native per-ability bonus list is absent, it builds an unconditional
+-- "Your bonuses" section from the live AZS_STATS character-pane values.
+-- The tooltip stays where the game placed it.
 --
 -- The game rewrites the tooltip a few times a second while the mouse stays,
 -- so the layout is redone whenever its text changes. A tooltip it cannot read
@@ -136,6 +135,11 @@ local function Signature()
 		local right = getglobal("GameTooltipTextRight"..line)
 		table.insert(parts, (left and left:GetText() or "").."~"..(right and right:IsShown() and right:GetText() or ""))
 	end
+	-- Reborn sends AZS_STATS independently of the native tooltip text.
+	-- Include its update stamp so an open tooltip is redrawn when stats change.
+	if AZS_STATS_UPDATED then
+		table.insert(parts, "AZS_STATS_UPDATED="..tostring(AZS_STATS_UPDATED))
+	end
 	return table.concat(parts, "^")
 end
 
@@ -180,7 +184,21 @@ local function Read()
 		end
 	end
 	if not castLine then
-		return nil
+		-- Reborn can use a compact layout: ability name, Rank N, description.
+		-- In this layout, the rank is on the left side of line 2.
+		local compactRankLine = getglobal("GameTooltipTextLeft2")
+		local compactRank = compactRankLine and Plain(compactRankLine:GetText()) or ""
+
+		if string.find(compactRank, "^Rank %d+$") then
+			ability.rank = compactRank
+			ability.compact = true
+
+			-- Treat the rank line as the boundary before the description.
+			-- The normal description-reading loop below starts at line 3.
+			castLine = 2
+		else
+			return nil
+		end
 	end
 	for line = 2, castLine - 1 do
 		local text = Plain(getglobal("GameTooltipTextLeft"..line):GetText())
@@ -306,7 +324,251 @@ local function Spacer(color)
 	Rule(GameTooltip:NumLines(), color)
 end
 
+-- Read Reborn's selected talent ranks for the current run. The original game
+-- has no meter API, so this helper safely returns nil there and leaves its
+-- existing tooltip output untouched. Reborn's loadout request also requires
+-- the local ownerId; without it, selected talents may not be returned.
+local talentRankCacheRunId
+local talentRankCache
+
+-- Normalize names so capitalization and surrounding whitespace do not stop
+-- a selected talent from matching the native tooltip's talent name.
+local function TalentNameKey(name)
+	name = Plain(name or "")
+	name = string.gsub(name, "^%s+", "")
+	name = string.gsub(name, "%s+$", "")
+	return string.lower(name)
+end
+
+-- Read native talent definitions from Reborn's game data.
+-- Each definition supplies its stable key, display name, maximum rank,
+-- and description. This avoids maintaining our own talent-to-ability list.
+local nativeTalentDefinitions
+
+local function NativeTalentDefinitions()
+	-- Reuse the lookup after it has been built.
+	if nativeTalentDefinitions then
+		return nativeTalentDefinitions
+	end
+
+	local definitions = {}
+
+	-- Original Azeroth Survivors does not provide this Reborn global.
+	if type(AZS_TALENT_TREES) ~= "table" then
+		return definitions
+	end
+
+	-- Walk every class and every talent tree without assuming a fixed order.
+	for _, classTrees in pairs(AZS_TALENT_TREES) do
+		if type(classTrees) == "table" then
+			for _, tree in pairs(classTrees) do
+				if type(tree) == "table" then
+					for _, entry in pairs(tree) do
+						if type(entry) == "table" and entry.key then
+							definitions[entry.key] = entry
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Cache only a populated lookup, in case the game data loads later.
+	if next(definitions) then
+		nativeTalentDefinitions = definitions
+	end
+
+	return definitions
+end
+
+local function SelectedTalentRanks()
+	-- Only Reborn provides both of these run-scoped meter functions.
+	if not (type(AZS_GetMeterContext) == "function" and type(AZS_GetMeterLoadout) == "function") then return nil end
+
+	-- Protect the context request so an API error cannot interrupt a tooltip.
+	local contextOK, context = pcall(AZS_GetMeterContext)
+	if not contextOK or type(context) ~= "table" then return nil end
+
+	local runId = context.runId
+	local ownerId = context.localOwnerId
+	if not runId or runId == "" then return nil end
+	if not ownerId or ownerId == "" then return nil	end
+
+	-- The selected talent tree is stable during a run; refresh on a new run.
+	if talentRankCacheRunId == runId and talentRankCache then return talentRankCache end
+
+	-- Both runId and localOwnerId identify the player's current run loadout.
+	local loadoutOK, loadout = pcall(AZS_GetMeterLoadout, {
+		apiVersion = 1, runId = runId, ownerId = ownerId,
+	})
+	if not loadoutOK then return nil end
+	if type(loadout) ~= "table" then return nil	end
+	if type(loadout.talents) ~= "table" then return nil	end
+
+	-- Use Reborn's native definitions for names, descriptions, and maximum ranks.
+	local nativeDefinitions = NativeTalentDefinitions()
+
+	-- Index the selected talents by their display names and stable source keys.
+	local selected = {}
+	for _, talent in pairs(loadout.talents) do
+		if type(talent) == "table" and talent.rank then
+			-- Match the selected talent's stable key to its native game definition.
+			local source = talent.sourceKey and loadout.sources and loadout.sources[talent.sourceKey]
+			local shortKey = talent.sourceKey and string.gsub(talent.sourceKey, "^talent:", "")
+			local definition = shortKey and nativeDefinitions[shortKey]
+
+			-- Prefer the native name; use the loadout name if no definition exists.
+			local name = (definition and definition.name) or (source and source.name) or talent.name
+
+			-- Fall back to a readable name derived from the stable source key.
+			if (not name or name == "") and talent.sourceKey then
+				local shortName = string.gsub(talent.sourceKey, "^talent:", "")
+				shortName = string.gsub(shortName, "_", " ")
+				name = string.gsub(shortName, "(%a)([%w']*)", function(first, rest)
+					return string.upper(first)..rest
+				end)
+			end
+
+			if name and name ~= "" then
+				-- Native definitions provide the actual maximum rank and description.
+				local maximum = (definition and definition.ranks) or talent.rank
+				-- Keep the native description so Write() can identify relevant abilities.
+				local selectedEntry = {
+					name = name,
+					rank = talent.rank,
+					maximum = maximum,
+					sourceKey = talent.sourceKey,
+					description = definition and definition.text,
+				}
+
+				selected[TalentNameKey(name)] = selectedEntry
+
+				if talent.sourceKey then
+					selected["@"..talent.sourceKey] = selectedEntry
+				end
+			end
+		end
+	end
+
+	-- Cache even an empty successful result; a new run causes a fresh request.
+	talentRankCacheRunId = runId
+	talentRankCache = selected
+	return selected
+end
+
+-- Build the unconditional character bonuses that can affect this ability.
+-- Reborn's AZS_STATS is the same live stat table used by the character pane.
+-- Conditional talent bonuses are deliberately excluded from this section.
+local function AbilityBonusItems(ability)
+	if type(AZS_STATS) ~= "table" then
+		return nil
+	end
+
+	local stats = AZS_STATS
+	local text = table.concat(ability.description or {}, " ").." "..table.concat(ability.stats or {}, " ")
+	text = string.lower(text)
+	local items = {}
+
+	-- Damage bonuses apply only when the ability actually deals damage.
+	-- Do not mistake a defensive "damage reduction" description for damage.
+	local hasDamageWord = string.find(text, "damage", 1, true) ~= nil
+	local hasDamageReduction = string.find(text, "damage reduction", 1, true) ~= nil
+	local describesDamageDealt = string.find(text, "deal", 1, true) ~= nil
+		or string.find(text, "damage to", 1, true) ~= nil
+		or string.find(text, "damage every", 1, true) ~= nil
+		or string.find(text, "damage each", 1, true) ~= nil
+		or string.find(text, "damage per", 1, true) ~= nil
+	local dealsDamage = hasDamageWord and (not hasDamageReduction or describesDamageDealt)
+
+	-- Area bonuses are limited to abilities whose descriptions identify an
+	-- area, radius, nearby enemies, or an explicit distance around a point.
+	local hasArea = string.find(text, "radius", 1, true) ~= nil
+		or string.find(text, "area", 1, true) ~= nil
+		or string.find(text, "nearby enemies", 1, true) ~= nil
+		or string.find(text, "all enemies", 1, true) ~= nil
+		or string.find(text, "enemies around", 1, true) ~= nil
+		or string.find(text, "within %d+%.?%d* yd", 1) ~= nil
+
+	-- Extra targets matter only when the spell has a finite target limit.
+	local hasTargetLimit = string.find(text, "up to %d+ targets") ~= nil
+		or string.find(text, "up to %d+ enemies") ~= nil
+		or string.find(text, "hits %d+ targets") ~= nil
+		or string.find(text, "hits %d+ enemies") ~= nil
+		or string.find(text, "jumps to %d+ targets") ~= nil
+		or string.find(text, "jumps to %d+ enemies") ~= nil
+
+	-- A cooldown can be read directly from the tooltip. Compact Reborn
+	-- tooltips omit it, so also match the native AZS_SPELLS key when possible.
+	local hasCooldown = ability.cooldown and ability.cooldown ~= ""
+	if not hasCooldown and type(AZS_SPELLS) == "table" then
+		local englishName = SurvivorUI_English and SurvivorUI_English(ability.title) or ability.title
+		local wanted = TalentNameKey(englishName)
+		for _, spell in pairs(AZS_SPELLS) do
+			if type(spell) == "table" and spell.key then
+				local spellName = string.gsub(spell.key, "_", " ")
+				if TalentNameKey(spellName) == wanted and tonumber(spell.cdmax or spell.cd or 0) > 0 then
+					hasCooldown = true
+					break
+				end
+			end
+		end
+	end
+
+	-- Character-pane factors are stored from 1.0 (no bonus): 1.21 is +21%.
+	-- Chance fields are stored from 0: 0.15 is 15%. Cooldown stores the share
+	-- of the base cooldown remaining: 0.85 means 15% cooldown reduction.
+	local function AddFactor(field, label)
+		local value = tonumber(stats[field])
+		if value and value > 1.0001 then
+			local percent = math.floor((value - 1) * 100 + 0.5)
+			if percent > 0 then table.insert(items, "+"..percent.."% "..label) end
+		end
+	end
+	local function AddChance(field, label)
+		local value = tonumber(stats[field])
+		if value and value > 0.0001 then
+			local percent = math.floor(value * 100 + 0.5)
+			if percent > 0 then table.insert(items, percent.."% "..label) end
+		end
+	end
+
+	if dealsDamage then
+		AddFactor("dmg", "Damage")
+		AddChance("crit", "Critical strike")
+		AddFactor("cm", "Critical damage")
+	end
+
+	if hasCooldown then
+		local remaining = tonumber(stats.cd)
+		if remaining and remaining < 0.9999 then
+			local percent = math.floor((1 - remaining) * 100 + 0.5)
+			if percent > 0 then table.insert(items, percent.."% Cooldown reduction") end
+		end
+	end
+
+	if hasArea then
+		AddFactor("area", "Area of effect")
+	end
+
+	if hasTargetLimit then
+		local extra = tonumber(stats.cnt)
+		if extra and extra > 0 then
+			table.insert(items, "+"..math.floor(extra + 0.5).." Extra targets")
+		end
+	end
+
+	if table.getn(items) == 0 then
+		return nil
+	end
+	return items
+end
+
 local function Write(ability)
+	-- Reborn needs an explicit cursor anchor; the original game already
+	-- positions ability tooltips correctly, so preserve its native behavior.
+	if type(AZS_GetMeterContext) == "function" then
+		GameTooltip:SetOwner(UIParent, "ANCHOR_CURSOR")
+	end
 	HideRules()
 	GameTooltip:ClearLines()
 	local what, tint, school = What(ability)
@@ -321,8 +583,14 @@ local function Write(ability)
 	end
 	-- "Physical damage · Automatic", what it does in its color; "3.4 sec"
 	-- cooldown, "28 yd" range, "7%" crit "204%" damage.
+	-- Compact Reborn ability tooltips do not provide a cast type.
+	-- Only append the cast type when the original tooltip supplied one.
 	local cooldown = string.gsub(ability.cooldown or " ", "^([%d%.]+ sec)", COOLDOWN_HEX.."%1|r")
-	GameTooltip:AddDoubleLine(Hex(tint)..what.."|r"..DOT..ability.cast, cooldown,
+	local summary = Hex(tint)..what.."|r"
+	if ability.cast and ability.cast ~= "" then
+		summary = summary..DOT..ability.cast
+	end
+	GameTooltip:AddDoubleLine(summary, cooldown,
 		MUTED[1], MUTED[2], MUTED[3], MUTED[1], MUTED[2], MUTED[3])
 	if table.getn(ability.stats) > 0 or ability.crit then
 		local reach = string.gsub(table.concat(ability.stats, DOT), "([%d%.]+ yd)", REACH_HEX.."%1|r")
@@ -338,6 +606,66 @@ local function Write(ability)
 		end
 	end
 
+	-- Fetch the Reborn ranks once, then annotate only names already listed in
+	-- this ability's native Talents section. Other sections are not changed.
+	-- Fetch the selected Reborn talents for this run.
+	local talentRanks = SelectedTalentRanks()
+
+	-- Check whether the game already supplied a native Talents section.
+	-- If it did, keep using that section instead of creating a duplicate.
+	local hasNativeTalentSection = false
+	local hasNativeBonusSection = false
+
+	for index = 1, table.getn(ability.sections) do
+		local title = ability.sections[index].info.title
+		if title == "Talents" then
+			hasNativeTalentSection = true
+		elseif title == "Your bonuses" then
+			hasNativeBonusSection = true
+		end
+	end
+
+	-- Reborn does not provide the original per-ability bonus list. Build it
+	-- from the same unconditional AZS_STATS values shown in the character pane.
+	-- Insert it between Upgrades and Talents, matching the original section order.
+	if not hasNativeBonusSection then
+		local bonusItems = AbilityBonusItems(ability)
+		if bonusItems then
+			local bonusSection = { info = SECTIONS[2], items = bonusItems }
+			local insertAt = table.getn(ability.sections) + 1
+			for index = 1, table.getn(ability.sections) do
+				if ability.sections[index].info.title == "Talents" then
+					insertAt = index
+					break
+				end
+			end
+			table.insert(ability.sections, insertAt, bonusSection)
+		end
+	end
+
+	-- Find selected talents whose native descriptions name this ability.
+	-- General-stat talents are excluded because they do not name an ability.
+	local relevantTalentEntries = {}
+
+	if talentRanks and not hasNativeTalentSection then
+		-- Normalize the hovered ability name for a case-insensitive comparison.
+		local abilityName = SurvivorUI_English and SurvivorUI_English(ability.title) or ability.title
+		local abilityKey = TalentNameKey(abilityName)
+
+		-- Only inspect the source-key entries; the name index contains duplicates.
+		for key, talent in pairs(talentRanks) do
+			if string.sub(key, 1, 1) == "@" and talent.description then
+				local descriptionKey = TalentNameKey(talent.description)
+
+				-- A talent is relevant only when its description names this ability.
+				if abilityKey ~= "" and string.find(descriptionKey, abilityKey, 1, true) then
+					table.insert(relevantTalentEntries, talent)
+				end
+			end
+		end
+
+	end
+
 	for index = 1, table.getn(ability.sections) do
 		local section = ability.sections[index]
 		local color = section.info.color
@@ -345,6 +673,15 @@ local function Write(ability)
 		GameTooltip:AddLine(section.info.title, color[1], color[2], color[3])
 		for item = 1, table.getn(section.items) do
 			local text = section.items[item]
+
+			-- Show the selected rank only for relevant talents, e.g. "Lethal Shots (5/5)".
+			if section.info.title == "Talents" then
+				local talent = talentRanks and talentRanks[TalentNameKey(text)]
+				if talent then
+					text = text.." ("..tostring(talent.rank).."/"..tostring(talent.maximum)..")"
+				end
+			end
+
 			-- "+35% damage" as "Damage ... +35%"; a talent is a name alone.
 			local _, _, value, label = string.find(text, "^([%+%-]?[%d%.]+%%?) (.+)$")
 			if value then
@@ -356,6 +693,22 @@ local function Write(ability)
 	end
 
 	local racial
+	-- Add a Talents section only when matching selected talents were found.
+	-- If the game already supplied a native Talents section, its existing
+	-- rendering above remains in control and no duplicate section is created.
+	if table.getn(relevantTalentEntries) > 0 then
+		local color = SECTIONS[3].color
+
+		Spacer(color)
+		GameTooltip:AddLine(SECTIONS[3].title, color[1], color[2], color[3])
+
+		for index = 1, table.getn(relevantTalentEntries) do
+			local talent = relevantTalentEntries[index]
+			local text = talent.name.." ("..tostring(talent.rank).."/"..tostring(talent.maximum)..")"
+
+			GameTooltip:AddLine("  "..text, color[1], color[2], color[3])
+		end
+	end
 	if table.getn(ability.other) > 0 then
 		Spacer(MUTED)
 		for index = 1, table.getn(ability.other) do
@@ -485,9 +838,7 @@ local written                   -- the signature of the last layout written
 -- An item's tooltip is the game's own, in the flat look, for everyone from
 -- v3.0.37 (the default from v3.0.30; the choice is gone, the layout below to
 -- be retired). The spells' are still laid out again.
-function SurvivorUI_ItemTooltipOn()
-	return false
-end
+function SurvivorUI_ItemTooltipOn() return false end
 
 local watcher = CreateFrame("Frame")
 watcher:SetScript("OnUpdate", function()
@@ -495,12 +846,20 @@ watcher:SetScript("OnUpdate", function()
 		return
 	end
 	-- Each switched off as a module: the game's own layout stays.
-	local abilities = not SurvivorUI_Feature or SurvivorUI_Feature("abilityTooltip")
-	local items = SurvivorUI_ItemTooltipOn()
-	if not (abilities or items) then
-		return
+	local featureValue
+	local featureCallOK = true
+	if type(SurvivorUI_Feature) == "function" then
+		local value
+		featureCallOK, value = pcall(SurvivorUI_Feature, "abilityTooltip")
+		featureValue = featureCallOK and value or ("ERROR: "..tostring(value))
+	else
+		featureValue = "feature function missing"
 	end
+	-- Preserve the module's original truthy-setting behavior (not just true).
+	local abilities = not SurvivorUI_Feature or (featureCallOK and featureValue)
+	local items = SurvivorUI_ItemTooltipOn()
 	local signature = Signature()
+	if not (abilities or items) then return end
 	if signature == written then
 		return
 	end
@@ -511,9 +870,8 @@ watcher:SetScript("OnUpdate", function()
 		ok, ability = pcall(Read)
 	end
 	if ok and ability then
-		if pcall(Write, ability) then
-			written = Signature()
-		end
+		local wrote, problem = pcall(Write, ability)
+		if wrote then written = Signature() end
 	elseif items then
 		local fine, item = pcall(ReadItem)
 		if fine and item and pcall(WriteItem, item) then
@@ -543,33 +901,6 @@ for _, method in pairs({ "SetInventoryItem", "SetHyperlink", "SetBagItem", "SetL
 			ItemNow()
 			return x, y, z
 		end
-	end
-end
-
--- For finding out why a tooltip is left as the game wrote it: typed with the
--- mouse still over it, /script SurvivorUI_TooltipDebug() says in the chat
--- which tooltips are up, what the game's has, and how it was read.
-function SurvivorUI_TooltipDebug()
-	local say = function(text) DEFAULT_CHAT_FRAME:AddMessage("|cffffd100tip|r "..text) end
-	for _, name in pairs({ "GameTooltip", "ItemRefTooltip", "ShoppingTooltip1", "ShoppingTooltip2" }) do
-		local tip = getglobal(name)
-		if tip then
-			say(name..(tip:IsVisible() and " shown, " or " hidden, ")..(tip.NumLines and tip:NumLines() or "?").." lines")
-		end
-	end
-	say("money frame: "..tostring(GameTooltipMoneyFrame and GameTooltipMoneyFrame:IsShown()))
-	for line = 1, math.min(8, GameTooltip:NumLines()) do
-		local left = getglobal("GameTooltipTextLeft"..line)
-		say(line..": ["..string.gsub(left and left:GetText() or "", "|", "!").."]")
-	end
-	local ok, ability = pcall(Read)
-	say("as an ability: "..(ok and (ability and "yes" or "no") or ("error "..tostring(ability))))
-	local fine, item = pcall(ReadItem)
-	say("as an item: "..(fine and (item and (table.getn(item.effects).." effects, bound "..tostring(item.bound)) or "no")
-		or ("error "..tostring(item))))
-	if fine and item then
-		local wrote, problem = pcall(WriteItem, item)
-		say("written: "..(wrote and "yes" or ("error "..tostring(problem))))
 	end
 end
 

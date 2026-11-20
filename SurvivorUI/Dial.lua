@@ -817,7 +817,7 @@ local M = {}
 
 -- The boss alive under this name, for its kind (the final boss's).
 local function LiveBoss(name)
-	local units = AZS_UNITS or {}
+	local units = SurvivorUI_Units and SurvivorUI_Units() or {}
 	for index = 1, table.getn(units) do
 		local unit = units[index]
 		local kind = Field(unit, "kind", 1)
@@ -1165,7 +1165,7 @@ local function Elites()
 		return
 	end
 	local total, hurt = 0, 0
-	local units = AZS_UNITS or {}
+	local units = SurvivorUI_Units and SurvivorUI_Units() or {}
 	for index = 1, table.getn(units) do
 		local unit = units[index]
 		if Field(unit, "kind", 1) == "elite" then

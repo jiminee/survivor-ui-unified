@@ -288,16 +288,35 @@ local function Walked(heroX, heroY, span)
 	end
 end
 
--- Each awake guardian's health, by its id (the game's AZS_UNITS).
-local function Healths()
-	local out = {}
-	for _, unit in pairs(AZS_UNITS or {}) do
-		if Field(unit, "kind", 1) == "guardian" then
-			local hp, hpm = tonumber(Field(unit, "hp", 4)) or 0, tonumber(Field(unit, "hpm", 5)) or 0
-			out[tonumber(Field(unit, "id", 2)) or 0] = hpm > 0 and hp / hpm or nil
-		end
-	end
-	return out
+-- Each awake guardian's health, by id, using lair data before the legacy unit list.
+local function Healths(lairs)
+        local out = {}
+
+        -- Reborn includes guardian health directly in each lair record.
+        if type(lairs) == "table" then
+                for _, lair in pairs(lairs) do
+                        if type(lair) == "table" then
+                                local id = tonumber(Field(lair, "id", 4)) or 0
+                                local hp = tonumber(Field(lair, "hp", 12)) or 0
+                                local hpm = tonumber(Field(lair, "hpm", 13)) or 0
+                                if id > 0 and hpm > 0 then
+                                        out[id] = hp / hpm
+                                end
+                        end
+                end
+        end
+
+        -- Keep the original game's unit list as a fallback for missing lair health.
+        for _, unit in pairs(SurvivorUI_Units and SurvivorUI_Units() or {}) do
+                if Field(unit, "kind", 1) == "guardian" then
+                        local hp, hpm = tonumber(Field(unit, "hp", 4)) or 0, tonumber(Field(unit, "hpm", 5)) or 0
+                        local id = tonumber(Field(unit, "id", 2)) or 0
+                        if not out[id] and hpm > 0 then
+                                out[id] = hp / hpm
+                        end
+                end
+        end
+        return out
 end
 
 -- Whether line a should come before line b: the living before the empty;
@@ -394,7 +413,7 @@ local function Draw()
 		Walked(heroX, heroY, span)
 	end
 	local north = Settings().guardiansNorth
-	local healths = Healths()
+	local healths = Healths(lairs)
 	local since = AZS_LAIRS_UPDATED and (GetTime() - AZS_LAIRS_UPDATED) or 0
 	if AZS_GetPhase and AZS_GetPhase() ~= "playing" then
 		since = 0

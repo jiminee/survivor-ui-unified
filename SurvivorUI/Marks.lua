@@ -470,12 +470,13 @@ watch:SetScript("OnUpdate", function()
 	end
 	wait = 0
 	ShowTargetMark()
-	if not (AZS_UNITS and AZS_GetPhase) then
+	if not (SurvivorUI_Units and AZS_GetPhase) then
 		return
 	end
 	alive = {}
-	for index = 1, table.getn(AZS_UNITS) do
-		local entry = AZS_UNITS[index]
+	local units = SurvivorUI_Units()
+	for index = 1, table.getn(units) do
+		local entry = units[index]
 		local id = tonumber(Field(entry, "id", 2))
 		if id then
 			alive[id] = entry
