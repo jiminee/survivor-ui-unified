@@ -839,6 +839,10 @@ local function RiftBossRow(y, reborn)
 		return y
 	end
 
+	-- Bring the optional Rift boss section closer to the Endless bosses-slain
+	-- row without moving any of the boss rows or timeline above it.
+	y = y + 4
+
 	local line = head.riftBossLine
 	line.name:SetText(riftBossName)
 	line.fill:SetWidth(0)
@@ -1311,6 +1315,9 @@ local function Draw(game, phase)
 	else
 		head.clock:SetTextColor(1, 1, 1)
 	end
+	-- Keep the elapsed clock (and the cache coin anchored beside it) at its
+	-- original position. Original Campaign's timeline offset is applied below,
+	-- after this clock row has been placed.
 	y = Put(head.clock, y - 1, 24)
 	-- The cache's coin, when the game tells its price and it is chosen (off
 	-- first: the kills and gold line shows the gold): it shines (its own
@@ -1368,6 +1375,15 @@ local function Draw(game, phase)
 		y = y - BOSS_ROW_GAP
 	else
 		nextLine:Hide()
+	end
+
+	-- Original Campaign has no visible "Next boss" row above its timeline.
+	-- Move only the timeline and everything below it down by the shared row
+	-- allowance; leave the elapsed clock and its cache coin where they were.
+	-- The moving boss countdown remains attached to its pip on the timeline,
+	-- so its distance from the bar is unchanged.
+	if not reborn and not endless then
+		y = y - TIMELINE_SLOT - BOSS_ROW_GAP
 	end
 
 	-- The original game and Reborn endless use a time-based timeline. Reborn
@@ -1529,9 +1545,11 @@ local function Draw(game, phase)
 	-- game does not say), and in endless mode one under it, the bosses slain
 	-- since it began.
 	-- Leave the former countdown position empty in both Endless versions.
-	-- This preserves the established separation before the bosses-slain row.
-	if endless then
-		y = y - (13 + BOSS_ROW_GAP)
+	-- Use the shorter section gap in Reborn and Original Endless so the Endless
+	-- bosses-slain label sits closer to the last boss. Reborn campaign uses the
+	-- same shorter gap before its optional Rift boss section.
+	if reborn or endless then
+		y = y - 6
 	elseif not tight then
 		-- Preserve the existing empty slot in non-compact campaign layouts.
 		y = y - (13 + BOSS_ROW_GAP)

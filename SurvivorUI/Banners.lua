@@ -16,6 +16,7 @@
 --   bannersAchievement false to hide achievement/unlock banners
 --   bannersLoot         false to hide loot/cache/rune banners
 --   bannersParty        false to hide party banners
+--   bannersReborn*      independent Reborn category switches (false hides)
 
 if SurvivorUI_Standby then return end
 
@@ -185,6 +186,41 @@ local function Enabled()
 	return DB().customBanners == true
 end
 
+-- Reborn's compatibility API exposes AZS.On; the shared banner callback
+-- alone is not a reliable game marker because the original game also has it.
+local function IsReborn()
+	return type(AZS) == "table" and type(AZS.On) == "function"
+end
+
+-- Keep Reborn categories and saved settings independent from original-game settings.
+local rebornKinds = {
+	elite = "bannersRebornElite",
+	lair = "bannersRebornGuardian",
+	guardian = "bannersRebornGuardian",
+	boss = "bannersRebornBoss",
+	bossdead = "bannersRebornBoss",
+	adds = "bannersRebornBoss",
+	eggs = "bannersRebornBoss",
+	rift = "bannersRebornRift",
+	curse = "bannersRebornCurse",
+	magnet = "bannersRebornRunes",
+	rune = "bannersRebornRunes",
+	zone = "bannersRebornRunUpdates",
+	victory = "bannersRebornRunUpdates",
+	endless = "bannersRebornRunUpdates",
+	affix = "bannersRebornRunUpdates",
+	dead = "bannersRebornRunUpdates",
+	event = "bannersRebornRunEvents",
+	widen = "bannersRebornRunEvents",
+	down = "bannersRebornParty",
+	revive = "bannersRebornParty",
+}
+
+-- Unknown Reborn kinds belong to Other, which is enabled by default.
+local function RebornSetting(kind)
+	return rebornKinds[kind] or "bannersRebornOther"
+end
+
 -- Read and clamp the configured banner display duration.
 local function HoldTime()
 	local value = tonumber(DB().bannersHold) or 6
@@ -193,8 +229,14 @@ local function HoldTime()
 	return value
 end
 
--- Check whether the player's settings allow this banner category.
+-- Check whether the active game's own saved settings allow this category.
 local function Allowed(kind)
+	-- Reborn has a separate category set; never reuse original-game settings.
+	if IsReborn() then
+		return DB()[RebornSetting(kind)] ~= false
+	end
+
+	-- Preserve the original game's category mapping and allow-by-default fallback.
 	local setting = nil
 	if kind == "boss" or kind == "finalboss" or kind == "bossdown" then
 		setting = "bannersBoss"
@@ -216,11 +258,12 @@ end
 local function BannerColor(kind, bossStyle)
 	-- The game marks any banner it considers large/red with banner.boss.
 	-- Respect that flag even when the event kind is something like "cache".
-	if bossStyle == true or kind == "boss" or kind == "finalboss" or kind == "bossdown" then
+	if bossStyle == true or kind == "boss" or kind == "finalboss" or kind == "bossdown"
+		or kind == "bossdead" or kind == "adds" or kind == "eggs" then
 		return 1, 0.25, 0.18
-	elseif kind == "guardian" or kind == "guardianArrival" then
+	elseif kind == "guardian" or kind == "guardianArrival" or kind == "lair" then
 		return 1, 0.78, 0.22
-	elseif kind == "achievement" or kind == "unlocked" then
+	elseif kind == "achievement" or kind == "unlocked" or kind == "victory" then
 		return 0.35, 1, 0.55
 	end
 	return 1, 0.9, 0.55
@@ -589,6 +632,12 @@ end
 
 -- Compare current lair states with the previous snapshot.
 local function CheckLairs()
+	-- Reborn sends a native "lair" banner for guardian arrivals. Do not infer
+	-- a second arrival from polling the same lair state table.
+	if IsReborn() then
+		return
+	end
+
 	local phase = AZS_GetPhase and AZS_GetPhase() or (AZS_RUN and AZS_RUN.ph)
 	if phase ~= "playing" then
 		if lairStateReady then

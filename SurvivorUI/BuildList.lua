@@ -4,8 +4,9 @@
 --
 -- Every spell slot, filled or not: each spell with its icon, its name in the
 -- same color the damage meter gives it, its rank, and its range, its cooldown
--- or both (as chosen: Build list tab), then the racial apart (it takes no
--- slot). The third column, Info, holds what matters most besides the
+-- or both (as chosen: Build list tab), then the racial and passive traits in
+-- their own rows (two passives on Original, one on Reborn). The third column,
+-- Info, holds what matters most besides the
 -- cooldown: a range, a radius, how long a spell lasts (its row a timer while
 -- it is up), or how much a heal gives back. Empty slots show, since how many
 -- are left matters at every card choice. Hover a spell for its card: rank,
@@ -32,11 +33,16 @@ local TITLE_HEIGHT = 20
 local HEAD_HEIGHT = 13          -- the columns' names, under the title
 local SLOTS = 6                 -- spell slots a run has
 local RACIAL_SLOT = 12          -- the action bar's last button carries the racial
+-- Original has room for two passive traits; Reborn has one selected passive.
+-- Keep every row the same height and let the panel bounds fit the full list.
+local REBORN = type(AZS_RequestAbilities) == "function"
+local PASSIVE_ROWS = REBORN and 1 or 2
+local ROW_COUNT = SLOTS + 1 + PASSIVE_ROWS
 local MUTED = { 0.45, 0.45, 0.45 }
 local GEAR_SLOTS = {               -- inventory slot, label
 	{ 2, "Neck" }, { 11, "Ring" }, { 12, "Ring" }, { 13, "Trinket" }, { 14, "Trinket" },
 }
-local LIST_HEIGHT = TITLE_HEIGHT + HEAD_HEIGHT + (SLOTS + 1) * ROW_HEIGHT + 6
+local LIST_HEIGHT = TITLE_HEIGHT + HEAD_HEIGHT + ROW_COUNT * ROW_HEIGHT + 6
 
 local function Settings()
 	SurvivorUIDB = SurvivorUIDB or {}
@@ -63,11 +69,45 @@ end
 -- The action button of the spell at this index of the game's list (Meter.lua,
 -- SurvivorUI_SpellSlot: the list's order, unless a spell was dragged
 -- elsewhere), for its icon and its tooltip.
-local function Slot(index, count)
+local function Slot(index, count, racialIndex)
+	-- Reborn's AZS_SPELLS may contain only class abilities. In that case its
+	-- final class spell is still on its numbered button, not the racial button.
+	-- Only map a Reborn entry to the racial button when it is actually present
+	-- in AZS_SPELLS and matches the racial reported by AZS_ABILITIES.
+	if REBORN then
+		return racialIndex and index == racialIndex and RACIAL_SLOT or index
+	end
 	if SurvivorUI_SpellSlot then
 		return SurvivorUI_SpellSlot(index)
 	end
 	return index == count and RACIAL_SLOT or index
+end
+
+-- Prefer the icon path supplied by the game. Some racial passives have no
+-- spell ID (Nature Resistance is spell 0), but their API record still has a
+-- real texture path. Fall back through the spell ID and name before using the
+-- question-mark texture, never the plain white ChatFrame background.
+local FALLBACK_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
+
+local function AbilityIcon(entry, name)
+	local icon = type(entry) == "table" and entry.icon or nil
+	if type(icon) == "string" and icon ~= "" then
+		return icon
+	end
+	local spell = type(entry) == "table" and tonumber(Field(entry, "spell", 2)) or nil
+	if spell and spell > 0 and GetSpellInfo then
+		local _, _, texture = GetSpellInfo(spell)
+		if texture then
+			return texture
+		end
+	end
+	if name and GetSpellInfo then
+		local _, _, texture = GetSpellInfo(name)
+		if texture then
+			return texture
+		end
+	end
+	return FALLBACK_ICON
 end
 
 -- "holy_wrath" as the meter and the cards name it: "Holy Wrath". The game
@@ -264,7 +304,7 @@ local function PlaceHead()
 			-- the name over them is the two columns'.
 			local under = key == "range" and columns.symbol and HEAD_HEIGHT or 0
 			line:SetPoint("TOPLEFT", list, "TOPLEFT", 6 + WIDTH - column.divider, -TITLE_HEIGHT - 1 - under)
-			line:SetHeight(HEAD_HEIGHT + (SLOTS + 1) * ROW_HEIGHT - 1 - under)
+			line:SetHeight(HEAD_HEIGHT + ROW_COUNT * ROW_HEIGHT - 1 - under)
 			line:Show()
 		else
 			line:Hide()
@@ -289,6 +329,61 @@ local function PlaceRow(row)
 end
 
 local rows = {}
+
+-- Show a racial or passive trait with the same flat tooltip conventions as
+-- AbilityTooltip.lua: a colored heading, a thin section rule, and a muted
+-- description. These API-backed traits need no action-bar slot.
+local TRAIT_COLOR = { 1.00, 0.82, 0.00 }
+local TRAIT_TEXT_COLOR = { 0.72, 0.72, 0.72 }
+local TRAIT_MUTED = { 0.62, 0.62, 0.62 }
+
+local function ShowTraitTooltip(row, trait, tag)
+	-- The row keeps the resolved name so API records without a display-name
+	-- field can still use the same tooltip as records that provide one.
+	if not (trait and row.ability) then
+		return
+	end
+
+	GameTooltip:SetOwner(row, "ANCHOR_NONE")
+	GameTooltip:ClearAllPoints()
+	if SurvivorUI_RoomOnRight(list) then
+		GameTooltip:SetPoint("TOPLEFT", row, "TOPRIGHT", (list:GetRight() or 0) - (row:GetRight() or 0) + 6, 0)
+	else
+		GameTooltip:SetPoint("TOPRIGHT", row, "TOPLEFT", -((row:GetLeft() or 0) - (list:GetLeft() or 0)) - 6, 0)
+	end
+	GameTooltip:ClearLines()
+
+	-- Match the active racial tooltip's heading and classification treatment.
+	-- Active Reborn racials and passive traits share this layout; only the
+	-- classification at the right of the heading changes between the rows.
+	GameTooltip:AddDoubleLine(row.ability, SurvivorUI_T(tag or "(passive)"),
+		TRAIT_COLOR[1], TRAIT_COLOR[2], TRAIT_COLOR[3],
+		TRAIT_MUTED[1], TRAIT_MUTED[2], TRAIT_MUTED[3])
+
+	-- Use the same blank-line divider convention as AbilityTooltip.lua.
+	GameTooltip:AddLine(" ")
+	if not row.traitRule then
+		row.traitRule = GameTooltip:CreateTexture(nil, "ARTWORK")
+		row.traitRule:SetTexture(FLAT)
+		row.traitRule:SetHeight(1)
+	end
+	local spacer = getglobal("GameTooltipTextLeft"..GameTooltip:NumLines())
+	row.traitRule:ClearAllPoints()
+	row.traitRule:SetPoint("LEFT", spacer, "LEFT", 0, 0)
+	row.traitRule:SetPoint("RIGHT", GameTooltip, "RIGHT", -10, 0)
+	row.traitRule:SetVertexColor(TRAIT_COLOR[1], TRAIT_COLOR[2], TRAIT_COLOR[3], 0.6)
+	row.traitRule:Show()
+
+	if trait.text and trait.text ~= "" then
+		GameTooltip:AddLine(trait.text, TRAIT_TEXT_COLOR[1], TRAIT_TEXT_COLOR[2], TRAIT_TEXT_COLOR[3], 1)
+	end
+
+	-- Keep the tooltip above panels and restore its opacity during card selection.
+	GameTooltip:SetFrameStrata("TOOLTIP")
+	GameTooltip:SetFrameLevel(1000)
+	GameTooltip:SetAlpha(1)
+	GameTooltip:Show()
+end
 
 local function Row(index)
 	local row = rows[index]
@@ -388,6 +483,12 @@ local function Row(index)
 	-- Its damage and crits are the damage meter's and Biggest Crits' cards.
 	row:EnableMouse(true)
 	row:SetScript("OnEnter", function()
+		-- Original passive traits have descriptions, but no action-bar slot.
+		-- Give those rows their own tooltip instead of calling SetAction.
+		if this.traitTooltip then
+			ShowTraitTooltip(this, this.traitTooltip, this.traitTooltipTag)
+			return
+		end
 		if not (this.ability and this.actionSlot) then
 			return
 		end
@@ -406,7 +507,12 @@ local function Row(index)
 		GameTooltip:SetAlpha(1)
 		GameTooltip:Show()
 	end)
-	row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	row:SetScript("OnLeave", function()
+		if this.traitRule then
+			this.traitRule:Hide()
+		end
+		GameTooltip:Hide()
+	end)
 
 	rows[index] = row
 	return row
@@ -1191,11 +1297,16 @@ local function Fill(row, entry, actionSlot, isRacial)
 	local name = SpellName(key)
 	local color = SurvivorUI_MeterColor and SurvivorUI_MeterColor(name) or { 0.8, 0.8, 0.8 }
 	row.ability, row.color = name, color
-	-- Its tooltip is its action button's; the racial's tells the race's
-	-- traits too (AbilityTooltip.lua).
+	-- Reborn racial records carry their own name and description, so use that
+	-- API record for the racial row even when the spell also has an action slot.
+	-- Original's active racial keeps its established action-button tooltip.
+	row.traitTooltip = REBORN and isRacial and type(entry) == "table" and entry or nil
+	row.traitTooltipTag = row.traitTooltip and "(racial)" or nil
 	row.racial = isRacial
 	row.actionSlot = actionSlot
-	row.icon:SetTexture(GetActionTexture and GetActionTexture(actionSlot) or nil)
+	local actionIcon = GetActionTexture and GetActionTexture(actionSlot) or nil
+	row.icon:SetTexture(actionIcon or AbilityIcon(entry, name))
+	row.icon:SetVertexColor(1, 1, 1)
 	row.icon:SetAlpha(1)
 	-- Its name as the game writes it in its language (Locale.lua).
 	local shown = SurvivorUI_Native(name)
@@ -1217,8 +1328,48 @@ local function Fill(row, entry, actionSlot, isRacial)
 	row:Show()
 end
 
+-- A passive has no action-bar button, rank, or cooldown. Keep its row's
+-- colors and faint racial-style wash; its API record supplies the tooltip.
+-- Original uses the Damage Meter's own SurvivorIcon art for every passive;
+-- Reborn keeps using the icon supplied by its racial-ability API.
+local PASSIVE_FALLBACK_ICON = ART.."SurvivorIcon"
+
+local function FillTrait(row, entry, tag)
+	local key = type(entry) == "table" and Field(entry, "key", 1) or nil
+	local name = type(entry) == "table" and (entry.name or (key and SpellName(key))) or tostring(entry or "")
+	if name == "" then
+		return false
+	end
+	local color = SurvivorUI_MeterColor and SurvivorUI_MeterColor(name) or { 0.8, 0.8, 0.8 }
+	row.ability, row.color, row.racial, row.actionSlot = name, color, true, nil
+	-- Both Reborn API abilities and Original's chat-captured passive traits
+	-- have descriptions that can be shown without an action-bar button.
+	row.traitTooltip = type(entry) == "table" and entry or nil
+	row.traitTooltipTag = row.traitTooltip and tag or nil
+	-- Original passives all share SurvivorUI's own Damage Meter fallback art.
+	-- Reborn passives retain their actual AZS_ABILITIES icon when available.
+	local icon = REBORN and AbilityIcon(entry, name) or PASSIVE_FALLBACK_ICON
+	row.icon:SetTexture(icon)
+	row.icon:SetVertexColor(1, 1, 1)
+	row.icon:SetAlpha(1)
+	FitSpell(row, SurvivorUI_Native(name), SurvivorUI_T(tag))
+	row.rank:SetText("")
+	PlaceReach(row, false)
+	row.range:SetText("")
+	row.cd:SetText("")
+	FitCooldown(row)
+	Paint(row, color, 0.5, false)
+	Drain(row, nil)
+	row:Show()
+	return true
+end
+
 local function Empty(row)
-	row.ability, row.color, row.racial = nil, nil, nil
+	row.ability, row.color, row.racial, row.actionSlot, row.traitTooltip = nil, nil, nil, nil, nil
+	row.traitTooltipTag = nil
+	if row.traitRule then
+		row.traitRule:Hide()
+	end
 	row.icon:SetTexture(FLAT)
 	row.icon:SetVertexColor(0.15, 0.15, 0.18)
 	row.icon:SetAlpha(0.8)
@@ -1308,6 +1459,22 @@ racialWatch:SetScript("OnEvent", function()
 	ReadRacial(arg1)
 end)
 
+-- Reborn does not populate AZS_ABILITIES until the addon asks for its snapshot.
+-- The server clears that table on a zone update, so request it again then.
+if REBORN and AZS and AZS.On then
+	AZS.On("AZSABILITIES", function()
+		-- Draw reads the newly supplied AZS_ABILITIES table on its next tick.
+	end)
+	AZS.On("AZSZONE", function()
+		if AZS_RequestAbilities then
+			AZS_RequestAbilities()
+		end
+	end)
+	if AZS_RequestAbilities then
+		AZS_RequestAbilities()
+	end
+end
+
 -- The slotted spells from the highest rank down, ties to the earlier slot.
 local function RankOrder(spells, slotted)
 	local order = {}
@@ -1371,25 +1538,54 @@ local function Draw()
 	end
 	local spells = AZS_SPELLS or {}
 	local count = table.getn(spells)
-	-- The racial comes last in the game's list and takes no slot.
-	local slotted = math.max(0, count - 1)
-	-- The three highest ranks among the slotted spells, ties to the earlier
-	-- slot: the first bold with a full border, the second a full border, the
-	-- third a faint one; the rest plain. The list itself runs in that order.
-	local order = RankOrder(spells, slotted)
-	-- Rows from the highest rank down; each spell keeps its own action button
-	-- for its icon.
+	local abilities = REBORN and (AZS_ABILITIES or {}) or nil
+	local activeRacial, passives = nil, {}
+	local racialKey, racialSpellIndex
+	-- Reborn identifies racial entries explicitly; AZS_SPELLS remains the
+	-- action-bar list, not the source for deciding which abilities are racial.
+	if REBORN then
+		for index = 1, table.getn(abilities) do
+			local ability = abilities[index]
+			if ability and ability.kind == "racial" then
+				if ability.passive then
+					table.insert(passives, ability)
+				elseif not activeRacial then
+					activeRacial = ability
+					racialKey = ability.key
+				end
+			end
+		end
+	end
+	-- Keep the original game's established last-entry racial convention, but
+	-- on Reborn exclude only the racial identified by AZS_ABILITIES.
+	local classSpells, classSlots = {}, {}
+	for index = 1, count do
+		local key = Field(spells[index], "key", 1)
+		local isRacial = REBORN and racialKey and key == racialKey
+		if isRacial then
+			racialSpellIndex = index
+		end
+		if (REBORN and not isRacial) or (not REBORN and index < count) then
+			table.insert(classSpells, spells[index])
+			table.insert(classSlots, index)
+		end
+	end
+	local slotted = table.getn(classSpells)
+	-- The three highest ranks among class spells, ties to the earlier slot.
+	local order = RankOrder(classSpells, slotted)
+	-- Class rows keep their existing action-button tooltips and ordering.
 	for place = 1, SLOTS do
 		local row = Row(place)
 		row.icon:SetVertexColor(1, 1, 1)
 		local index = order[place]
 		if index then
-			Fill(row, spells[index], Slot(index, count), false)
+			local sourceIndex = classSlots[index]
+			Fill(row, classSpells[index], Slot(sourceIndex, count, racialSpellIndex), false)
 		else
 			Empty(row)
 		end
 	end
-	-- Every spell the same border in its color; the order says the rest.
+	-- The class-row borders follow the same rank order as before.
 	for slot = 1, SLOTS do
 		local row = rows[slot]
 		if order[slot] then
@@ -1398,13 +1594,54 @@ local function Draw()
 			Border(row, nil, 0)
 		end
 	end
+	-- The racial row is still one row, with its native action tooltip when the
+	-- action bar contains it; otherwise the API's spell icon and name suffice.
 	local racialRow = Row(SLOTS + 1)
 	racialRow.icon:SetVertexColor(1, 1, 1)
-	if count >= 1 then
-		Fill(racialRow, spells[count], Slot(count, count), true)
+	if REBORN then
+		local racialSlot
+		if activeRacial then
+			for index = 1, count do
+				if Field(spells[index], "key", 1) == racialKey then
+					racialSlot = Slot(index, count, racialSpellIndex)
+					break
+				end
+			end
+		end
+		if activeRacial and racialSlot then
+			Fill(racialRow, activeRacial, racialSlot, true)
+		elseif activeRacial then
+			FillTrait(racialRow, activeRacial, "(racial)")
+		else
+			Empty(racialRow)
+		end
 	else
-		racialRow.base:Hide()
-		racialRow:Hide()
+		if count >= 1 then
+			Fill(racialRow, spells[count], Slot(count, count), true)
+		else
+			Empty(racialRow)
+		end
+		-- The original game's chat reports the racial traits by name. The
+		-- active racial is already shown above; the remaining traits are passive.
+		local traits = Racials()[RaceKey()]
+		local activeName = SurvivorUI_Native(SpellName(Field(spells[count] or {}, "key", 1)))
+		for index = 1, table.getn(traits and traits.traits or {}) do
+			local trait = traits.traits[index]
+			if trait and string.lower(trait.name or "") ~= string.lower(activeName) then
+				table.insert(passives, trait)
+			end
+		end
+	end
+	-- Passive rows are always present, including an empty second slot on
+	-- Original when the character has only one passive racial trait.
+	for place = 1, PASSIVE_ROWS do
+		local row = Row(SLOTS + 1 + place)
+		row.icon:SetVertexColor(1, 1, 1)
+		if passives[place] then
+			FillTrait(row, passives[place], "(passive)")
+		else
+			Empty(row)
+		end
 	end
 	list.count:SetText((slotted >= SLOTS and "|cffff8080" or "|cffd0d0d0")..math.min(slotted, SLOTS).." / "..SLOTS.."|r")
 	rankWidth = RankRoom()
@@ -1964,10 +2201,11 @@ local function RebornGearTags(piece)
 	local text, lines = piece.text or "", {}
 	local from = 1
 	while from <= string.len(text) do
-		local at = string.find(text, ". ", from, true)
+		-- Split Reborn's bonus sentence at its middle-dot separators.
+		local at = string.find(text, " · ", from, true)
 		if at then
 			table.insert(lines, string.lower(EnglishLine(string.sub(text, from, at - 1))))
-			from = at + 2
+			from = at + string.len(" · ")
 		else
 			table.insert(lines, string.lower(EnglishLine(string.sub(text, from))))
 			break

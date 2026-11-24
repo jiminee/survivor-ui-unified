@@ -12,9 +12,9 @@
 --   are moved to (move mode: "Target debuffs"). They replace the
 --   stock player and target frames.
 --
---   Action bar: the game only uses the first bar. Buttons 1 to 6 and the last
---   button (the = key) make the middle of the row; the rest of the bar and its
---   art are put away. The experience bar becomes a thin strip under the row.
+--   Action bar: the six class-spell buttons and a display-only active-racial
+--   button make the middle of the row; the rest of the native bar and its art
+--   are put away. The experience bar becomes a thin strip under the row.
 --
 --   Also: the hero's buffs and debuffs above the player frame with time left
 --   and stacks, cooldown numbers on the buttons, a square minimap, a flat
@@ -159,7 +159,7 @@ SurvivorUI_LANGUAGE_FONTS = {
 	ja = "Interface\\AddOns\\SurvivorUI\\Fonts\\NotoSansSC-Medium.ttf",
 }
 
-local BAR_BUTTONS = { 1, 2, 3, 4, 5, 6, 12 }     -- 12 is the = key
+local BAR_BUTTONS = { 1, 2, 3, 4, 5, 6, 12 }     -- The original game uses 12 for the = key
 local BUTTON_SIZE = 36
 local BUTTON_GAP = 2
 local ROW_BELOW_CENTER = 150                    -- the row sits this far under the hero, who stands mid-screen
@@ -939,7 +939,7 @@ end
 -- The row: the buttons' holder is the anchor everything else hangs from.
 
 local row = CreateFrame("Frame", "SurvivorUIRow", UIParent)
-row:SetWidth(table.getn(BAR_BUTTONS) * (BUTTON_SIZE + BUTTON_GAP) - BUTTON_GAP)
+row:SetWidth(7 * (BUTTON_SIZE + BUTTON_GAP) - BUTTON_GAP) -- Six class slots plus the racial display
 row:SetHeight(BUTTON_SIZE)
 row:SetPoint("CENTER", UIParent, "CENTER", 0, -ROW_BELOW_CENTER)
 row:SetMovable(true)
@@ -949,7 +949,7 @@ row:SetFrameStrata("LOW")
 -- slot. These are frames of the row, not textures of the buttons: a texture
 -- added to a button's own background layer draws over its icon.
 row.slots = {}
-for position = 1, table.getn(BAR_BUTTONS) do
+for position = 1, 7 do -- Keep a backing slot for each of the six spells and the racial
 	local slot = CreateFrame("Frame", nil, row)
 	row.slots[position] = slot
 	slot:SetWidth(BUTTON_SIZE)
@@ -1160,17 +1160,33 @@ local function UpdateUnitFrame(frame)
 		frame.nameRoom = room
 		frame.shownName = nil
 	end
-	-- A name too long for its room goes by its first word, not cut short.
+	-- Keep the full unit name visible by reducing its font size when needed.
+	-- This is shared by the Player and Target frames.
 	local name = UnitName(unit) or ""
-	if name ~= frame.shownName then
+	if name ~= frame.shownName or room ~= frame.nameRoom then
 		frame.shownName = name
+
+		-- Start with the normal name font size.
+		local font, fontSize, fontFlags = frame.name:GetFont()
+		local normalSize = fontSize or 10
+
+		-- Allow the name to use its full available width while measuring.
 		frame.name:SetWidth(0)
 		frame.name:SetText(name)
-		if frame.name:GetStringWidth() > frame.nameRoom then
-			local _, _, first = string.find(name, "^(%S+)")
-			frame.name:SetText(first or name)
+
+		-- Reduce the font gradually until the entire name fits.
+		-- Keep a readable minimum size rather than dropping part of the name.
+		local minSize = 7
+		local currentSize = normalSize
+
+		while frame.name:GetStringWidth() > room and currentSize > minSize do
+			currentSize = math.max(minSize, currentSize - 1)
+			frame.name:SetFont(font, currentSize, fontFlags)
 		end
-		frame.name:SetWidth(frame.nameRoom)
+
+		-- Restore the normal font when the full name fits at its usual size.
+		-- Otherwise, retain the smaller size needed to display the full name.
+		frame.name:SetWidth(room)
 	end
 
 	if UnitIsDead(unit) or UnitIsGhost(unit) then
@@ -1236,8 +1252,32 @@ for index = 1, DEBUFFS do
 end
 
 local function UpdateDebuffs()
+	-- Reborn supplies boss and guardian debuffs by the target's game ID.
+	-- Read the current AZS_TARGET and API each update: Reborn replaces its
+	-- tables as target and debuff data change.
+	local currentTarget = AZS_TARGET
+	local useRebornDebuffs = type(AZS_GetDebuffs) == "function"
+		and currentTarget and currentTarget.id
+		and (currentTarget.kind == "boss" or currentTarget.kind == "final" or currentTarget.kind == "guardian")
+	local rebornDebuffs
+	if useRebornDebuffs then
+		rebornDebuffs = AZS_GetDebuffs(currentTarget.id)
+	end
+
 	for index = 1, DEBUFFS do
-		local texture, count = UnitDebuff("target", index)
+		local texture, count
+		if useRebornDebuffs then
+			-- Reborn entries provide the texture as icon and the stack count
+			-- as stacks; an empty table means the target has no debuffs.
+			local debuff = type(rebornDebuffs) == "table" and rebornDebuffs[index]
+			if debuff then
+				texture, count = debuff.icon, debuff.stacks
+			end
+		else
+			-- Keep the Original game's unit-token API exactly as before.
+			texture, count = UnitDebuff("target", index)
+		end
+
 		local icon = debuffs[index]
 		if texture then
 			icon.texture:SetTexture(texture)
@@ -1333,6 +1373,135 @@ local function PlaceButton(prefix, id, position)
 		-- Off screen rather than hidden: the stock code shows buttons on its own.
 		button:SetPoint("TOP", UIParent, "BOTTOM", 0, -600)
 	end
+end
+
+-- Reborn keeps racials out of the native action bar. This seventh button is
+-- display-only: its icon and tooltip come from the API's active-racial snapshot.
+-- Keep the implementation in one private table so it does not consume the
+-- main chunk's limited local-variable slots in this large Lua file.
+do
+	local racial = {}
+
+	-- Build a separate button; the six native class-spell buttons stay untouched.
+	racial.button = CreateFrame("Button", "SurvivorUIRacialButton", row)
+	racial.button:SetWidth(BUTTON_SIZE)
+	racial.button:SetHeight(BUTTON_SIZE)
+	racial.button:SetPoint("LEFT", row, "LEFT", 6 * (BUTTON_SIZE + BUTTON_GAP), 0)
+	AddBorder(racial.button)
+	AddBacking(racial.button)
+	racial.button.icon = racial.button:CreateTexture(nil, "ARTWORK")
+	racial.button.icon:SetPoint("TOPLEFT", racial.button, "TOPLEFT", 1, -1)
+	racial.button.icon:SetPoint("BOTTOMRIGHT", racial.button, "BOTTOMRIGHT", -1, 1)
+	racial.button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	racial.button:EnableMouse(true)
+	racial.button:SetScript("OnEnter", function()
+		local ability = this.ability
+		if not ability then
+			return
+		end
+		GameTooltip:SetOwner(this, "ANCHOR_TOPLEFT")
+		GameTooltip:SetText(ability.name or SurvivorUI_T("Racial ability"), 1, 0.82, 0)
+		if ability.text and ability.text ~= "" then
+			GameTooltip:AddLine(ability.text, 1, 1, 1, true)
+		end
+		GameTooltip:Show()
+	end)
+	racial.button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	racial.button:Hide()
+
+	-- Create the native cooldown widget lazily, only after the Reborn API is
+	-- positively identified. The original game's client does not register
+	-- the "Cooldown" frame type, so it must never execute this call.
+	racial.ensureCooldown = function()
+		if racial.button.cooldown or not (AZS and AZS.On) then
+			return racial.button.cooldown
+		end
+		racial.button.cooldown = CreateFrame("Cooldown", nil, racial.button)
+		racial.button.cooldown:SetAllPoints(racial.button)
+		racial.button.cooldown:SetFrameLevel(racial.button:GetFrameLevel() + 2)
+		racial.button.cooldown:Hide()
+		return racial.button.cooldown
+	end
+
+	-- Read the current snapshot each time; Reborn replaces AZS_ABILITIES on reply.
+	racial.update = function()
+		-- Respect the same master switch as the six native action buttons.
+		-- The separate racial display belongs only to Reborn, whose API exposes
+		-- AZS.On and AZS_ABILITIES. The original game keeps its native = button.
+		if not Feature("actionBar") or not (AZS and AZS.On) then
+			racial.button:Hide()
+			return
+		end
+		local abilities = AZS_ABILITIES
+		local active
+		if type(abilities) == "table" then
+			for _, ability in ipairs(abilities) do
+				if ability.kind == "racial" and not ability.passive then
+					active = ability
+					break
+				end
+			end
+		end
+
+		if active then
+			-- Create the swipe only after the active-racial/Reborn checks pass.
+			racial.ensureCooldown()
+			local icon = active.icon
+			if (not icon or icon == "") and active.spell and active.spell > 0 and GetSpellTexture then
+				icon = GetSpellTexture(active.spell)
+			end
+			if icon and icon ~= "" then
+				racial.button.ability = active
+				racial.button.icon:SetTexture(icon)
+				racial.button:Show()
+				return
+			end
+		end
+
+		-- Unknown or passive-only racials leave the seventh slot empty.
+		racial.button.ability = nil
+		racial.button.icon:SetTexture(nil)
+		racial.button:Hide()
+	end
+
+	-- A zone change clears the snapshot; request it again after the zone event.
+	racial.request = function()
+		local zone = AZS_ZONE
+		if zone and zone.hub then
+			racial.update()
+			return
+		end
+		if type(AZS_RequestAbilities) == "function" then
+			AZS_RequestAbilities()
+		end
+	end
+
+	-- Register once the Reborn API is available, including late addon loading.
+	racial.register = function()
+		if racial.registered or not AZS or not AZS.On then
+			return
+		end
+		AZS.On("AZSABILITIES", racial.update)
+		AZS.On("AZSZONE", racial.request)
+		racial.registered = true
+		if AZS_ZONE then
+			racial.request()
+		end
+	end
+
+	-- Try immediately, then retry when the API addon finishes loading.
+	racial.register()
+	racial.watcher = CreateFrame("Frame")
+	racial.watcher:RegisterEvent("ADDON_LOADED")
+	racial.watcher:SetScript("OnEvent", function()
+		if arg1 == "AzerothSurvivorsAPI" or (AZS and AZS.On) then
+			racial.register()
+		end
+	end)
+
+
+	-- Expose only the refresh callback needed by the later bar-layout function.
+	SurvivorUI_UpdateRacialButton = racial.update
 end
 
 -- The spells locked on the bar (from v3.0.32; the Frames & bar tab, Spells
@@ -1446,9 +1615,14 @@ local function LayoutBar()
 	end
 
 	local positions = {}
+	-- Reborn has no native action in slot 12: its seventh position is the
+	-- separate racial display. The original game still uses slot 12 for =.
 	for position = 1, table.getn(BAR_BUTTONS) do
-		positions[BAR_BUTTONS[position]] = position
+		if position < 7 or not (AZS and AZS.On) then
+			positions[BAR_BUTTONS[position]] = position
+		end
 	end
+	SurvivorUI_UpdateRacialButton()
 
 	-- A stance bar's buttons, when a class has one, sit where the main bar's do.
 	for id = 1, 12 do
@@ -1678,15 +1852,514 @@ end
 if CooldownFrame_SetTimer and not OmniCC_OnUpdate then
 	local stockSetTimer = CooldownFrame_SetTimer
 
-	-- The last two seconds count down in red.
+	-- Reborn's six native spell buttons use the server spell snapshot. Keep
+	-- their state separate so the original game's timer path stays unchanged.
+	local rebornStates = {}
+	local rebornRegistered = false
+
+	-- The shipped Reborn action bars do not dim inactive/resting spell icons.
+	-- Blizzard's native ActionButton_UpdateUsable can still tint these six
+	-- icons grey, so restore their normal color after that stock update. This
+	-- is limited to buttons confirmed against the current AZS_SPELLS snapshot.
+	local function KeepRebornActionIconBright(button)
+		if not (AZS and AZS.On and button and button.survivorRebornSpell) then
+			return
+		end
+		local name = button.GetName and button:GetName() or ""
+		if not string.find(name, "^ActionButton[1-6]$") then
+			return
+		end
+		local icon = getglobal(name.."Icon")
+		if icon then
+			icon:SetVertexColor(1, 1, 1)
+		end
+	end
+
+	-- Usability updates can happen independently of ActionButton_Update, so
+	-- hook the specific stock color updater as well. Original-game buttons
+	-- always retain the stock function and its original icon tinting.
+	local stockActionButtonUpdateUsable = ActionButton_UpdateUsable
+	if stockActionButtonUpdateUsable and AZS and AZS.On then
+		-- The Reborn compatibility layer calls this updater with the button
+		-- as its explicit `self` argument. Preserve that argument when chaining
+		-- to the stock function; calling it without `self` breaks ActionButton.lua.
+		ActionButton_UpdateUsable = function(button)
+			-- Reborn passes the button explicitly; the original game supplies it
+			-- through `this`. Avoid vararg syntax for the original Lua parser.
+			local actionButton = button or this
+			stockActionButtonUpdateUsable(actionButton)
+			KeepRebornActionIconBright(actionButton)
+		end
+	end
+
+	-- Resolve the spell currently assigned to a native action button. The
+	-- action slot must be paged first; the button's fixed number is not its slot.
+	local function RebornActionSpell(button)
+		if not (button and button.GetName and AZS and AZS.On) then
+			return nil
+		end
+		local buttonName = button:GetName() or ""
+		local _, _, buttonIndex = string.find(buttonName, "^ActionButton([1-6])$")
+		if not buttonIndex then
+			return nil
+		end
+
+		local slot
+		if ActionButton_GetPagedID then
+			slot = ActionButton_GetPagedID(button)
+		end
+		if not slot and button.action then
+			slot = button.action
+		end
+		if not (slot and GetActionInfo and GetSpellName) then
+			return nil
+		end
+
+		local kind, spellBookIndex, bookType = GetActionInfo(slot)
+		if kind ~= "spell" or not spellBookIndex then
+			return nil
+		end
+		local ok, name = pcall(GetSpellName, spellBookIndex, bookType or BOOKTYPE_SPELL)
+		return ok and name or nil
+	end
+
+	-- Find the current server entry by the localized name resolved from the
+	-- actual action slot. Keep all identifying fields with the cooldown data.
+	local function RebornSpellCooldown(spellName, now)
+		if not spellName or type(AZS_SPELLS) ~= "table" then
+			return nil
+		end
+		local snapshotTime = tonumber(AZS_SPELLS_AT) or now
+		for _, entry in ipairs(AZS_SPELLS) do
+			local spellID = tonumber(entry.spell)
+			local name = spellID and GetSpellInfo and GetSpellInfo(spellID)
+			if name == spellName then
+				local remaining = tonumber(entry.cd) or 0
+				local maximum = tonumber(entry.cdmax) or 0
+				if remaining > 0 and maximum > 0 then
+					local expiration = snapshotTime + remaining
+					if expiration > now then
+						return {
+							key = entry.key, spell = spellID,
+							rank = tonumber(entry.rank) or 0,
+							start = expiration - maximum,
+							duration = maximum,
+							expiration = expiration,
+						}
+					end
+					-- Keep the just-expired server deadline so a slightly late or
+					-- jittering snapshot cannot restart the same finished cooldown.
+					return nil, true, expiration, spellID, entry.key
+				end
+				return nil, true
+			end
+		end
+		return nil
+	end
+
+	-- Racial ability snapshots are separate from AZS_SPELLS. Capture their
+	-- own arrival time when AZSABILITIES is received; do not borrow the class
+	-- spell timestamp because the two messages can arrive at different times.
+	local racialSnapshotAt = nil
+	local racialAbilityKey = nil
+	local ApplyRebornCooldown
+	local ClearRebornCooldown
+	local function RefreshRebornRacialCooldown()
+		local button = getglobal("SurvivorUIRacialButton")
+		local ability = button and button.ability
+		if not (button and button.cooldown and AZS and AZS.On and ability
+			and ability.kind == "racial" and not ability.passive) then
+			if button then
+				ClearRebornCooldown(button)
+				if button.icon then button.icon:SetVertexColor(1, 1, 1) end
+			end
+			return
+		end
+
+		-- The active racial's own AZS_ABILITIES entry is authoritative. Its
+		-- spell ID/key identify it; cd/cdmax provide remaining/full cooldown.
+		local spellID = tonumber(ability.spell) or 0
+		local key = ability.key
+		local remaining = tonumber(ability.cd) or 0
+		local maximum = tonumber(ability.cdmax) or 0
+		button.icon:SetVertexColor(1, 1, 1)
+
+		if not racialSnapshotAt or not key or (racialAbilityKey and racialAbilityKey ~= key) then
+			ClearRebornCooldown(button)
+		end
+		racialAbilityKey = key
+
+		if spellID <= 0 or remaining <= 0 or maximum <= 0 then
+			ClearRebornCooldown(button, true)
+			return
+		end
+
+		local now = GetTime()
+		local expiration = racialSnapshotAt + remaining
+		if expiration <= now then
+			ClearRebornCooldown(button, true)
+			return
+		end
+
+		local old = rebornStates[button]
+		if old and old.expiredExpiration and old.expiredKey == key
+			and expiration <= old.expiredExpiration + 0.3 then
+			return
+		end
+
+		local changed = not old or not old.expiration
+			or math.abs(expiration - old.expiration) > 0.3
+			or math.abs(maximum - (old.duration or 0)) > 0.01
+		if changed then
+			local paused = AZS_RUN and AZS_RUN.ph == "paused" or false
+			rebornStates[button] = {
+				key = key, spell = spellID, rank = tonumber(ability.rank) or 0,
+				start = expiration - maximum, duration = maximum,
+				expiration = expiration, paused = paused,
+				pauseRemaining = paused and math.max(0, expiration - now) or nil,
+			}
+		end
+		ApplyRebornCooldown(button)
+	end
+
+	-- The counter reads one stable expiration; it does not restart its timer
+	-- every time the server sends another spell snapshot.
+	ClearRebornCooldown = function(button, expired)
+		local state = rebornStates[button]
+		if not state then
+			return
+		end
+		local cooldown = button.cooldown or getglobal((button:GetName() or "").."Cooldown")
+		if cooldown and state.swipeExpiration then
+			stockSetTimer(cooldown, 0, 0, 0)
+		end
+		if expired and state.expiration then
+			state.expiredExpiration = state.expiration
+			state.expiredSpell = state.spell
+			state.expiredKey = state.key
+		end
+		state.expiration = nil
+		state.start = nil
+		state.duration = nil
+		state.pauseRemaining = nil
+		state.paused = nil
+		state.swipeExpiration = nil
+		if button.survivorCounter then
+			button.survivorCounter:Hide()
+		end
+	end
+
 	local function CounterUpdate()
+		local button = this.button
+		local state = button and rebornStates[button]
+		if not state or not state.expiration then
+			this:Hide()
+			return
+		end
+		local left
+		if state.paused then
+			left = state.pauseRemaining or 0
+		else
+			left = state.expiration - GetTime()
+		end
+		if left <= 0 then
+			ClearRebornCooldown(button, true)
+			return
+		end
+		this.text:SetText(TimeText(left))
+		local soon = left <= 2 and state.duration > 1.5
+		if soon ~= this.soon then
+			this.soon = soon
+			if soon then
+				this.text:SetTextColor(1, 0.25, 0.25)
+			else
+				this.text:SetTextColor(1, 0.95, 0.6)
+			end
+		end
+	end
+
+	local function EnsureRebornCounter(button, cooldown)
+		if not Feature("cooldownNumbers") then
+			if button.survivorCounter then
+				button.survivorCounter:Hide()
+			end
+			return nil
+		end
+		local counter = button.survivorCounter
+		if not counter then
+			counter = CreateFrame("Frame", nil, button)
+			counter:SetAllPoints(button)
+			counter:SetFrameLevel(cooldown:GetFrameLevel() + 3)
+			-- Preserve SurvivorUI's established countdown styling.
+			counter.dim = counter:CreateTexture(nil, "BACKGROUND")
+			counter.dim:SetTexture(FLAT)
+			counter.dim:SetVertexColor(0, 0, 0, 0.45)
+			counter.dim:SetAllPoints(counter)
+			counter.text = Text(counter, 14, "CENTER", 0, 0)
+			counter.text:SetTextColor(1, 0.95, 0.6)
+			counter.button = button
+			counter:SetScript("OnUpdate", CounterUpdate)
+			button.survivorCounter = counter
+		end
+		return counter
+	end
+
+	-- Apply a state only when it actually changes. This is the important
+	-- distinction from the previous implementation, which reset the swipe
+	-- on every AZSSPELLS update and caused it to blink at its expiration.
+	ApplyRebornCooldown = function(button)
+		local state = rebornStates[button]
+		local cooldown = button.cooldown or getglobal((button:GetName() or "").."Cooldown")
+		if not (state and cooldown) then
+			return
+		end
+		local counter = EnsureRebornCounter(button, cooldown)
+		if state.paused then
+			if state.swipeExpiration then
+				stockSetTimer(cooldown, 0, 0, 0)
+				state.swipeExpiration = nil
+			end
+			if counter then
+				counter:Show()
+			end
+		elseif state.expiration and state.expiration > GetTime() then
+			if state.swipeExpiration ~= state.expiration then
+				stockSetTimer(cooldown, state.start, state.duration, 1)
+				state.swipeExpiration = state.expiration
+			end
+			if counter then
+				counter:Show()
+			end
+		else
+			ClearRebornCooldown(button)
+		end
+	end
+
+	-- Read the current snapshot and compare expiration times like the shipped
+	-- AzerothSurvivorsUI implementation. Small snapshot jitter must not restart
+	-- a cooldown; a meaningful change (>0.3 s) updates it once.
+	local function RefreshRebornActionCooldowns()
+		if not (AZS and AZS.On and type(AZS_SPELLS) == "table") then
+			return
+		end
+		if AZS_RUN and AZS_RUN.ph == "paused" then
+			return
+		end
+		local now = GetTime()
+		for index = 1, 6 do
+			local button = getglobal("ActionButton"..index)
+			if button then
+				local spellName = RebornActionSpell(button)
+				local fresh, matched, expiredAt, expiredSpell, expiredKey = RebornSpellCooldown(spellName, now)
+				-- Only treat an action as a Reborn spell after matching its actual
+				-- action-slot spell against AZS_SPELLS, including ready spells.
+				button.survivorRebornSpell = fresh ~= nil or matched == true
+				KeepRebornActionIconBright(button)
+				local old = rebornStates[button]
+				if fresh and old and old.expiredExpiration
+					and old.expiredSpell == fresh.spell and old.expiredKey == fresh.key
+					and fresh.expiration <= old.expiredExpiration + 0.3 then
+					-- This is the same cooldown crossing zero, not a new cast.
+					fresh = nil
+				end
+				if fresh then
+					if old then
+						old.expiredExpiration, old.expiredSpell, old.expiredKey = nil, nil, nil
+					end
+					local changed = not old or not old.expiration
+						or math.abs(fresh.expiration - old.expiration) > 0.3
+						or math.abs(fresh.duration - (old.duration or 0)) > 0.01
+					if changed then
+						rebornStates[button] = fresh
+						ApplyRebornCooldown(button)
+					end
+				elseif matched and expiredAt then
+					if old and old.expiration then
+						ClearRebornCooldown(button, true)
+					end
+					local state = rebornStates[button] or {}
+					state.expiredExpiration = expiredAt
+					state.expiredSpell, state.expiredKey = expiredSpell, expiredKey
+					rebornStates[button] = state
+				elseif old and old.expiration then
+					ClearRebornCooldown(button)
+				end
+			end
+		end
+	end
+
+	-- Pause is a run phase, not a client timer property. Freeze each active
+	-- cooldown's remaining time and hide its moving swipe until play resumes.
+	local wasPaused = AZS_RUN and AZS_RUN.ph == "paused" or false
+	local function UpdateRebornPauseState()
+		local paused = AZS_RUN and AZS_RUN.ph == "paused" or false
+		if paused == wasPaused then
+			return
+		end
+		wasPaused = paused
+		local now = GetTime()
+		for index = 1, 6 do
+			local button = getglobal("ActionButton"..index)
+			local state = button and rebornStates[button]
+			if state and state.expiration then
+				if paused then
+					state.pauseRemaining = math.max(0, state.expiration - now)
+					state.paused = true
+				else
+					state.expiration = now + (state.pauseRemaining or 0)
+					state.start = state.expiration - state.duration
+					state.pauseRemaining = nil
+					state.paused = nil
+				end
+				ApplyRebornCooldown(button)
+			end
+		end
+		-- The custom seventh racial button shares pause semantics but remains
+		-- independent of native ActionButton1-6 slot resolution.
+		local racialButton = getglobal("SurvivorUIRacialButton")
+		local racialState = racialButton and rebornStates[racialButton]
+		if racialState and racialState.expiration then
+			if paused then
+				racialState.pauseRemaining = math.max(0, racialState.expiration - now)
+				racialState.paused = true
+			else
+				racialState.expiration = now + (racialState.pauseRemaining or 0)
+				racialState.start = racialState.expiration - racialState.duration
+				racialState.pauseRemaining = nil
+				racialState.paused = nil
+			end
+			ApplyRebornCooldown(racialButton)
+		end
+	end
+
+	-- A racial's cooldown is refreshed only when AZS_RequestAbilities is
+	-- called; unlike AZS_SPELLS, AZS_ABILITIES is not sent automatically.
+	-- Listen for the player's successful cast and request a new snapshot once
+	-- the server has had a brief moment to record the cooldown.
+	local racialCastWatcher
+	local function RegisterRebornRacialCastRefresh()
+		if racialCastWatcher or not (AZS and AZS.On) then
+			return
+		end
+
+		local watcher = CreateFrame("Frame")
+		racialCastWatcher = watcher
+		watcher:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+		-- Combat-log success is a fallback for clients or casts where the unit
+		-- spellcast event is not delivered to addons. Both paths are debounced.
+		watcher:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+		watcher:SetScript("OnEvent", function()
+			local abilityButton = getglobal("SurvivorUIRacialButton")
+			local ability = abilityButton and abilityButton.ability
+			if not (ability and ability.kind == "racial" and not ability.passive) then
+				return
+			end
+
+			local eventSpellID, eventSpellName
+			if event == "UNIT_SPELLCAST_SUCCEEDED" then
+				-- In the 3.3.5 event signature, arg5 is the spell ID.
+				if arg1 ~= "player" then
+					return
+				end
+				eventSpellName = arg2
+				eventSpellID = tonumber(arg5)
+			elseif event == "COMBAT_LOG_EVENT_UNFILTERED" then
+				-- Only the player's successful cast can refresh this button.
+				local playerGUID = UnitGUID and UnitGUID("player")
+				if arg2 ~= "SPELL_CAST_SUCCESS" or not playerGUID or arg3 ~= playerGUID then
+					return
+				end
+				eventSpellID = tonumber(arg9)
+				eventSpellName = arg10
+			else
+				return
+			end
+
+			-- Prefer the stable spell ID; localized names are only a fallback
+			-- for clients whose unit event omits its final spell-ID argument.
+			local racialSpellID = tonumber(ability.spell) or 0
+			if eventSpellID and eventSpellID > 0 then
+				if racialSpellID <= 0 or eventSpellID ~= racialSpellID then
+					return
+				end
+			else
+				local racialSpellName = ability.name
+				if racialSpellID > 0 and GetSpellInfo then
+					racialSpellName = GetSpellInfo(racialSpellID) or racialSpellName
+				end
+				if not eventSpellName or (eventSpellName ~= racialSpellName and eventSpellName ~= ability.name) then
+					return
+				end
+			end
+
+			-- Coalesce the unit and combat-log events into one request. The short
+			-- delay lets the server apply the cooldown before it builds the reply.
+			local elapsed = 0
+			watcher:SetScript("OnUpdate", function()
+				elapsed = elapsed + arg1
+				if elapsed >= 0.25 then
+					watcher:SetScript("OnUpdate", nil)
+					if type(AZS_RequestAbilities) == "function" then
+						AZS_RequestAbilities()
+					end
+				end
+			end)
+		end)
+	end
+
+	local function RegisterRebornCooldownRefresh()
+		if rebornRegistered or not (AZS and AZS.On) then
+			return
+		end
+		rebornRegistered = true
+		AZS.On("AZSSPELLS", RefreshRebornActionCooldowns)
+		AZS.On("AZSRUN", UpdateRebornPauseState)
+		AZS.On("AZSABILITIES", function()
+			-- AZS_ABILITIES_UPDATED can describe an older snapshot when no fresh
+			-- abilities response has arrived. Anchor this received cd value to
+			-- the local arrival time so the displayed countdown starts now.
+			-- This remains separate from AZS_SPELLS_AT, which drives the six
+			-- native class-spell cooldowns above.
+			racialSnapshotAt = GetTime()
+			RefreshRebornRacialCooldown()
+		end)
+		RegisterRebornRacialCastRefresh()
+		RefreshRebornActionCooldowns()
+		RefreshRebornRacialCooldown()
+	end
+
+	RegisterRebornCooldownRefresh()
+	local rebornWatcher = CreateFrame("Frame")
+	rebornWatcher:RegisterEvent("ADDON_LOADED")
+	rebornWatcher:RegisterEvent("PLAYER_ENTERING_WORLD")
+	rebornWatcher:RegisterEvent("ACTIONBAR_SLOT_CHANGED")
+	rebornWatcher:RegisterEvent("ACTIONBAR_PAGE_CHANGED")
+	rebornWatcher:RegisterEvent("UPDATE_BONUS_ACTIONBAR")
+	rebornWatcher:SetScript("OnEvent", function()
+		RegisterRebornCooldownRefresh()
+		RefreshRebornActionCooldowns()
+	end)
+
+	-- Also notice pause transitions if the run phase was already populated
+	-- before the AZSRUN callback was registered.
+	local pauseWatcher = CreateFrame("Frame")
+	local pauseElapsed = 0
+	pauseWatcher:SetScript("OnUpdate", function()
+		pauseElapsed = pauseElapsed + arg1
+		if pauseElapsed >= 0.1 then
+			pauseElapsed = 0
+			UpdateRebornPauseState()
+		end
+	end)
+
+	-- Original-game buttons retain the original timer and counter behavior.
+	local function OriginalCounterUpdate()
 		local left = this.start + this.duration - GetTime()
 		if left <= 0 then
 			this:Hide()
 			return
 		end
 		this.text:SetText(TimeText(left))
-		-- A short cooldown (shown when asked) is always nearly done: no red.
 		local soon = left <= 2 and this.duration > 1.5
 		if soon ~= this.soon then
 			this.soon = soon
@@ -1699,9 +2372,24 @@ if CooldownFrame_SetTimer and not OmniCC_OnUpdate then
 	end
 
 	CooldownFrame_SetTimer = function(cooldown, start, duration, enable)
-		stockSetTimer(cooldown, start, duration, enable)
-
 		local parent = cooldown and cooldown:GetParent()
+		local buttonName = parent and parent.GetName and parent:GetName() or ""
+		local isRebornButton = AZS and AZS.On and string.find(buttonName, "^ActionButton[1-6]$")
+		if isRebornButton and type(AZS_SPELLS) == "table" then
+			-- Native timer callbacks cannot override the authoritative server
+			-- snapshot; they only ask us to apply the cached state if needed.
+			local state = rebornStates[parent]
+			if state then
+				ApplyRebornCooldown(parent)
+			elseif cooldown then
+				stockSetTimer(cooldown, 0, 0, 0)
+			end
+			return
+		end
+
+		-- This is the original implementation for the original game and for
+		-- every button outside Reborn's six native spell slots.
+		stockSetTimer(cooldown, start, duration, enable)
 		if not parent then
 			return
 		end
@@ -1711,26 +2399,20 @@ if CooldownFrame_SetTimer and not OmniCC_OnUpdate then
 			end
 			return
 		end
-
 		local counter = parent.survivorCounter
 		if not counter then
 			counter = CreateFrame("Frame", nil, parent)
 			counter:SetAllPoints(parent)
 			counter:SetFrameLevel(cooldown:GetFrameLevel() + 3)
-			-- A button cooling down is dimmed under its count.
 			counter.dim = counter:CreateTexture(nil, "BACKGROUND")
 			counter.dim:SetTexture(FLAT)
 			counter.dim:SetVertexColor(0, 0, 0, 0.45)
 			counter.dim:SetAllPoints(counter)
 			counter.text = Text(counter, 14, "CENTER", 0, 0)
 			counter.text:SetTextColor(1, 0.95, 0.6)
-			counter:SetScript("OnUpdate", CounterUpdate)
+			counter:SetScript("OnUpdate", OriginalCounterUpdate)
 			parent.survivorCounter = counter
 		end
-
-		-- Every cooldown counts, the short ones much haste makes too; unless the
-		-- options say otherwise (Frames & bar), which leaves out any of 1.5 s or
-		-- less, the global cooldown's flicker with them.
 		local shortest = SurvivorUIDB and SurvivorUIDB.shortCooldowns == false and 1.5 or 0
 		if start and start > 0 and duration and duration > shortest and enable and enable > 0 then
 			counter.start, counter.duration = start, duration
@@ -2073,6 +2755,7 @@ local function SquareMinimap()
 		"MinimapBorder", "MinimapBorderTop", "MinimapZoomIn", "MinimapZoomOut",
 		"MinimapToggleButton", "GameTimeFrame", "MiniMapWorldMapButton",
 		"MiniMapTracking",
+		"AZSMapClock", -- The game's separate clock below the minimap.
 	}) do
 		Hide(name)
 	end
@@ -2403,7 +3086,29 @@ local function StyleChat()
 	if not chatTabHoverFrame then
 		chatTabHoverFrame = CreateFrame("Frame", nil, UIParent)
 
+		-- Track update timing independently of callback arguments.
+		local lastUpdate
+
 		chatTabHoverFrame:SetScript("OnUpdate", function(self, elapsed)
+			-- Original-game compatibility: some clients supply neither
+			-- self nor elapsed to OnUpdate callbacks.
+			local now = type(GetTime) == "function" and GetTime() or nil
+
+			if type(elapsed) ~= "number" then
+				if type(now) == "number" and type(lastUpdate) == "number" then
+					elapsed = now - lastUpdate
+				else
+					-- Use a small fallback interval on the first update.
+					elapsed = 1 / 60
+				end
+			end
+
+			-- Remember the timestamp independently of callback arguments.
+			if type(now) == "number" then lastUpdate = now end
+
+			-- Prevent unusually large frame intervals from causing abrupt fades.
+			elapsed = math.max(0, math.min(elapsed, 0.1))
+
 			local showTabs = false
 			local hoveredTab
 

@@ -332,14 +332,9 @@ local function Draw()
 			bar.name:SetWidth(room)
 		end
 		bar.name:SetText(entry.name)
-		-- Keep item names white for every quality except Common.
-		-- Common rows use the Poor-quality gray text for contrast.
-		if string.lower(entry.color or "") == "ffffffff"
-			or string.lower(entry.color or "") == "common" then
-			bar.name:SetTextColor(0.616, 0.616, 0.616)
-		else
-			bar.name:SetTextColor(1, 1, 1)
-		end
+		-- Keep item names white for every quality, including Common.
+		-- The row background continues to show the item's actual rarity.
+		bar.name:SetTextColor(1, 1, 1)
 		local nameWidth = math.min(bar.name:GetStringWidth(), room)
 		bar.extra:ClearAllPoints()
 		bar.extra:SetPoint("LEFT", bar, "LEFT", 5 + nameWidth, 0)

@@ -778,6 +778,52 @@ local function Before(a, b)
 	return (tonumber(Field(a, "id", 2)) or 0) < (tonumber(Field(b, "id", 2)) or 0)
 end
 
+-- Reborn keeps individual Guardians outside AZS_UNITS, in AZS_GetGuardians.
+-- Add those records only on Reborn; the Original unit list stays untouched.
+local function UnitsWithRebornGuardians(units)
+	-- GetPlayerBuff is part of the Original client API and is absent on Reborn.
+	-- Returning the original list here preserves the Original path exactly.
+	if GetPlayerBuff or not AZS_GetGuardians then
+		return units
+	end
+
+	-- Read the live Guardian list each update; Reborn can replace its API tables.
+	local ok, guardians = pcall(AZS_GetGuardians)
+	if not ok or type(guardians) ~= "table" then
+		return units
+	end
+
+	-- Copy the unit array before merging so the API-owned list is never changed.
+	local merged, seen = {}, {}
+	for index = 1, table.getn(units or {}) do
+		local unit = units[index]
+		table.insert(merged, unit)
+		local id = Field(unit, "id", 2)
+		if id ~= nil then
+			seen[tostring(id)] = true
+		end
+	end
+
+	-- Convert each Guardian to the named fields consumed by Fill and Wanted.
+	for _, guardian in pairs(guardians) do
+		if type(guardian) == "table" and guardian.id ~= nil
+			and not seen[tostring(guardian.id)] then
+			table.insert(merged, {
+				kind = "guardian",
+				id = guardian.id,
+				name = guardian.name,
+				hp = guardian.hp,
+				hpm = guardian.hpm,
+				-- A sleeping Guardian is still shown after taking damage.
+				state = guardian.awake and 1 or 0,
+			})
+			seen[tostring(guardian.id)] = true
+		end
+	end
+
+	return merged
+end
+
 local SHAPE = { kinds = { Boss = {}, Guardian = {}, Elite = {} } }
 
 local function Update()
@@ -788,7 +834,8 @@ local function Update()
 	if settings.bossBars and Playing() then
 		local shape = Shape(SHAPE)
 		local picked = {}
-		local units = SurvivorUI_Units()
+		-- Original gets its exact existing list; Reborn also gets its separate Guardian records.
+		local units = UnitsWithRebornGuardians(SurvivorUI_Units())
 		for index = 1, table.getn(units) do
 			local unit = units[index]
 			if Wanted(unit, shape) then

@@ -674,13 +674,34 @@ local function DebuffArt(art)
 	return art ~= "" and art or "Interface\\Icons\\INV_Misc_QuestionMark"
 end
 
+
 local function InsideList(overlay, isTarget)
-	if overlay.kind ~= "elite" and overlay.unit and overlay.claimName == overlay.lastName and AZS_GetDebuffs then
-		local ok, list = pcall(AZS_GetDebuffs, tonumber(overlay.unit) or overlay.unit)
+	-- Prefer the anchor's unit ID, which works for bosses and guardians
+	-- that expose one through AZS_GetWorldAnchors.
+	local unit = overlay.unit
+
+	-- Reborn's targeted boss can have no anchor unitId. Its current
+	-- target record still provides the correct ID for AZS_GetDebuffs.
+	if not unit and isTarget and AZS_TARGET then
+		unit = AZS_TARGET.id
+	end
+
+	-- Keep the existing anchor-name check for non-target plates. The
+	-- target-ID fallback is only used for the current target's plate.
+	local canReadGameDebuffs = overlay.kind ~= "elite"
+		and unit
+		and AZS_GetDebuffs
+		and (overlay.claimName == overlay.lastName or (not overlay.unit and isTarget))
+
+	if canReadGameDebuffs then
+		local ok, list = pcall(AZS_GetDebuffs, tonumber(unit) or unit)
 		if ok and type(list) == "table" then
 			return list
 		end
 	end
+
+	-- Preserve the original client API fallback for the target and
+	-- mouseover, including the Original-game behavior.
 	local token
 	if isTarget then
 		token = "target"
@@ -718,7 +739,11 @@ local function UpdateInside(overlay, isTarget, settings)
 		local icon = DebuffIcon(overlay, index)
 		SizeIcon(icon, size, 0.5, font)
 		icon:ClearAllPoints()
-		icon:SetPoint("LEFT", overlay.bar, "LEFT", 2 + (index - 1) * (size + 1), 0)
+		-- Inside icons follow Boss Bars' Inside layout: right-aligned, growing
+		-- leftward from the health percentage's reserved space. This code only
+		-- runs while Nameplates' Debuffs inside option is enabled.
+		icon:SetPoint("RIGHT", overlay.bar, "RIGHT",
+			-(INSIDE_ROOM * settings.scale + (index - 1) * (size + 1)), 0)
 		icon.texture:SetTexture(DebuffArt(debuff.icon))
 		local stacks = tonumber(debuff.stacks) or 0
 		icon.count:SetText(stacks > 1 and stacks or "")
@@ -808,7 +833,7 @@ local CC_ICONS = {
 local CC_SPELLS = {
 	[853] = true, [408] = true, [1776] = true, [20549] = true, [339] = true, [122] = true, [5116] = true,
 	[8056] = true, [116] = true, [120] = true, [13810] = true, [5782] = true, [8122] = true, [6789] = true,
-	["hammer of justice"] = true, ["kidney shot"] = true, ["gouge"] = true, ["war stomp"] = true,
+	[1715] = true, ["hammer of justice"] = true, ["kidney shot"] = true, ["gouge"] = true, ["war stomp"] = true,
 	["entangling roots"] = true, ["frost nova"] = true, ["concussive shot"] = true, ["frost shock"] = true,
 	["frostbolt"] = true, ["cone of cold"] = true, ["frost trap aura"] = true, ["fear"] = true,
 	["psychic scream"] = true, ["death coil"] = true,
@@ -852,8 +877,24 @@ local function IsCC(icon, spell, name)
 end
 
 local function Controlled(overlay, isTarget)
-	if overlay.kind ~= "elite" and INSIDE_KINDS[overlay.kind] and overlay.unit and overlay.claimName == overlay.lastName and AZS_GetDebuffs then
-		local ok, list = pcall(AZS_GetDebuffs, tonumber(overlay.unit) or overlay.unit)
+	-- Keep the existing Reborn unit lookup for plates with a confirmed unit ID.
+	local unitId
+	if overlay.kind ~= "elite" and INSIDE_KINDS[overlay.kind] and overlay.unit
+		and overlay.claimName == overlay.lastName and AZS_GetDebuffs then
+		unitId = tonumber(overlay.unit) or overlay.unit
+
+	-- A targeted Reborn boss or guardian may not have overlay.unit.
+	-- In that case, use the current target's ID, but only when its name
+	-- matches this plate so another enemy's debuffs cannot be attributed here.
+	elseif overlay.kind ~= "elite" and INSIDE_KINDS[overlay.kind]
+		and isTarget and AZS_GetDebuffs and AZS_TARGET
+		and AZS_TARGET.name == overlay.lastName and AZS_TARGET.id then
+		unitId = tonumber(AZS_TARGET.id) or AZS_TARGET.id
+	end
+
+	-- Read Reborn debuffs whenever we have a valid unit ID.
+	if unitId then
+		local ok, list = pcall(AZS_GetDebuffs, unitId)
 		if ok and type(list) == "table" then
 			for index = 1, table.getn(list) do
 				if IsCC(list[index].icon, list[index].spell, list[index].name) then
@@ -863,6 +904,8 @@ local function Controlled(overlay, isTarget)
 			return false
 		end
 	end
+
+	-- Preserve the original game's target and mouseover detection unchanged.
 	local token
 	if isTarget then
 		token = "target"

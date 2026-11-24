@@ -1173,7 +1173,7 @@ local FLASH = 0.8
 -- a bigger and brighter number, a soft gold wash with a gold edge.
 local LEAD_VALUE = { 1, 0.88, 0.25 }
 local CRIT_STATS = { { "Damage", "DMG" }, { "Crit", "CRIT" }, { "Crit Dmg", "CRIT DMG" } }
-local STRIP_SHARES = { 0.40, 0.30, 0.30 }
+local STRIP_SHARES = { 0.3333, 0.3333, 0.3334 }
 local STRIP_HEIGHT = 16
 local critStrip = CreateFrame("Frame", nil, critBox)
 critStrip:SetPoint("TOPLEFT", critBox, "TOPLEFT", 8, -TITLE_HEIGHT)
@@ -1204,7 +1204,7 @@ for index = 1, table.getn(CRIT_STATS) do
 	cell.label:SetTextColor(STRIP_NAME[1], STRIP_NAME[2], STRIP_NAME[3])
 	cell.label:SetText(SurvivorUI_T(CRIT_STATS[index][2]))
 	cell.value = critStrip:CreateFontString(nil, "OVERLAY")
-	cell.value:SetFont(SurvivorUI_FONT, (index == 1 and 13 or 10) + FONT_BUMP, "OUTLINE")
+	cell.value:SetFont(SurvivorUI_FONT, 10 + FONT_BUMP, "OUTLINE")
 	cell.value:SetPoint("LEFT", cell.label, "RIGHT", 4, 0)
 	critStrip.cells[index] = cell
 end

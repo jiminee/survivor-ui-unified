@@ -9489,20 +9489,45 @@ function Paint.Banners(self)
 
 	-- Keep the preview's sample messages aligned with the enabled categories.
 	local samples = {}
-	if DB().bannersBoss ~= false then
-		table.insert(samples, { BannerSampleText("The boss has appeared!", "The boss has appeared!"), 1, 0.25, 0.18 })
-	end
-	if DB().bannersGuardian ~= false then
-		table.insert(samples, { BannerSampleText("Guardian defeated!", "Guardian defeated!"), 1, 0.78, 0.22 })
-	end
-	if DB().bannersAchievement ~= false then
-		table.insert(samples, { BannerSampleText("Achievement unlocked!", "Achievement unlocked!"), 0.35, 1, 0.55 })
-	end
-	if DB().bannersLoot ~= false then
-		table.insert(samples, { BannerSampleText("A cache has been discovered!", "A cache has been discovered!"), 1, 0.9, 0.55 })
-	end
-	if DB().bannersParty ~= false then
-		table.insert(samples, { BannerSampleText("A party member has been revived!", "A party member has been revived!"), 1, 0.9, 0.55 })
+	-- Select preview samples from only the active game's own saved categories.
+	local reborn = type(AZS) == "table" and type(AZS.On) == "function"
+	if reborn then
+		local rebornSamples = {
+			{ "bannersRebornElite", BannerSampleText("Dragonflayer Lord approaches!", "Dragonflayer Lord approaches!"), 1, 0.55, 0.22 },
+			{ "bannersRebornGuardian", BannerSampleText("Proto-Drake claims its lair once more!", "Proto-Drake claims its lair once more!"), 1, 0.78, 0.22 },
+			{ "bannersRebornBoss", BannerSampleText("Prince Keleseth enters the battlefield!", "Prince Keleseth enters the battlefield!"), 1, 0.25, 0.18 },
+			{ "bannersRebornRift", BannerSampleText("A rift has opened!", "A rift has opened!"), 0.65, 0.75, 1 },
+			{ "bannersRebornCurse", BannerSampleText("A cursed chest has appeared!", "A cursed chest has appeared!"), 0.75, 0.45, 1 },
+			{ "bannersRebornRunes", BannerSampleText("A restoration rune has appeared!", "A restoration rune has appeared!"), 0.35, 1, 0.55 },
+			{ "bannersRebornRunUpdates", BannerSampleText("The battlefield is changing!", "The battlefield is changing!"), 0.35, 1, 0.55 },
+			{ "bannersRebornRunEvents", BannerSampleText("A Stampede charges through!", "A Stampede charges through!"), 1, 0.9, 0.55 },
+			{ "bannersRebornParty", BannerSampleText("A teammate is back on their feet!", "A teammate is back on their feet!"), 1, 0.9, 0.55 },
+			{ "bannersRebornOther", BannerSampleText("A new event has occurred!", "A new event has occurred!"), 1, 0.9, 0.55 },
+		}
+		local i
+		for i = 1, table.getn(rebornSamples) do
+			local sample = rebornSamples[i]
+			if DB()[sample[1]] ~= false then
+				table.insert(samples, { sample[2], sample[3], sample[4], sample[5] })
+			end
+		end
+	else
+		-- Keep the original game's five preview samples and setting keys intact.
+		if DB().bannersBoss ~= false then
+			table.insert(samples, { BannerSampleText("The boss has appeared!", "The boss has appeared!"), 1, 0.25, 0.18 })
+		end
+		if DB().bannersGuardian ~= false then
+			table.insert(samples, { BannerSampleText("Guardian defeated!", "Guardian defeated!"), 1, 0.78, 0.22 })
+		end
+		if DB().bannersAchievement ~= false then
+			table.insert(samples, { BannerSampleText("Achievement unlocked!", "Achievement unlocked!"), 0.35, 1, 0.55 })
+		end
+		if DB().bannersLoot ~= false then
+			table.insert(samples, { BannerSampleText("A cache has been discovered!", "A cache has been discovered!"), 1, 0.9, 0.55 })
+		end
+		if DB().bannersParty ~= false then
+			table.insert(samples, { BannerSampleText("A party member has been revived!", "A party member has been revived!"), 1, 0.9, 0.55 })
+		end
 	end
 
 	-- If every category is off, explain why no banner sample is drawn.
@@ -9638,47 +9663,72 @@ Kit.Stepper(page, "Hold time", 2, 15, 1,
 
 -- Choose which banner categories are displayed.
 Kit.Section(page, "Banner categories", "Choose which kinds of banners to display.")
-Kit.Chips(page, {
-	-- Boss arrival and defeat messages.
-	{ "Bosses", OnUnlessOff("bannersBoss"),
-		function()
-			DB().bannersBoss = DB().bannersBoss == false
-			RefreshBanners()
-		end,
-		"Boss arrival and defeat banners." },
 
-	-- Guardian defeat messages.
-	{ "Guardians", OnUnlessOff("bannersGuardian"),
-		function()
-			DB().bannersGuardian = DB().bannersGuardian == false
+-- Reborn's categories have their own saved keys and do not share original-game switches.
+if type(AZS) == "table" and type(AZS.On) == "function" then
+	local function RebornChip(label, key, hint)
+		-- Keep each chip's toggle behavior consistent with the existing options.
+		return { label, OnUnlessOff(key), function()
+			DB()[key] = DB()[key] == false
 			RefreshBanners()
-		end,
-		"Guardian arrival and defeat banners." },
+		end, hint }
+	end
+	Kit.Chips(page, {
+		RebornChip("Elites", "bannersRebornElite", "Elite arrival banners."),
+		RebornChip("Guardians", "bannersRebornGuardian", "Guardian lair and defeat banners."),
+		RebornChip("Bosses", "bannersRebornBoss", "Bosses and boss-mechanic banners."),
+		RebornChip("Rifts", "bannersRebornRift", "Rift event banners."),
+		RebornChip("Curses", "bannersRebornCurse", "Cursed chest and curse banners."),
+		RebornChip("Runes", "bannersRebornRunes", "Rune and magnet banners."),
+		RebornChip("Run Updates", "bannersRebornRunUpdates", "Zone, victory, endless, affix and run-end banners."),
+		RebornChip("Run Events", "bannersRebornRunEvents", "Stampede and battlefield event banners."),
+		RebornChip("Party", "bannersRebornParty", "Party down and revive banners."),
+		RebornChip("Other", "bannersRebornOther", "Unrecognized banner kinds; enabled by default."),
+	})
+else
+	-- Preserve all five original-game chips and their existing saved settings.
+	Kit.Chips(page, {
+		-- Boss arrival and defeat messages.
+		{ "Bosses", OnUnlessOff("bannersBoss"),
+			function()
+				DB().bannersBoss = DB().bannersBoss == false
+				RefreshBanners()
+			end,
+			"Boss arrival and defeat banners." },
 
-	-- Achievement and unlock messages.
-	{ "Achievements", OnUnlessOff("bannersAchievement"),
-		function()
-			DB().bannersAchievement = DB().bannersAchievement == false
-			RefreshBanners()
-		end,
-		"Achievement and unlock banners." },
+		-- Guardian defeat messages.
+		{ "Guardians", OnUnlessOff("bannersGuardian"),
+			function()
+				DB().bannersGuardian = DB().bannersGuardian == false
+				RefreshBanners()
+			end,
+			"Guardian arrival and defeat banners." },
 
-	-- Loot and cache-related messages.
-	{ "Loot", OnUnlessOff("bannersLoot"),
-		function()
-			DB().bannersLoot = DB().bannersLoot == false
-			RefreshBanners()
-		end,
-		"Loot and cache-related banners." },
+		-- Achievement and unlock messages.
+		{ "Achievements", OnUnlessOff("bannersAchievement"),
+			function()
+				DB().bannersAchievement = DB().bannersAchievement == false
+				RefreshBanners()
+			end,
+			"Achievement and unlock banners." },
 
-	-- Party member downed and revived messages.
-	{ "Party events", OnUnlessOff("bannersParty"),
-		function()
-			DB().bannersParty = DB().bannersParty == false
-			RefreshBanners()
-		end,
-		"Party downed, friend downed and revived banners." },
-})
+		-- Loot and cache-related messages.
+		{ "Loot", OnUnlessOff("bannersLoot"),
+			function()
+				DB().bannersLoot = DB().bannersLoot == false
+				RefreshBanners()
+			end,
+			"Loot and cache-related banners." },
+
+		-- Party member downed and revived messages.
+		{ "Party events", OnUnlessOff("bannersParty"),
+			function()
+				DB().bannersParty = DB().bannersParty == false
+				RefreshBanners()
+			end,
+			"Party downed, friend downed and revived banners." },
+	})
+end
 
 -- end of custom; added by jiminee
 ------------------------------------------------------------------------------
