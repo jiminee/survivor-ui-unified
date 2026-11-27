@@ -1,10 +1,10 @@
 -- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
 -- Survivor UI: loot log.
 --
--- A small list of what the run has dropped, newest on top, each with the run
--- second it came: the left column's last, under This Run and Biggest Crits,
--- and only once something has dropped. Original reads the game's chat loot
--- lines; Reborn also uses AZSLOOT events so quiet chat cannot hide a drop.
+-- A small list of what the run has dropped, newest on top. Each item appears
+-- once, with its total count and whether it is new to the character or already collected.
+-- Original reads the game's chat loot lines; Reborn also uses AZSLOOT events
+-- so quiet chat cannot hide a drop.
 --
 -- Hover an item for its tooltip, once the hero has worn it in a run (the
 -- game's loot line has no details). Hold Alt and drag to move; /sui loot
@@ -56,7 +56,7 @@ end
 ------------------------------------------------------------------------------
 -- The frame, in This Run's manner (RunPanel.lua): a dark box, a gold title,
 -- then a row per item, filled with its quality's color in a black edge, its
--- name and the run second white over it.
+-- name, count and run-based NEW/DUPE status in white over it.
 
 local ROW_HEIGHT = 18
 local BAND_HEIGHT = 20          -- the title's band, as wide as the rows
@@ -185,7 +185,7 @@ learner:SetScript("OnEvent", function()
 	end
 end)
 
-local entries = {}              -- newest first: { item, name, color, count, new, at }
+local entries = {}              -- newest first: { item, name, color, count, drops, new, at }
 local earned = { total = 0 }    -- the run's currency, oldest first: { amount, at, when, paid, boss }
 -- Reborn has AZS_GEAR; its duplicate-drop currency is gold rather than Marks.
 -- Gold messages below also switch this mode on, in case the gear table is late.
@@ -216,17 +216,17 @@ local function Bar(index)
 	bar.name = bar:CreateFontString(nil, "OVERLAY")
 	bar.name:SetFont(SurvivorUI_FONT, 10 + FONT_BUMP, "OUTLINE")
 	bar.name:SetPoint("LEFT", bar, "LEFT", 5, 0)
-	bar.name:SetWidth(WIDTH - 48)
+	bar.name:SetWidth(WIDTH - 82)
 	bar.name:SetHeight(11)
 	bar.name:SetJustifyH("LEFT")
 	bar.name:SetTextColor(1, 1, 1)
 
-	bar.at = bar:CreateFontString(nil, "OVERLAY")
-	bar.at:SetFont(SurvivorUI_FONT, 11 + FONT_BUMP, "OUTLINE")
-	bar.at:SetPoint("RIGHT", bar, "RIGHT", -5, 0)
-	bar.at:SetTextColor(0.88, 0.88, 0.88)
+	-- The far-right field now describes this item's drop status, not its time.
+	bar.status = bar:CreateFontString(nil, "OVERLAY")
+	bar.status:SetFont(SurvivorUI_FONT, 10 + FONT_BUMP, "OUTLINE")
+	bar.status:SetPoint("RIGHT", bar, "RIGHT", -5, 0)
 
-	-- The count and "new" after the name, never cut with it.
+	-- The item count after the name, never cut with it.
 	bar.extra = bar:CreateFontString(nil, "OVERLAY")
 	bar.extra:SetFont(SurvivorUI_FONT, 10 + FONT_BUMP, "OUTLINE")
 	bar.extra:SetTextColor(1, 1, 1)
@@ -319,14 +319,24 @@ local function Draw()
 		if entry.count and entry.count > 1 then
 			extra = "  x"..entry.count
 		end
-		if entry.new then
-			extra = extra.."  |cff7dff7d"..SurvivorUI_T("new").."|r"
-		end
 		bar.extra:SetText(extra)
 		local extraWidth = extra ~= "" and bar.extra:GetStringWidth() or 0
-		-- The count and "new" after the name, the name giving them room: a
-		-- long one is cut, they are not.
-		local room = WIDTH - 48 - extraWidth
+		-- The status reflects the character's collection, not this run's drops.
+		-- Keep it blank when the source did not provide collection-newness.
+		local isKnown = type(entry.new) == "boolean"
+		local isNew = entry.new == true
+		local status = isKnown and SurvivorUI_T(isNew and "NEW" or "DUPE") or ""
+		bar.status:SetText(status)
+		if isKnown and isNew then
+			-- Soft mint stays distinct from the brighter Uncommon rarity green.
+			bar.status:SetTextColor(0.50, 0.88, 0.63)
+		else
+			-- Pale cyan-blue avoids the existing Rare/Epic/PvP rarity colors.
+			bar.status:SetTextColor(0.50, 0.83, 0.91)
+		end
+		local statusWidth = bar.status:GetStringWidth()
+		-- Reserve room for both the count and the right-aligned status label.
+		local room = WIDTH - 48 - extraWidth - statusWidth - 8
 		if bar.room ~= room then
 			bar.room = room
 			bar.name:SetWidth(room)
@@ -338,7 +348,6 @@ local function Draw()
 		local nameWidth = math.min(bar.name:GetStringWidth(), room)
 		bar.extra:ClearAllPoints()
 		bar.extra:SetPoint("LEFT", bar, "LEFT", 5 + nameWidth, 0)
-		bar.at:SetText(entry.at and Clock(entry.at) or "")
 		bar:Show()
 	end
 	for index = count + 1, table.getn(bars) do
@@ -921,12 +930,15 @@ local function Add(message, way)
 				entry.count = math.max(entry.count or 1, tonumber(count) or 1)
 			else
 				entry.count = (entry.count or 1) + (tonumber(count) or 1)
+				entry.drops = (entry.drops or 1) + 1
 			end
 			entry.item = entry.item or item
 			-- Always prefer the current Reborn rarity over an older row color.
 			-- This also corrects a previously miscolored copy of the same item.
 			entry.color = lootEventColors[name] or color or entry.color
-			entry.new = entry.new or IsNew(rest)
+			-- The latest loot line tells us whether the item is new to the collection.
+			-- A later duplicate drop must be allowed to change NEW into DUPE.
+			entry.new = IsNew(rest)
 			entry.at = RunSeconds()
 			table.insert(entries, 1, entry)
 			Draw()
@@ -934,8 +946,8 @@ local function Add(message, way)
 		end
 	end
 	table.insert(entries, 1, {
-		item = item, name = name, color = color, count = tonumber(count),
-		new = IsNew(rest),
+		item = item, name = name, color = color, count = tonumber(count) or 1,
+		drops = 1, new = IsNew(rest),
 		at = RunSeconds(),
 	})
 	while table.getn(entries) > 30 do
@@ -965,7 +977,10 @@ local function AddEventLoot(name, color)
 			table.remove(entries, index)
 			entry.name = name
 			entry.count = (entry.count or 1) + 1
+			entry.drops = (entry.drops or 1) + 1
 			entry.color = color or entry.color
+			-- AZSLOOT does not include collection-newness; leave the flag for a
+			-- matching chat line to supply when one is available.
 			entry.at = RunSeconds()
 			table.insert(entries, 1, entry)
 			MarkLootPair(lootEventPending, name, now)
@@ -976,7 +991,7 @@ local function AddEventLoot(name, color)
 
 	-- The first copy of an item starts a row with a count of one.
 	table.insert(entries, 1, {
-		name = name, color = color, count = 1, at = RunSeconds(),
+		name = name, color = color, count = 1, drops = 1, at = RunSeconds(),
 	})
 	while table.getn(entries) > 30 do
 		table.remove(entries)
@@ -990,17 +1005,12 @@ end
 if AZS and AZS.On and AZS_Fields then
 	AZS.On("AZSLOOT", function(msg)
 		-- Respect the Loot list option just like the chat-message path does.
-		if not Settings().lootLog then
-			return
-		end
+		if not Settings().lootLog then return end
 		local loot = AZS_Fields(msg)
-		if not loot or not loot.name then
-			return
-		end
+		-- Ignore malformed loot events that do not contain parsed fields.
+		if type(loot) ~= "table" then return end
 		local name = NormalizeLootName(loot.name)
-		if not name or name == "" then
-			return
-		end
+		if not name or name == "" then return end
 		AddEventLoot(name, LootRarityColor(loot.rarity))
 	end)
 end
@@ -1026,8 +1036,11 @@ local function AddGoldLoot(name, chatColor)
 			entry.name = name
 			if not matchedEvent then
 				entry.count = (entry.count or 1) + 1
+				entry.drops = (entry.drops or 1) + 1
 			end
 			entry.color = color or entry.color
+			-- This gold-message path is used for an already-collected item.
+			entry.new = false
 			entry.at = RunSeconds()
 			table.insert(entries, 1, entry)
 			Draw()
@@ -1035,7 +1048,7 @@ local function AddGoldLoot(name, chatColor)
 		end
 	end
 	table.insert(entries, 1, {
-		name = name, color = color, count = 1, at = RunSeconds(),
+		name = name, color = color, count = 1, drops = 1, new = false, at = RunSeconds(),
 	})
 	while table.getn(entries) > 30 do
 		table.remove(entries)
@@ -1191,13 +1204,13 @@ SurvivorUI_GameHud = SurvivorUI_GameHud or {}
 SurvivorUI_GameHud.loot = ApplyGameHud
 
 -- For the last runs (RunHistory.lua): the run's loot, the newest first, at
--- most this many: { name, color, count, new, at, item } each.
+-- most this many: { name, color, count, drops, new, at, item } each.
 function SurvivorUI_LootList(most)
 	local list = {}
 	for index = 1, math.min(most or 12, table.getn(entries)) do
 		local entry = entries[index]
 		table.insert(list, {
-			name = entry.name, color = entry.color, count = entry.count, new = entry.new,
+			name = entry.name, color = entry.color, count = entry.count, drops = entry.drops, new = entry.new,
 			at = entry.at, item = entry.item or Known()[entry.name],
 		})
 	end

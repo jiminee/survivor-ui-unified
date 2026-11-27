@@ -49,6 +49,17 @@ local function Num(value)
 	return tonumber(value) or 0
 end
 
+-- One mode test shared by the live snapshot and the options preview. Reborn's
+-- mode fields are supplied by the run; the API request function also lets the
+-- preview identify a Reborn install before its first run begins.
+local function IsReborn(game)
+	return game and (game.nbm ~= nil or game.nbs ~= nil) or false
+end
+
+function SurvivorUI_TrackerIsReborn()
+	return IsReborn(AZS_RUN or {}) or type(AZS_RequestAbilities) == "function"
+end
+
 -- A list entry's field, by name or by place.
 local function Field(entry, name, index)
 	if entry[name] ~= nil then
@@ -1303,7 +1314,7 @@ local function Draw(game, phase)
 	-- The Reborn API adds nbs/nbm; its run length is not an expected finish
 	-- time for the tracker. Show elapsed time alone in Reborn, while retaining
 	-- the original elapsed/length display for the original game.
-	local reborn = game.nbm ~= nil or game.nbs ~= nil
+	local reborn = IsReborn(game)
 	local riftBased = game.nbm == "rift" and not endless
 	if reborn or endless or length <= 0 then
 		head.clock:SetText(Clock(seconds))
@@ -1673,6 +1684,75 @@ function SurvivorUI_TrackerSnapshot()
 				table.remove(shares)
 			end
 			shot.elites = { total = total, hurt = hurt, slots = slots, shares = shares }
+		end
+	end
+	return shot
+end
+
+-- The options' live preview needs a little more than the history snapshot:
+-- current coin/cache totals, raw boss health, and Reborn's separate Rift
+-- encounter and Endless promotion. Keep those reads beside the tracker that
+-- owns their game-mode interpretation instead of rebuilding them in Options.
+function SurvivorUI_TrackerPreviewSnapshot()
+	local shot = SurvivorUI_TrackerSnapshot()
+	if not shot then
+		return nil
+	end
+	local game = AZS_RUN or {}
+	shot.gold, shot.cost, shot.slain = Num(game.gold), Num(game.chest), Num(game.gk)
+	if shot.guardians and shot.guardians.goal then
+		shot.goal, shot.goalColor = shot.guardians.goal, shot.guardians.goalColor
+	end
+	-- The live panel and preview use the same health values for an active boss.
+	for index = 1, table.getn(shot.bosses or {}) do
+		local boss = shot.bosses[index]
+		boss.hp, boss.hpm = nil, nil
+		if boss.state == "up" then
+			local unit = LiveBoss(boss.name)
+			if unit then
+				boss.hp, boss.hpm = Num(Field(unit, "hp", 4)), Num(Field(unit, "hpm", 5))
+			end
+		end
+	end
+	if shot.reborn then
+		shot.rift = tonumber(game.rift) or shot.rift or 68
+		shot.nextIn = tonumber(game.nb) or 45
+		shot.nextBoss = game.nbn or shot.nextBoss
+		local eliteCount, riftBoss, liveBosses = 0, nil, {}
+		local units = SurvivorUI_Units and SurvivorUI_Units() or {}
+		for index = 1, table.getn(units) do
+			local unit = units[index]
+			local kind, name = Field(unit, "kind", 1), Field(unit, "name", 3)
+			if kind == "elite" then
+				eliteCount = eliteCount + 1
+			elseif kind == "rift" then
+				riftBoss = { name = name or SurvivorUI_T("Rift boss"),
+					hp = Num(Field(unit, "hp", 4)), hpm = Num(Field(unit, "hpm", 5)) }
+			elseif kind == "boss" or kind == "final" then
+				liveBosses[name or ""] = { hp = Num(Field(unit, "hp", 4)), hpm = Num(Field(unit, "hpm", 5)) }
+			end
+		end
+		shot.elites = shot.elites or { total = eliteCount }
+		shot.riftBoss = shot.riftBoss or riftBoss
+		-- The history snapshot records Endless schedule entries as defeated;
+		-- promote a currently alive boss for the live preview just as Draw does.
+		if shot.endless then
+			for index = 1, table.getn(shot.bosses or {}) do
+				local boss = shot.bosses[index]
+				local live = liveBosses[boss.name or ""]
+				if live then
+					boss.state, boss.hp, boss.hpm = "up", live.hp, live.hpm
+				end
+			end
+		end
+		if not shot.nextBoss then
+			for index = 1, table.getn(shot.bosses or {}) do
+				local boss = shot.bosses[index]
+				if (boss.state or "due") == "due" then
+					shot.nextBoss = boss.name
+					break
+				end
+			end
 		end
 	end
 	return shot

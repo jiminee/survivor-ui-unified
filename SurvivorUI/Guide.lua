@@ -631,7 +631,13 @@ local window = CreateFrame("Frame", "SurvivorUIGuide", UIParent)
 window:SetWidth(WIDTH)
 window:SetHeight(HEIGHT)
 window:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
-window:SetFrameStrata("DIALOG")
+-- Reborn's Game Menu uses DIALOG, while SurvivorUI Options uses
+-- FULLSCREEN_DIALOG. Keep Guides between them without changing Original.
+if AZS and type(AZS.On) == "function" then
+	window:SetFrameStrata("FULLSCREEN")
+else
+	window:SetFrameStrata("DIALOG")
+end
 -- The size it has on SurvivorUI Classic.
 window:SetScale(0.8)
 -- The ground see-through, the game behind it: the run panel's color, more

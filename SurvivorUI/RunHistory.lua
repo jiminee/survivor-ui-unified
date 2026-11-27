@@ -184,7 +184,14 @@ function SurvivorUI_RunPicks()
 		local source = loadout.sources and loadout.sources[talent.sourceKey]
 		local _, _, tree = string.find(talent.treeKey or "", "(%d+)$")
 		if source and tree then
-			table.insert(list, tree..":"..(source.localizationKey or source.name)..":"..Num(talent.rank))
+			-- Reborn meter sources have stable talent:<key> IDs; avoid translated names.
+			local _, _, key = string.find(talent.sourceKey or "", "^talent:(.+)$")
+			if key then
+				table.insert(list, "R"..tree..":"..key..":"..Num(talent.rank))
+			else
+				-- Original-game runs keep their established name-based format.
+				table.insert(list, tree..":"..(source.localizationKey or source.name)..":"..Num(talent.rank))
+			end
 		end
 	end
 	table.sort(list)
@@ -202,6 +209,236 @@ picksWatch:SetScript("OnUpdate", function()
 		end
 	end
 end)
+
+-- Reborn's ability list distinguishes the active racial and passive racial
+-- traits. The original snapshot helper assumes the last AZS_SPELLS entry is
+-- always the racial, so rebuild only this game's ordering from its API records.
+local RunReborn = {}
+
+function RunReborn.BuildSnapshot()
+	local saved = SurvivorUI_BuildSnapshot and SurvivorUI_BuildSnapshot() or {}
+	if not (type(AZS_RequestAbilities) == "function" and type(AZS_ABILITIES) == "table") then
+		return saved
+	end
+
+	local function Field(entry, name, index)
+		if type(entry) ~= "table" then
+			return nil
+		end
+		if entry[name] ~= nil then
+			return entry[name]
+		end
+		return entry[index]
+	end
+
+	local function NameOf(key)
+		if SurvivorUI_SpellKeyName then
+			return SurvivorUI_SpellKeyName(key)
+		end
+		return string.gsub(key or "?", "_", " ")
+	end
+
+	local function IconOf(entry, name)
+		if type(entry) == "table" and type(entry.icon) == "string" and entry.icon ~= "" then
+			return entry.icon
+		end
+		local spell = type(entry) == "table" and tonumber(entry.spell) or nil
+		if spell and spell > 0 and GetSpellInfo then
+			local _, _, icon = GetSpellInfo(spell)
+			if icon then
+				return icon
+			end
+		end
+		if name and GetSpellInfo then
+			local _, _, icon = GetSpellInfo(name)
+			if icon then
+				return icon
+			end
+		end
+		return OWN_ICON
+	end
+
+	local abilities = AZS_ABILITIES
+	local active, passives = nil, {}
+	for index = 1, table.getn(abilities) do
+		local ability = abilities[index]
+		if type(ability) == "table" and ability.kind == "racial" then
+			if ability.passive then
+				table.insert(passives, ability)
+			elseif not active then
+				active = ability
+			end
+		end
+	end
+
+	local spells = AZS_SPELLS or {}
+	local racialKey = active and active.key or nil
+	local savedByName = {}
+	for index = 1, table.getn(saved) do
+		local spell = saved[index]
+		if spell and spell.name then
+			savedByName[spell.name] = spell
+		end
+	end
+
+	local classSpells, racial = {}, nil
+	for index = 1, table.getn(spells) do
+		local entry = spells[index]
+		local key = Field(entry, "key", 1)
+		local name = NameOf(key)
+		local spell = savedByName[name] or {}
+		spell.name = name
+		spell.rank = tonumber(Field(entry, "rank", 3)) or spell.rank
+		spell.racial = nil
+		spell.passive = nil
+		spell._slot = index
+		if racialKey and key == racialKey then
+			spell.racial = true
+			spell.text = spell.text or active.text
+			-- Reborn racials are supplied separately by AZS_ABILITIES, not by Original's racial action button.
+			spell.icon = IconOf(active, name)
+			spell.color = spell.color or (SurvivorUI_MeterColor and SurvivorUI_MeterColor(name)) or { 0.8, 0.8, 0.8 }
+			racial = spell
+		else
+			table.insert(classSpells, spell)
+		end
+	end
+
+	-- A racial can be supplied by AZS_ABILITIES without occupying a spell slot.
+	if active and not racial then
+		local name = active.name or NameOf(active.key)
+		local color = SurvivorUI_MeterColor and SurvivorUI_MeterColor(name) or { 0.8, 0.8, 0.8 }
+		racial = {
+			name = name, icon = IconOf(active, name), color = { color[1], color[2], color[3] },
+			racial = true, text = active.text,
+		}
+	end
+
+	-- Keep the live Build List's rank order, with the earlier spell winning ties.
+	table.sort(classSpells, function(a, b)
+			local ar, br = tonumber(a.rank) or 0, tonumber(b.rank) or 0
+			if ar ~= br then
+				return ar > br
+			end
+			return (a._slot or 0) < (b._slot or 0)
+		end)
+
+	local result = {}
+	for index = 1, table.getn(classSpells) do
+		local spell = classSpells[index]
+		spell._slot = nil
+		table.insert(result, spell)
+	end
+	if racial then
+		racial._slot = nil
+		table.insert(result, racial)
+	end
+	for index = 1, table.getn(passives) do
+		local ability = passives[index]
+		local name = ability.name or NameOf(ability.key)
+		local color = SurvivorUI_MeterColor and SurvivorUI_MeterColor(name) or { 0.8, 0.8, 0.8 }
+		table.insert(result, {
+			name = name, icon = IconOf(ability, name), color = { color[1], color[2], color[3] },
+			passive = true, text = ability.text,
+		})
+	end
+	return result
+end
+
+-- Reborn stores jewelry as AZS_GEAR records. Keep the same five-slot order,
+-- short bonus tags, and rarity colors as the live Jewelry worn panel.
+function RunReborn.GearSnapshot()
+	local rows, rings, trinkets = {}, {}, {}
+	for index = 1, table.getn(AZS_GEAR) do
+		local piece = AZS_GEAR[index]
+		if type(piece) == "table" then
+			if piece.slot == "amulet" then
+				rows[1] = piece
+			elseif piece.slot == "ring" then
+				table.insert(rings, piece)
+			elseif piece.slot == "trinket" then
+				table.insert(trinkets, piece)
+			end
+		end
+	end
+	rows[2], rows[3] = rings[1], rings[2]
+	rows[4], rows[5] = trinkets[1], trinkets[2]
+
+	local rarityColors = {
+		[0] = { 0.5, 0.5, 0.55 }, [1] = { 0.12, 1, 0 }, [2] = { 0, 0.44, 0.87 },
+		[3] = { 0.64, 0.21, 0.93 }, [4] = { 1, 0.5, 0 },
+	}
+	local gear = {}
+	local db = Settings()
+	local labels = { "Neck", "Ring", "Ring", "Trinket", "Trinket" }
+
+	local function TagsOf(piece)
+		local tags, seen = {}, {}
+		local source, from = piece.text or "", 1
+		while from <= string.len(source) do
+			local at = string.find(source, " · ", from, true)
+			local line = at and string.sub(source, from, at - 1) or string.sub(source, from)
+			local english = SurvivorUI_EnglishLine and SurvivorUI_EnglishLine(line) or line
+			local lower = string.lower(english)
+			local tag = string.find(lower, "%d") and SurvivorUI_StatOf and SurvivorUI_StatOf(lower)
+			if tag and not seen[tag] then
+				seen[tag] = true
+				local _, _, value = string.find(english, "([%+%-]?%d+%.?%d*%%?)")
+				if tag == "LEAP" and value then
+					local _, last = string.find(english, value, 1, true)
+					local _, _, share = string.find(english, "(%d+%.?%d*%%)", (last or 0) + 1)
+					value = share and (value.."x"..share) or value
+				elseif value and string.sub(value, 1, 1) ~= "+" and string.sub(value, 1, 1) ~= "-" then
+					if string.find(lower, "more", 1, true) or string.find(lower, "increase", 1, true)
+						or string.find(lower, "improve", 1, true) or string.find(lower, "restore", 1, true)
+						or string.find(lower, "heals", 1, true) then
+						value = "+"..value
+					end
+				end
+				local word = SurvivorUI_T(tag)
+				if value then
+					if tag == "LEAP" then
+						table.insert(tags, word.." "..value)
+					elseif tag == "STUN" or tag == "ROOT" then
+						table.insert(tags, word.." "..value..(string.find(value, "%%") and "" or "s"))
+					else
+						table.insert(tags, value.." "..word)
+					end
+				else
+					table.insert(tags, word)
+				end
+			end
+			if not at then
+				break
+			end
+			from = at + string.len(" · ")
+		end
+		return table.concat(tags, " · ")
+	end
+
+	for index = 1, 5 do
+		local piece, label = rows[index], labels[index]
+		if piece then
+			local name = SurvivorUI_Native(piece.name or "?")
+			local shownLabel, tags
+			if db.jewelryNames then
+				shownLabel, tags = name, ""
+			else
+				shownLabel = db.jewelrySlot ~= false and label or ""
+				tags = TagsOf(piece)
+			end
+			local color = rarityColors[tonumber(piece.rarity) or 0] or rarityColors[0]
+			table.insert(gear, {
+				label = shownLabel, tags = tags ~= "" and tags or "-", name = piece.name,
+				text = piece.text, icon = piece.icon,
+				color = { color[1], color[2], color[3] }, reborn = true,
+			})
+		else
+			table.insert(gear, { label = label, empty = true, reborn = true })
+		end
+	end
+	return gear
+end
 
 -- The run as it stands: its numbers and every panel's, with their tooltips
 -- as photos. "going" (an endless run's moment taken while it lasts): not the
@@ -263,8 +500,8 @@ local function Snapshot(phase)
 		crit.color = color and { color[1], color[2], color[3] } or nil
 		crit.icon = SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(crit.ability) or nil
 	end
-	record.build = SurvivorUI_BuildSnapshot and SurvivorUI_BuildSnapshot() or {}
-	record.gear = SurvivorUI_GearSnapshot and SurvivorUI_GearSnapshot() or nil
+	record.build = RunReborn.BuildSnapshot() or {}
+	record.gear = (type(AZS_RequestAbilities) == "function" and type(AZS_GEAR) == "table") and RunReborn.GearSnapshot() or (SurvivorUI_GearSnapshot and SurvivorUI_GearSnapshot() or nil)
 	if SurvivorUI_ArmorSnapshot then
 		record.armor, record.armorSet = SurvivorUI_ArmorSnapshot()
 	end
@@ -281,6 +518,42 @@ local function Snapshot(phase)
 		end
 	end
 	record.tracker = SurvivorUI_TrackerSnapshot and SurvivorUI_TrackerSnapshot() or nil
+	-- Reborn reports the elite count on AZS_RUN, not as individual AZS_UNITS bars.
+	if record.tracker and record.tracker.reborn then
+		local eliteCount = math.max(0, Num(AZS_RUN and AZS_RUN.el))
+		if SurvivorUIDB and SurvivorUIDB.trackerElites ~= false
+			and not (eliteCount == 0 and SurvivorUIDB.trackerElitesHide) then
+			record.tracker.elites = record.tracker.elites or { hurt = 0, slots = 0, shares = {} }
+			record.tracker.elites.total = eliteCount
+		end
+		-- Reborn's unit feed may still expose the Rift boss at the end moment.
+		-- Save its health ratio here; the live tracker retains its own encounter state.
+		local units = SurvivorUI_Units and SurvivorUI_Units() or {}
+		for index = 1, table.getn(units) do
+			local unit = units[index]
+			local kind = unit.kind or unit[1]
+			if kind == "rift" then
+				local hp = tonumber(unit.hp or unit[4]) or 0
+				local hpm = tonumber(unit.hpm or unit[5]) or 0
+				record.tracker.riftBoss = {
+					name = unit.name or unit[3] or SurvivorUI_T("Rift boss"),
+					hp = hpm > 0 and math.max(0, math.min(1, hp / hpm)) or 1,
+					defeated = hp <= 0 or nil,
+				}
+				break
+			end
+		end
+	end
+	-- Keep the next Rift boss name beside its saved progress percentage.
+	if record.tracker and record.tracker.reborn and record.tracker.riftBased then
+		for index = 1, table.getn(record.tracker.bosses or {}) do
+			local boss = record.tracker.bosses[index]
+			if boss.state == "due" then
+				record.tracker.riftNextBoss = boss.name
+				break
+			end
+		end
+	end
 	-- The run's jumps, a fun stat (Jumps.lua).
 	record.jumps = SurvivorUI_RunJumps and (SurvivorUI_RunJumps()) or nil
 	-- A co-op run: the party, each hero's damage as the game's party meter had it (Party.lua).
@@ -635,7 +908,8 @@ local window = CreateFrame("Frame", "SurvivorUILastRuns", UIParent)
 window:SetWidth(WIDTH)
 window:SetHeight(200)
 window:SetPoint("TOP", UIParent, "TOP", 0, -60)
-window:SetFrameStrata("DIALOG")
+-- Sit above the game menu (DIALOG), but below Options (FULLSCREEN_DIALOG).
+window:SetFrameStrata("FULLSCREEN")
 window:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
 window:SetBackdropColor(0.04, 0.04, 0.07, 0.97)
 window:SetBackdropBorderColor(0.42, 0.36, 0.16, 1)
@@ -770,11 +1044,19 @@ local function CardRow(row, column)
 	row.cardHeld = true
 	row:EnableMouse(true)
 	row:SetScript("OnEnter", function()
-		if this.keptCard and SurvivorUI_CritCardShow then
+		if this.traitText then
+			Aside(this, 2)
+			GameTooltip:SetText(this.ability or "?")
+			GameTooltip:AddLine(this.traitText, 1, 1, 1, true)
+			GameTooltip:Show()
+		elseif this.keptCard and SurvivorUI_CritCardShow then
 			SurvivorUI_CritCardShow(this)
 		end
 	end)
 	row:SetScript("OnLeave", function()
+		if this.traitText then
+			GameTooltip:Hide()
+		end
 		if SurvivorUI_CritCardHide then
 			SurvivorUI_CritCardHide()
 		end
@@ -963,7 +1245,7 @@ local function PhotoDone(result)
 	photo:UnregisterAllEvents()
 	shade:Hide()
 	PutBack()
-	window:SetFrameStrata("DIALOG")
+	window:SetFrameStrata("FULLSCREEN")
 	UIParent:Show()
 	for _, part in pairs(photo.hud) do
 		AZS_SetHudShown(part, true)
@@ -1126,7 +1408,7 @@ pageButton:ClearAllPoints()
 pageButton:SetPoint("RIGHT", pick.arrow, "LEFT", -3, 0)
 
 pick.list = CreateFrame("Frame", nil, window)
-pick.list:SetFrameStrata("FULLSCREEN_DIALOG")
+pick.list:SetFrameStrata("FULLSCREEN")
 pick.list:SetWidth(pick.WIDTH)
 pick.list:SetPoint("TOPRIGHT", pick.arrow, "BOTTOMRIGHT", 26, -4)
 pick.list:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
@@ -1381,9 +1663,9 @@ footer:ClearAllPoints()
 footer:SetPoint("LEFT", careerButton, "RIGHT", 8, 0)
 footer:SetPoint("RIGHT", del.wins, "LEFT", -8, 0)
 
--- The list, over the button.
+-- The list, over the button. Keep it below Options along with its parent.
 del.menu = CreateFrame("Frame", nil, window)
-del.menu:SetFrameStrata("FULLSCREEN_DIALOG")
+del.menu:SetFrameStrata("FULLSCREEN")
 del.menu:SetWidth(200)
 del.menu:SetHeight(48)
 del.menu:SetPoint("BOTTOMRIGHT", deleteButton, "TOPRIGHT", 0, 4)
@@ -2272,6 +2554,27 @@ tracker.zone = Font(tracker, 12, GOLD)
 tracker.zone:SetHeight(14)
 tracker.state = Font(tracker, 9, WHITE, nil, "RIGHT")
 tracker.clock = Font(tracker, 18, WHITE, "THICKOUTLINE", "CENTER")
+-- Reborn campaign uses Rift progress rather than an expected finish time.
+tracker.riftTitle = Font(tracker, 9, WHITE)
+tracker.riftTitle:SetWidth(INNER)
+tracker.riftValue = Font(tracker, 9, GOLD, nil, "RIGHT")
+-- The optional Rift boss has a separate purple health row in Reborn.
+tracker.riftBossTitle = Font(tracker, 9, { 0.72, 0.55, 0.88 })
+tracker.riftBossTitle:SetText(SurvivorUI_T("Rift boss"))
+tracker.riftBoss = CreateFrame("Frame", nil, tracker)
+tracker.riftBoss:SetWidth(INNER)
+tracker.riftBoss:SetHeight(13)
+tracker.riftBoss.back = Flat(tracker.riftBoss, "BACKGROUND", BACKING, 0.9)
+tracker.riftBoss.back:SetAllPoints(tracker.riftBoss)
+tracker.riftBoss.fill = Flat(tracker.riftBoss, "BORDER", { 0.62, 0.38, 0.82 }, 1)
+tracker.riftBoss.fill:SetPoint("TOPLEFT", tracker.riftBoss, "TOPLEFT", 0, 0)
+tracker.riftBoss.fill:SetHeight(13)
+tracker.riftBoss.name = Font(tracker.riftBoss, 9, WHITE)
+tracker.riftBoss.name:SetPoint("LEFT", tracker.riftBoss, "LEFT", 2, 0)
+tracker.riftBoss.health = Font(tracker.riftBoss, 9, WHITE, nil, "RIGHT")
+tracker.riftBoss.health:SetPoint("RIGHT", tracker.riftBoss, "RIGHT", -2, 0)
+tracker.riftBossTitle:Hide()
+tracker.riftBoss:Hide()
 tracker.timeline = Flat(tracker, "BORDER", BACKING, 0.9)
 tracker.timeline:SetWidth(INNER)
 tracker.timeline:SetHeight(6)
@@ -2398,23 +2701,43 @@ local function DrawTracker(shot, result)
 		y = y - 17
 	end
 
-	-- The clock against the zone's length; in endless mode, alone.
+	-- Reborn's clock is elapsed time alone; Original retains its run-length clock.
 	local seconds, length = Num(shot.seconds), Num(shot.length)
-	if shot.endless or length <= 0 then
+	if shot.reborn or shot.endless or length <= 0 then
 		tracker.clock:SetText(Clock(seconds))
 	else
 		tracker.clock:SetText(Clock(seconds).." |cff8a8a8a/|r |cffb0b0b0"..Clock(length).."|r")
 	end
 	tracker.clock:ClearAllPoints()
 	tracker.clock:SetPoint("TOP", tracker, "TOP", 0, y - 1)
-	-- Room over the timeline for the next boss's countdown.
-	y = y - 25 - 12
+	y = y - 25
+	-- Reborn campaign's live timeline is Rift progress, with the next boss named above it.
+	if shot.reborn and shot.riftBased and not shot.endless then
+		local nextName = shot.riftNextBoss or SurvivorUI_T("Next boss")
+		tracker.riftTitle:SetText(SurvivorUI_T("Next boss")..": "..nextName)
+		At(tracker.riftTitle, tracker, x, y - 2)
+		tracker.riftValue:SetText(string.format("%d%%", math.floor(Num(shot.rift) + 0.5)))
+		tracker.riftValue:ClearAllPoints()
+		tracker.riftValue:SetPoint("TOPRIGHT", tracker, "TOPRIGHT", -6, y - 2)
+		tracker.riftValue:Show()
+		y = y - 15
+	else
+		tracker.riftTitle:Hide()
+		tracker.riftValue:Hide()
+	end
+	-- Room over the timeline for its pips/countdown area.
+	y = y - 12
 
 	-- The timeline: green up to the end (purple in endless mode), a white cap
 	-- where a fallen run stopped, a pip for every boss, as in the tracker;
 	-- over the next boss's, the time it had left.
 	At(tracker.timeline, tracker, x, y)
 	local gone = length > 0 and math.min(1, seconds / length) or 1
+	if shot.reborn and shot.riftBased and not shot.endless then
+		gone = math.max(0, math.min(1, Num(shot.rift) / 100))
+	elseif shot.reborn and shot.endless then
+		gone = 1
+	end
 	tracker.gone:SetWidth(math.max(1, INNER * gone))
 	if shot.endless then
 		tracker.gone:SetVertexColor(0.70, 0.40, 1.00, 1)
@@ -2422,7 +2745,7 @@ local function DrawTracker(shot, result)
 		tracker.gone:SetVertexColor(0.30, 0.80, 0.35, 1)
 	end
 	At(tracker.gone, tracker, x, y)
-	if shot.endless or gone >= 1 then
+	if shot.endless or (shot.reborn and shot.riftBased) or gone >= 1 then
 		tracker.now:Hide()
 	else
 		tracker.now:ClearAllPoints()
@@ -2442,19 +2765,24 @@ local function DrawTracker(shot, result)
 			nextIndex = index
 		end
 	end
-	for index = 1, total do
-		local boss = bosses[index]
-		local at = Num(boss.at)
-		local spot = length > 0 and INNER * math.min(1, at / length) or INNER
-		local tick = Tick(index)
-		local isNext = index == nextIndex
-		SurvivorUI_PaintPip(tick, isNext and "next" or State(boss), boss.final)
-		tick:ClearAllPoints()
-		tick:SetPoint("CENTER", tracker, "TOPLEFT", x + spot, y - 3)
-		tick:Show()
-		SurvivorUI_PipCountdown(tick, isNext and at > seconds and Clock(at - seconds) or nil, spot, INNER)
+	if not shot.reborn then
+		-- Original uses scheduled-time pips; Reborn bosses have no fixed arrival times.
+		for index = 1, total do
+			local boss = bosses[index]
+			local at = Num(boss.at)
+			local spot = length > 0 and INNER * math.min(1, at / length) or INNER
+			local tick = Tick(index)
+			local isNext = index == nextIndex
+			SurvivorUI_PaintPip(tick, isNext and "next" or State(boss), boss.final)
+			tick:ClearAllPoints()
+			tick:SetPoint("CENTER", tracker, "TOPLEFT", x + spot, y - 3)
+			tick:Show()
+			SurvivorUI_PipCountdown(tick, isNext and at > seconds and Clock(at - seconds) or nil, spot, INNER)
+		end
+		HideAll(tracker.ticks, total + 1)
+	else
+		HideAll(tracker.ticks, 1)
 	end
-	HideAll(tracker.ticks, total + 1)
 	-- Room under it for the pips' lower half.
 	y = y - 13
 
@@ -2469,18 +2797,21 @@ local function DrawTracker(shot, result)
 		if state == "dead" then
 			color = STATE_COLORS.dead
 			timeColor = color
-			timeText = boss.fell and ("|cff8a8a8a"..Clock(at).."  /|r  "..Clock(boss.fell)) or Clock(at)
+			timeText = shot.reborn and SurvivorUI_T("Defeated")
+				or (boss.fell and ("|cff8a8a8a"..Clock(at).."  /|r  "..Clock(boss.fell)) or Clock(at))
 		elseif state == "up" then
 			color, timeColor = STATE_COLORS.up, WHITE
-			timeText = (boss.hp and ("|cffff8c40"..math.floor(boss.hp * 100 + 0.5).."%|r   ") or "")..Clock(at)
+			local health = boss.hp and ("|cffff8c40"..math.floor(boss.hp * 100 + 0.5).."%|r   ") or ""
+			timeText = health..(shot.reborn and SurvivorUI_T("Alive") or Clock(at))
 		elseif index == nextIndex then
 			color = STATE_COLORS.next
 			timeColor = color
-			timeText = (at > seconds and ("|cffffd24d"..SurvivorUI_TF("in {1}", Clock(at - seconds)).."|r   ") or "")..Clock(at)
+			timeText = shot.reborn and ("|cffffd24d"..SurvivorUI_T("Next").."|r")
+				or ((at > seconds and ("|cffffd24d"..SurvivorUI_TF("in {1}", Clock(at - seconds)).."|r   ") or "")..Clock(at))
 		else
 			color = STATE_COLORS.due
 			timeColor = color
-			timeText = Clock(at)
+			timeText = shot.reborn and "" or Clock(at)
 		end
 		line.name:SetText(boss.name or "?")
 		line.name:SetTextColor(color[1], color[2], color[3])
@@ -2518,6 +2849,32 @@ local function DrawTracker(shot, result)
 		y = y - 13
 	end
 	HideAll(tracker.rows, used + 1)
+
+	-- Reborn's optional Rift encounter sits below the scheduled boss list.
+	local riftBoss = shot.riftBoss
+	if shot.reborn and riftBoss then
+		At(tracker.riftBossTitle, tracker, x, y - 6)
+		y = y - 18
+		tracker.riftBoss.name:SetText(riftBoss.name or SurvivorUI_T("Rift boss"))
+		if riftBoss.defeated then
+			tracker.riftBoss.fill:Hide()
+			tracker.riftBoss.name:SetTextColor(STATE_COLORS.dead[1], STATE_COLORS.dead[2], STATE_COLORS.dead[3])
+			tracker.riftBoss.health:SetText(SurvivorUI_T("Defeated"))
+			tracker.riftBoss.health:SetTextColor(STATE_COLORS.dead[1], STATE_COLORS.dead[2], STATE_COLORS.dead[3])
+		else
+			local share = math.max(0, math.min(1, Num(riftBoss.hp)))
+			tracker.riftBoss.fill:SetWidth(math.max(1, INNER * share))
+			tracker.riftBoss.fill:Show()
+			tracker.riftBoss.name:SetTextColor(1, 1, 1)
+			tracker.riftBoss.health:SetText(math.floor(share * 100 + 0.5).."%")
+			tracker.riftBoss.health:SetTextColor(1, 1, 1)
+		end
+		At(tracker.riftBoss, tracker, x, y)
+		y = y - 14
+	else
+		tracker.riftBossTitle:Hide()
+		tracker.riftBoss:Hide()
+	end
 
 	-- The guardians, as they stood in the tracker: their count (with the next
 	-- lair to fill, or each lair's cell on its line or under it), or a
@@ -2601,9 +2958,16 @@ local function DrawTracker(shot, result)
 	local elites = shot.elites
 	local slots = elites and Num(elites.slots) or 0
 	if elites then
+		if shot.reborn then
+			HideAll(tracker.slots, 1)
+		end
 		At(tracker.eliteTitle, tracker, x, y - 6)
 		local alive, hurt = Num(elites.total), Num(elites.hurt)
-		if alive == 0 then
+		if shot.reborn then
+			tracker.eliteNote:SetText(alive > 0
+				and "|cffffffff"..SurvivorUI_TF("{1} alive", alive).."|r"
+				or SurvivorUI_T("|cff8a8a8anone|r"))
+		elseif alive == 0 then
 			tracker.eliteNote:SetText(SurvivorUI_T("|cff8a8a8anone|r"))
 		elseif hurt > 0 then
 			tracker.eliteNote:SetText("|cffffffff"..SurvivorUI_TF("{1} alive", alive).."|r  ·  |cff59ff33"..SurvivorUI_TF("{1} fighting", hurt).."|r")
@@ -2614,29 +2978,32 @@ local function DrawTracker(shot, result)
 		tracker.eliteNote:SetPoint("TOPRIGHT", tracker, "TOPRIGHT", -6, y - 6)
 		tracker.eliteNote:Show()
 		y = y - 6 - 12
-		local each = (INNER - 2 * (slots - 1)) / math.max(slots, 1)
-		for index = 1, slots do
-			local piece = Stretch(tracker.slots, index, 7)
-			piece:SetWidth(each)
-			local share = elites.shares and elites.shares[index]
-			if share then
-				piece.fill:SetWidth(math.max(1, each * share))
-				piece.fill:SetVertexColor(ELITE_COLOR[1], ELITE_COLOR[2], ELITE_COLOR[3], share < 1 and 0.9 or 0.35)
-				piece.fill:Show()
-			else
-				piece.fill:Hide()
+		if not shot.reborn then
+			-- Original keeps its individual elite health bars unchanged.
+			local each = (INNER - 2 * (slots - 1)) / math.max(slots, 1)
+			for index = 1, slots do
+				local piece = Stretch(tracker.slots, index, 7)
+				piece:SetWidth(each)
+				local share = elites.shares and elites.shares[index]
+				if share then
+					piece.fill:SetWidth(math.max(1, each * share))
+					piece.fill:SetVertexColor(ELITE_COLOR[1], ELITE_COLOR[2], ELITE_COLOR[3], share < 1 and 0.9 or 0.35)
+					piece.fill:Show()
+				else
+					piece.fill:Hide()
+				end
+				At(piece, tracker, x + (index - 1) * (each + 2), y)
 			end
-			At(piece, tracker, x + (index - 1) * (each + 2), y)
+			y = y - 7
 		end
-		y = y - 7
 	else
 		tracker.eliteTitle:Hide()
 		tracker.eliteNote:Hide()
 	end
 	HideAll(tracker.slots, slots + 1)
 
-	-- The level and how far to the next, at the bottom.
-	if shot.level then
+	-- The live tracker moved level/XP to XpBar.lua; keep the old row for Original only.
+	if shot.level and not shot.reborn then
 		local text = "|cffbf8cff"..SurvivorUI_TF("Lv. {1}", Num(shot.level)).."|r"
 		if Num(shot.stored) > 0 then
 			text = text.." |cffffd100+"..Num(shot.stored).."|r"
@@ -3003,6 +3370,9 @@ local function GearLine(index)
 				local color = this.color or WHITE
 				Aside(this, 2)
 				GameTooltip:SetText(this.itemName, color[1], color[2], color[3])
+				if this.itemText and this.itemText ~= "" then
+					GameTooltip:AddLine(this.itemText, 1, 1, 1, true)
+				end
 				GameTooltip:Show()
 			end
 		end)
@@ -3180,10 +3550,12 @@ local function GearLines(run)
 end
 
 local function DrawBuild(run)
-	local spells, racial = {}, nil
+	local spells, racial, passives = {}, nil, {}
 	local showRange, showCooldown = false, false
 	for _, spell in pairs(run.build or {}) do
-		if spell.racial then
+		if spell.passive then
+			table.insert(passives, spell)
+		elseif spell.racial then
 			racial = spell
 		else
 			table.insert(spells, spell)
@@ -3216,9 +3588,16 @@ local function DrawBuild(run)
 	local filledCount = table.getn(spells)
 	buildBox.note:SetText((filledCount >= SLOTS and "|cffff8080" or "|cffd0d0d0")..math.min(filledCount, SLOTS).." / "..SLOTS.."|r")
 
-	for place = 1, SLOTS + 1 do
+	for place = 1, SLOTS + 1 + table.getn(passives) do
 		local row = SpellRow(place)
-		local spell = place <= SLOTS and spells[place] or (place == SLOTS + 1 and racial)
+		local spell
+		if place <= SLOTS then
+			spell = spells[place]
+		elseif place == SLOTS + 1 then
+			spell = racial
+		else
+			spell = passives[place - SLOTS - 1]
+		end
 		PlaceColumn(row.range, columns.range)
 		PlaceColumn(row.cd, columns.cd)
 		PlaceColumn(row.rank, columns.rank)
@@ -3226,16 +3605,23 @@ local function DrawBuild(run)
 		Bold(row, place == 1 and spell and true or false)
 		row.ability = spell and spell.name or nil
 		row.keptCard = spell and run.cards and run.cards[spell.name] or nil
+		row.traitText = spell and spell.text or nil
 		if spell then
 			local color = spell.color or { 0.8, 0.8, 0.8 }
 			row.icon:SetTexture(spell.icon or OWN_ICON)
 			row.icon:SetVertexColor(1, 1, 1)
 			row.icon:SetAlpha(1)
-			row.name:SetText(spell.racial and SurvivorUI_Native(spell.name).."  |cff8a8a8a"..SurvivorUI_T("(racial)").."|r" or SurvivorUI_Native(spell.name))
+			local shownName = SurvivorUI_Native(spell.name)
+			if spell.racial then
+				shownName = shownName.."  |cff8a8a8a"..SurvivorUI_T("(racial)").."|r"
+			elseif spell.passive then
+				shownName = shownName.."  |cff8a8a8a"..SurvivorUI_T("(passive)").."|r"
+			end
+			row.name:SetText(shownName)
 			row.rank:SetText(spell.rank or "")
 			row.range:SetText(spell.range or "")
 			row.cd:SetText(spell.cd or "")
-			PaintSpell(row, color, not spell.racial, spell.racial and 0.5 or 1)
+			PaintSpell(row, color, not spell.racial and not spell.passive, (spell.racial or spell.passive) and 0.5 or 1)
 			At(row, buildBox, 6, -BUILD_TOP - (place - 1) * ROW)
 		elseif place <= SLOTS then
 			row.icon:SetTexture(FLAT)
@@ -3253,13 +3639,19 @@ local function DrawBuild(run)
 		end
 	end
 
+	-- Reborn adds its passive racial row below the active racial; keep the
+	-- jewelry panel below every ability row rather than letting them overlap.
+	local gearTop = GEAR_TOP + table.getn(passives) * ROW
+	buildBox.gearTitle:ClearAllPoints()
+	buildBox.gearTitle:SetPoint("TOPLEFT", buildBox, "TOPLEFT", 7, -gearTop)
+
 	-- The jewelry, a line a slot.
 	local gear = GearLines(run)
 	local lines = math.max(table.getn(gear), table.getn(GEAR_SLOT_NAMES))
 	for index = 1, lines do
 		local piece = gear[index] or { label = GEAR_SLOT_NAMES[index], empty = true }
 		local line = GearLine(index)
-		line.item, line.itemName, line.tip = piece.item, piece.name, piece.tip
+		line.item, line.itemName, line.tip, line.itemText = piece.item, piece.name, piece.tip, piece.text
 		if piece.empty then
 			line.wash:SetVertexColor(0.5, 0.5, 0.55, 0.06)
 			Tint(line.edges, { 0.5, 0.5, 0.55 }, 0.15)
@@ -3288,10 +3680,10 @@ local function DrawBuild(run)
 			line.label:SetTextColor(color[1], color[2], color[3])
 			line.tags:SetTextColor(0.85, 0.85, 0.88)
 		end
-		At(line, buildBox, 6, -GEAR_TOP - 15 - (index - 1) * GEAR_ROW)
+		At(line, buildBox, 6, -gearTop - 15 - (index - 1) * GEAR_ROW)
 	end
 	HideAll(buildBox.gear, lines + 1)
-	return gearDraw.DrawArmor(run, GEAR_TOP + 15 + lines * GEAR_ROW + 5)
+	return gearDraw.DrawArmor(run, gearTop + 15 + lines * GEAR_ROW + 5)
 end
 
 ------------------------------------------------------------------------------
@@ -3674,7 +4066,15 @@ local function DrawLoot(run)
 		lootBox.more:Hide()
 	end
 	local marks = run.marks
-	lootBox.note:SetText(marks and SurvivorUI_TF("Marks: {1}", Amount(Num(marks.total))) or "")
+	-- Reborn's duplicate-loot currency is gold; Original runs still use Marks.
+	-- Prefer the saved currency, with the run's game flag for older snapshots
+	-- that predate the currency field. Do not infer it from the current session.
+	local rebornGold = marks and marks.currency == "gold"
+	if not rebornGold and run.tracker and run.tracker.reborn then
+		rebornGold = true
+	end
+	local currencyLabel = rebornGold and "Gold: {1}" or "Marks: {1}"
+	lootBox.note:SetText(marks and SurvivorUI_TF(currencyLabel, Amount(Num(marks.total))) or "")
 	lootBox.marks.kept = marks
 	lootBox.marks:SetWidth(math.max(14, lootBox.note:GetStringWidth()) + 8)
 	if marks then
@@ -3949,8 +4349,9 @@ local function PickSpot(index)
 	return spot
 end
 
-local function PaintPick(spot, name, rank, top)
-	local art = SurvivorUI_TALENT_ICONS and SurvivorUI_TALENT_ICONS[name]
+local function PaintPick(spot, name, rank, top, icon)
+	-- Reborn supplies its icon directly; original talents still use the old icon map.
+	local art = icon or (SurvivorUI_TALENT_ICONS and SurvivorUI_TALENT_ICONS[name])
 	spot.name = name
 	spot.points = (rank or 0)..(top and "/"..top or "")
 	spot.icon:SetTexture(art and ("Interface\\Icons\\"..art) or "Interface\\Icons\\INV_Misc_QuestionMark")
@@ -3961,7 +4362,64 @@ local function PaintPick(spot, name, rank, top)
 	spot:Show()
 end
 
+-- Reborn uses three newly designed trees and stable talent keys. The
+-- separate hub point is inferred only when at least one talent in that tree
+-- was ranked; the meter loadout does not expose a hub-only investment.
+local function DrawRebornTalents(run)
+	local trees = SurvivorUI_REBORN_TALENT_TREES
+		and SurvivorUI_REBORN_TALENT_TREES[string.lower(run.classKey or "")] or {}
+	local points, opened = {}, {}
+	for tree, key, rank in string.gfind(run.picks or "", "R(%d+):([^:|]+):(%d+)") do
+		local index = tonumber(tree)
+		points[key] = tonumber(rank)
+		if index then
+			opened[index] = true
+		end
+	end
+	local count, tiers, spent = 0, 0, {}
+	for index = 1, table.getn(trees) do
+		local tree = trees[index]
+		local left = 6 + (index - 1) * TREE_WIDTH
+		local label = talentBox.labels[index]
+		if not label then
+			label = Font(talentBox, 9, MUTED)
+			talentBox.labels[index] = label
+		end
+		label:SetPoint("TOPLEFT", talentBox, "TOPLEFT", left, -TOP)
+		label:SetText(SurvivorUI_Native(tree.name))
+		-- One point opens a tree; only ranked trees can be inferred from this loadout.
+		spent[index] = opened[index - 1] and 1 or 0
+		for each = 1, table.getn(tree) do
+			local talent = tree[each]
+			local rank = points[talent.key]
+			count = count + 1
+			local spot = PickSpot(count)
+			PaintPick(spot, talent.name, rank, talent.max, talent.icon)
+			spot:SetPoint("TOPLEFT", talentBox, "TOPLEFT", left + talent.col * PICK_STEP,
+				-TREE_TOP - talent.row * PICK_STEP)
+			spent[index] = spent[index] + (rank or 0)
+			points[talent.key] = nil
+			tiers = math.max(tiers, talent.row + 1)
+		end
+	end
+	talentBox.note:SetText(table.concat(spent, " / "))
+	-- Keep unknown keys visible if the official catalogue changed after the run.
+	local y, across = -TREE_TOP - tiers * PICK_STEP, 0
+	for key, rank in pairs(points) do
+		count = count + 1
+		local spot = PickSpot(count)
+		PaintPick(spot, key, rank)
+		spot:SetPoint("TOPLEFT", talentBox, "TOPLEFT", 6 + across * PICK_STEP, y)
+		across = across + 1
+	end
+	HideRows(talentBox, count + 1)
+	return -y + (across > 0 and PICK_STEP or 0) + 6
+end
+
 local function DrawTalents(run)
+	if string.find(run.picks or "", "R%d+:") then
+		return DrawRebornTalents(run)
+	end
 	local trees = SurvivorUI_TALENT_TREES and SurvivorUI_TALENT_TREES[run.classKey or ""] or {}
 	local points = {}
 	for _, name, rank in string.gfind(run.picks, "(%d+):([^:|]+):(%d+)") do
@@ -4328,4 +4786,3 @@ SurvivorUI_ShowRunHistory = SurvivorUI_ShowLastRuns
 function SurvivorUI_NewestRun()
 	return History()[1]
 end
-

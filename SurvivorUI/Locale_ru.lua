@@ -1315,6 +1315,9 @@ SurvivorUI_WORDS.ru = {
 	["A TEAMMATE HAS BEEN DOWNED!"] = "Союзник повержен!",
 	["YOU HAVE BEEN REVIVED!"] = "Вы возрождены!",
 	["The boss has appeared!"] = "Босс появился!",
+	-- Shared concise Guardian event messages used by Original and Reborn.
+	["{1} has appeared!"] = "{1} появился!",
+	["{1} defeated!"] = "{1} побеждён!",
 	["Guardian defeated!"] = "Страж повержен!",
 	["Achievement unlocked!"] = "Достижение получено!",
 	["A cache has been discovered!"] = "Обнаружен тайник!",
@@ -1329,4 +1332,8 @@ SurvivorUI_WORDS.ru = {
 	["A Stampede charges through!"] = "Мчится стадо!",
 	["A teammate is back on their feet!"] = "Союзник снова в строю!",
 	["A new event has occurred!"] = "Произошло новое событие!",
+
+	-- Reborn-only Divine Steed / Dash module option.
+	["Steed / Dash"] = "Скакун / Рывок",
+	["The shared Reborn button for Divine Steed and Dash: its current ability, charges, cooldown and key hint. Move it on its own with Move UI. Off: the game's button."] = "Общая кнопка Reborn для Божественного скакуна и Рывка: текущее умение, заряды, перезарядка и клавиша. Её можно перемещать отдельно через «Переместить интерфейс». При выключении используется кнопка игры.",
 }

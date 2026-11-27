@@ -1,8 +1,8 @@
 # SurvivorUI Unified — Project Progress & Roadmap
 
 **Document created:** November 20, 2026  
-**Last updated:** November 23, 2026
-**Project status as of:** November 23, 2026
+**Last updated:** November 27, 2026
+**Project status as of:** November 27, 2026
 **Repository:** https://github.com/jiminee/survivor-ui-unified
 **Current branch:** `main`
 
@@ -119,7 +119,7 @@ This is the last confirmed published checkpoint before the work documented in Se
 # 4. Development Since the Last Push
 
 **Starting checkpoint:** `7987165` — Add project progress and roadmap
-**Development period:** November 20–23, 2026
+**Development period:** November 20–27, 2026
 
 The following work was performed after the last published commit. These changes are currently recorded as local, uncommitted work.
 
@@ -380,52 +380,191 @@ The expanded `SurvivorUI.lua` work also includes the integration and coordinatio
 
 ---
 
+
+## 4.14 Run History — Reborn Talent Trees
+
+Added a separate Reborn talent-history path while retaining the existing Original talent parser and renderer.
+
+Work included:
+
+- Added `TalentTreesReborn.lua`, generated from `data/reborn/talents.json`.
+- Added catalogue entries for 12 classes, 36 trees, and 474 talents.
+- Used stable talent keys rather than translated talent names.
+- Serialized Reborn picks in the distinct `R<tree>:<key>:<rank>` format.
+- Kept Original's existing name-based pick format and rendering path.
+- Used the catalogue's supplied icon names when rendering Reborn talent picks.
+- Inferred a tree's hub point only when the saved loadout contains at least one ranked talent in that tree; the inspected meter loadout did not expose a separate hub-only investment.
+- Confirmed that the serializer writes the numeric suffix from `treeKey` directly. The saved tree IDs are zero-based, while the catalogue is a one-based Lua array; `opened[index - 1]` performs that conversion for the displayed tree-point totals.
+
+Reborn racial snapshots in Run History also use `AZS_ABILITIES` to distinguish active and passive racial abilities. The active racial icon is resolved from its API ability record, including when it does not occupy a regular spell-list slot. This avoids assuming Original's racial action-bar slot.
+
+**Review result:** The inspected serializer, talent parser, hub-point index conversion, and Reborn racial icon path are internally consistent. In-game verification of saved and displayed Reborn talent histories remains outstanding.
+
+## 4.15 Chat — Reborn Layout and Filtering
+
+Expanded chat support for Reborn while preserving Original's existing chat-event path.
+
+Work included:
+
+- Styled Reborn chat edit boxes individually, including their font and height.
+- Kept chat-frame selection and shared exterior panel layout coordinated.
+- Allowed the Reborn chat panel to use its intended off-screen movement behavior without changing Original's default screen clamping.
+- Wrapped Reborn chat-frame `OnEvent` handlers instead of replacing the compatibility-sensitive global `ChatFrame_OnEvent`.
+- Forwarded the full event argument list to the captured chat-frame handler.
+- Applied Combat Log filtering to the visible `ChatFrame2:AddMessage()` path rather than suppressing `COMBAT_LOG_EVENT_UNFILTERED`, so combat systems and trackers can still receive the underlying event.
+- Retained the Original game's legacy global event-handler path.
+
+**Review result:** The source approach is deliberate and avoids the known Reborn argument-truncation risk. In-game checks are still required for installer timing, tab switching, filter scope, and unrelated Combat Log messages.
+
+## 4.16 Jump Counting — Reborn
+
+Added Reborn-specific jump counting by hooking `JumpOrAscendStart`, matching the game's own jump-start path. Original retains its existing `Jump()` lookup interception.
+
+**Testing:** Source review completed; in-game count verification remains outstanding.
+
+## 4.17 Reborn Dash Button
+
+Added `SurvivorUI/DashButton.lua`, a custom Reborn button for the Divine Steed/Dash action.
+
+Work includes:
+
+- Uses the game's `AZS_Dash()` action rather than replacing the underlying ability.
+- Displays the current ability icon, charges, and cooldown information.
+- Shows the applicable keyboard or controller binding.
+- Supports saved positioning through the SurvivorUI mover system.
+- Hides the native button when the custom button is selected, keeping the custom feature setting distinct from the native-button preference.
+- Avoids creating the custom button in Original or Reborn standby states where the required API is unavailable.
+
+**Testing:** Source review completed. In-game checks remain for native-button discovery, cooldown swipe behavior across pause/choosing/card-selection transitions, and keyboard/controller labels.
+
+## 4.18 Reborn Spectator Panel Styling
+
+Added `SurvivorUI/SpectatePanel.lua` to restyle the existing Reborn spectator panel.
+
+The module styles the native `AZSSpectateBar` and retains its existing buttons, scripts, navigation, countdown, and visibility decisions. The restyle adds a dark flat appearance, accent border, heading and status presentation, and dynamic health-bar colors.
+
+**Testing:** Source review completed; visual verification of the native frame's child regions and buttons remains outstanding.
+
+## 4.19 Reborn Talent Data Module
+
+Added `SurvivorUI/TalentTreesReborn.lua`, containing the generated Reborn talent-tree catalogue.
+
+The module contains 12 class definitions, 36 trees, and 474 talent entries. Its keys, row/column positions, maximum ranks, and bare icon names are consumed by the Reborn Run History renderer. The TOC includes the module.
+
+**Review result:** The catalogue structure and icon-name convention are internally consistent with the inspected Run History code. The generated catalogue is static addon data; it is not treated as a runtime game API.
+
+## 4.20 Nameplate Debuff Layout
+
+Refactored nameplate debuff geometry into shared layout helpers in `SurvivorPlates/SurvivorPlates.lua`.
+
+- The inside-debuff layout helper is shared by the live display and its preview.
+- The outside-debuff layout helper centralizes debuff size, spacing, and vertical lift.
+- The reviewed calculations preserve the previous named-target and skull-overlay spacing behavior.
+
+**Review result:** The inspected calculations are consistent. In-game visual verification remains part of the general nameplate test pass.
+
+## 4.21 Build List and Options Preview Integration
+
+Continued Reborn-specific Build List and Options work.
+
+Work includes:
+
+- A shared racial/passive resolver for Original and Reborn Build List rows.
+- Reborn racial/passive data sourced from `AZS_ABILITIES`, with active racial spell-slot matching only when the matching ability is actually present in `AZS_SPELLS`.
+- Neutral racial/passive row backgrounds while retaining ability rarity text colors.
+- Reborn gear-tag parsing that handles a middle-dot delimiter without requiring surrounding spaces.
+- Reborn Run Tracker preview data for Rift progress, boss state/health, elites, and Endless boss promotion.
+- Build List preview rows populated from the shared racial/passive resolver.
+- Reborn-specific Divine Steed/Dash configuration.
+- Reborn palette and layout synchronization in the relevant Banners and nameplate previews.
+
+**Review result:** The shared resolver and preview data flow are consistent with the inspected source. Live preview and in-game layout behavior still require testing.
+
+## 4.22 Loot Log and Localization
+
+- Added a type guard around `AZS_Fields(msg)` before reading Reborn loot-event fields, so malformed or unparsed event data is ignored safely.
+- Added localized concise Guardian arrival/defeat wording and Reborn Dash/Steed option text in the Russian and Chinese locale files.
+- Kept the new option description in the Chinese Options locale file.
+
+## 4.23 Addon Load Registration
+
+Updated `SurvivorUI/SurvivorUI.toc` to:
+
+- Declare `AzerothSurvivorsAPI` as an optional dependency.
+- Register `DashButton.lua`, `SpectatePanel.lua`, and `TalentTreesReborn.lua`.
+
+The reviewed file order places the new modules in the addon's load sequence. The TOC is included in the local change set.
+
 # 5. Files Modified Since the Last Push
 
-The latest Git status reports 12 modified files:
+The latest reported Git status before this document update showed 17 modified tracked files and three new, untracked Lua modules.
 
 | File | Main work areas |
 |---|---|
-| `SurvivorPlates/SurvivorPlates.lua` | Nameplate debuffs and related display |
-| `SurvivorUI/Banners.lua` | Reborn banner categories and handling |
-| `SurvivorUI/BossBars.lua` | Reborn guardian support and debuff handling |
-| `SurvivorUI/BuildList.lua` | Racial/passive abilities and Jewelry Worn formatting |
-| `SurvivorUI/Locale_ru.lua` | Russian banner translations |
-| `SurvivorUI/Locale_zh.lua` | Chinese banner translations |
-| `SurvivorUI/Locale_zh_Options.lua` | Chinese Banners options translations |
-| `SurvivorUI/LootLog.lua` | Loot Log row appearance and text |
-| `SurvivorUI/Options.lua` | Reborn Banners options and preview |
-| `SurvivorUI/RunPanel.lua` | Biggest Crits panel layout |
-| `SurvivorUI/SurvivorUI.lua` | Unit frames, action bar, cooldowns, minimap, and core UI |
-| `SurvivorUI/Tracker.lua` | Cross-game and cross-mode Run Tracker layout |
+| `SurvivorPlates/SurvivorPlates.lua` | Shared inside/outside nameplate debuff layout |
+| `SurvivorUI/Banners.lua` | Reborn banner categories, Guardian name tracking, concise arrival/defeat wording |
+| `SurvivorUI/BuildList.lua` | Racial/passive abilities, Reborn rows, gear-tag parsing |
+| `SurvivorUI/Chat.lua` | Reborn chat layout and panel behavior |
+| `SurvivorUI/ChatFilter.lua` | Reborn chat-frame and Combat Log filtering |
+| `SurvivorUI/Guide.lua` | Reborn guide frame layering |
+| `SurvivorUI/Jumps.lua` | Reborn jump counting |
+| `SurvivorUI/Locale_ru.lua` | Russian Guardian and Dash/Steed text |
+| `SurvivorUI/Locale_zh.lua` | Chinese Guardian and Dash/Steed text |
+| `SurvivorUI/Locale_zh_Options.lua` | Chinese Dash/Steed option description |
+| `SurvivorUI/LootLog.lua` | Loot event validation and row handling |
+| `SurvivorUI/Mover.lua` | Reborn chat movement/clamping behavior |
+| `SurvivorUI/Options.lua` | Reborn settings and live previews |
+| `SurvivorUI/RunHistory.lua` | Reborn talent serialization, snapshots, and talent rendering |
+| `SurvivorUI/SurvivorUI.lua` | Core chat styling and shared UI integration |
+| `SurvivorUI/SurvivorUI.toc` | Optional API dependency and new module registration |
+| `SurvivorUI/Tracker.lua` | Reborn detection and enriched preview snapshot |
 
-**Latest reported diff:** 12 files changed, 1,309 insertions, 126 deletions.
+New files:
 
----
+| File | Main work areas |
+|---|---|
+| `SurvivorUI/DashButton.lua` | Reborn custom Dash/Divine Steed button |
+| `SurvivorUI/SpectatePanel.lua` | Reborn spectator panel styling |
+| `SurvivorUI/TalentTreesReborn.lua` | Generated Reborn talent-tree catalogue |
 
-# 6. Current Git Status — November 23, 2026
+The last reported tracked-file diff was 17 files changed, 1,729 insertions, and 317 deletions. The three new files contained 1,146 lines in total and were not included in the tracked-file diff statistic.
 
-The last confirmed published commit is:
+# 6. Current Git Status — November 27, 2026
+
+The last confirmed published commit remains:
 
 `7987165` — Add project progress and roadmap
 
-The local Git checks performed on November 23 showed:
+The last reported local Git checks showed:
 
 | Check | Result |
 |---|---|
 | Current branch | `main` |
 | Remote | `origin/main` |
 | Local vs remote commits | `0 0` |
-| Branch divergence | None |
-| `git diff --check` | No whitespace errors |
-| Modified files | 12 |
+| Branch divergence | None at the last check |
+| Modified tracked files | 17 |
+| New untracked Lua files | 3 |
 | Uncommitted changes | Yes |
 
-The local branch and remote branch were synchronized before the current 12-file set of changes was committed.
+The local `main` branch was synchronized with `origin/main` at the last reported check. This is not a guarantee that the remote has not changed since then; check again immediately before staging and pushing.
 
-**Important:** The 12 modified files and this document update belong to the next development checkpoint. They have not yet been committed or pushed.
+`git diff --check` reported no whitespace errors. Git also reported its configured working-copy line-ending conversion for `SurvivorUI/SurvivorUI.toc`; that warning is distinct from a Lua source error and should not be treated as a reason to run unrelated compiler checks.
 
----
+**Important:** The above counts predate copying this updated `PROJECT_PROGRESS.md` into the repository. Once replaced locally, the progress document itself will also appear as a modified tracked file. The code changes and this document update remain uncommitted and unpushed.
+
+## Review and Testing Status
+
+The current source review found no Run History talent-indexing or Reborn racial-icon correction necessary. The following remain unverified in-game:
+
+- Reborn Guardian defeat-name resolution, particularly when lair updates are delayed or ambiguous.
+- Reborn chat filters, including installer timing and unintended message suppression.
+- Dash button discovery, native-button visibility, cooldown transitions, and binding labels.
+- Spectator Panel visual compatibility with the native frame's child regions.
+- Run Tracker, Build List, Banners, and nameplate live previews.
+- Cross-game regression checks in Original.
+
+The source review is not a substitute for a clean in-game test in both variants. Do not describe the above items as tested until those tests have been performed.
 
 # 7. Remaining Roadmap
 
@@ -463,19 +602,22 @@ The following checklist tracks remaining work. Items should only be marked compl
 - [ ] Test Build List racial and passive abilities.
 - [ ] Verify racial ability icons and tooltips.
 - [ ] Test Loot Log in both variants.
-- [ ] Test Chat panel.
+- [ ] Test Chat panel, Reborn tab switching, and edit-box focus styling.
+- [ ] Test Reborn chat filters and confirm unrelated Combat Log messages remain visible.
 - [ ] Test Party.
 - [ ] Test Marks and World Marks.
 - [ ] Test Dial and Dot Counter.
 - [ ] Test Run Tracker in Original and Reborn.
 - [ ] Test Run Tracker in Campaign and Endless.
+- [ ] Test Reborn Run History talent serialization, hub-point totals, and rendered icons.
 - [ ] Verify action-bar cooldowns against live spell data.
 - [ ] Verify Reborn racial cooldown behavior, including casts and pause/resume.
 
 ## D. Notifications and Configuration
 
 - [ ] Verify Banners in both variants.
-- [ ] Test guardian spawn and death notifications.
+- [ ] Test guardian spawn and death notifications in both variants.
+- [ ] Verify Reborn Guardian defeat names after delayed and simultaneous lair updates.
 - [ ] Test Reborn banner categories individually.
 - [ ] Test cache notification behavior.
 - [ ] Verify native notification suppression.
@@ -485,6 +627,8 @@ The following checklist tracks remaining work. Items should only be marked compl
 - [ ] Verify Fritz Quadrata default behavior.
 - [ ] Verify Chinese/Japanese font fallback.
 - [ ] Verify localization.
+- [ ] Test the Reborn Dash button, cooldown transitions, and bindings.
+- [ ] Visually test the Reborn Spectator Panel styling.
 - [ ] Confirm temporary debugging code has been removed.
 
 ## E. Minimap and General UI Polish
@@ -559,6 +703,35 @@ Suggested format:
 - List anything still outstanding.
 
 ---
+
+
+### Milestone — Reborn UI, Run History, and Utility Features
+
+**Date:** November 23–27, 2026
+**Commit:** Pending; local changes have not yet been committed.
+
+**Objective:**
+- Extend the unified addon with additional Reborn-specific UI, data, and quality-of-life support while preserving Original behavior.
+
+**Changes:**
+- Added Reborn Run History talent catalogue, serialization, and rendering.
+- Added Reborn racial/passive snapshot handling.
+- Added the custom Dash button and Spectator Panel styling.
+- Improved Reborn chat layout and filtering.
+- Added Reborn jump counting.
+- Expanded Guardian banner name tracking and localized wording.
+- Refined Build List, Run Tracker previews, nameplate debuff layout, Loot Log validation, and TOC registration.
+
+**Testing:**
+- Original: Source review performed; a full clean in-game regression pass remains outstanding.
+- Reborn: Source review performed; Guardian arrival has previously been observed working. Guardian defeat and the new UI modules still require in-game verification.
+- Syntax/runtime status: Do not infer full-file syntax or runtime success from the source review alone.
+
+**Follow-up:**
+- Complete the outstanding in-game checks listed in Section 6 and Section 7.
+- Review the final staged diff and update this log with actual test results before release.
+- Commit and push locally only after final review; no repository changes have been made by the assistant.
+
 
 # 9. Useful Git Commands
 

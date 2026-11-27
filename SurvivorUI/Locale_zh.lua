@@ -1312,6 +1312,9 @@ SurvivorUI_WORDS.zh = {
 	["A TEAMMATE HAS BEEN DOWNED!"] = "队友已被击倒！",
 	["YOU HAVE BEEN REVIVED!"] = "你已复活！",
 	["The boss has appeared!"] = "首领出现了！",
+	-- Shared concise Guardian event messages used by Original and Reborn.
+	["{1} has appeared!"] = "{1}已出现！",
+	["{1} defeated!"] = "{1}已被击败！",
 	["Guardian defeated!"] = "守护者已被击败！",
 	["Achievement unlocked!"] = "成就已解锁！",
 	["A cache has been discovered!"] = "发现了一个宝箱！",
@@ -1326,4 +1329,6 @@ SurvivorUI_WORDS.zh = {
 	["A Stampede charges through!"] = "兽群冲锋而来！",
 	["A teammate is back on their feet!"] = "队友重新站起来了！",
 	["A new event has occurred!"] = "发生了新的事件！",
+	-- Reborn-only movable Divine Steed / Dash button.
+	["Steed / Dash"] = "战马 / 冲刺",
 }

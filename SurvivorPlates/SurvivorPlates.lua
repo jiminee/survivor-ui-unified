@@ -721,6 +721,18 @@ local function InsideList(overlay, isTarget)
 	return list
 end
 
+-- The inside-debuff row's shared geometry. Both the live plate and the
+-- options preview use the same scaled icon size, step, count and health-share
+-- reservation so their icons cannot drift apart as the plate size changes.
+function SurvivorPlates_InsideDebuffLayout(width, height, scale)
+	width, height, scale = tonumber(width) or 0, tonumber(height) or 0, tonumber(scale) or 1
+	local size = math.max(1, height - 1)
+	local step = size + 1
+	local reserve = INSIDE_ROOM * scale
+	local room = math.min(PLATE_DEBUFFS, math.floor((width - reserve - 2) / step))
+	return size, step, room, reserve
+end
+
 local function UpdateInside(overlay, isTarget, settings)
 	local now = GetTime()
 	if overlay.insideAt and now - overlay.insideAt < INSIDE_EVERY then
@@ -729,9 +741,9 @@ local function UpdateInside(overlay, isTarget, settings)
 	overlay.insideAt = now
 	overlay.debuffs = overlay.debuffs or {}
 	overlay.debuffsShown = true
-	local size = overlay.height - 1
+	local size, step, room, reserve = SurvivorPlates_InsideDebuffLayout(
+		overlay.width, overlay.height, settings.scale)
 	local font = math.max(6, math.floor(7 * settings.scale + 0.5))
-	local room = math.min(PLATE_DEBUFFS, math.floor((overlay.width - INSIDE_ROOM * settings.scale - 2) / (size + 1)))
 	local list = InsideList(overlay, isTarget)
 	local count = math.max(0, math.min(room, table.getn(list)))
 	for index = 1, count do
@@ -742,8 +754,7 @@ local function UpdateInside(overlay, isTarget, settings)
 		-- Inside icons follow Boss Bars' Inside layout: right-aligned, growing
 		-- leftward from the health percentage's reserved space. This code only
 		-- runs while Nameplates' Debuffs inside option is enabled.
-		icon:SetPoint("RIGHT", overlay.bar, "RIGHT",
-			-(INSIDE_ROOM * settings.scale + (index - 1) * (size + 1)), 0)
+		icon:SetPoint("RIGHT", overlay.bar, "RIGHT", -(reserve + (index - 1) * step), 0)
 		icon.texture:SetTexture(DebuffArt(debuff.icon))
 		local stacks = tonumber(debuff.stacks) or 0
 		icon.count:SetText(stacks > 1 and stacks or "")
@@ -786,21 +797,16 @@ local function UpdatePlateDebuffs(overlay, isTarget, settings)
 
 	-- Over the name and its skull.
 	local style, scale = overlay.style, settings.scale
-	local lift = 4
-	if overlay.named then
-		lift = lift + style.name * scale + 3
-		if style.skull then
-			lift = lift + style.skullSize * scale
-		end
-	end
+	local size, step, lift = SurvivorPlates_OutsideDebuffLayout(
+		overlay.named, style.name, style.skull and style.skullSize or 0, scale)
 	for index = 1, PLATE_DEBUFFS do
 		local texture, count = UnitDebuff("target", index)
 		local icon = icons[index]
 		if texture and index <= 6 then
 			icon = DebuffIcon(overlay, index)
-			SizeIcon(icon, DEBUFF_SIZE, 1, 9 + FONT_BUMP)
+			SizeIcon(icon, size, 1, 9 + FONT_BUMP)
 			icon:ClearAllPoints()
-			icon:SetPoint("BOTTOMLEFT", overlay.bar, "TOPLEFT", (index - 1) * (DEBUFF_SIZE + 2), lift)
+			icon:SetPoint("BOTTOMLEFT", overlay.bar, "TOPLEFT", (index - 1) * step, lift)
 			icon.texture:SetTexture(texture)
 			icon.count:SetText(count and count > 1 and count or "")
 			icon:Show()
@@ -925,6 +931,18 @@ local function Controlled(overlay, isTarget)
 		end
 	end
 	return false
+end
+
+-- The target's outside-debuff strip shares its icon size, horizontal step
+-- and vertical lift with the options preview. The name and skull are the only
+-- parts that raise the strip above the bar.
+function SurvivorPlates_OutsideDebuffLayout(named, nameSize, skullSize, scale)
+	scale = tonumber(scale) or 1
+	local lift = 4
+	if named then
+		lift = lift + (tonumber(nameSize) or 0) * scale + 3 + (tonumber(skullSize) or 0) * scale
+	end
+	return DEBUFF_SIZE, DEBUFF_SIZE + 2, lift
 end
 
 local function UpdateCC(overlay, isTarget, settings)

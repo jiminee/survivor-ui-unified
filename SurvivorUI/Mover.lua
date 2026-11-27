@@ -536,10 +536,11 @@ end
 -- The game's own pieces: the chat window and the minimap (with its zone name).
 -- The run tracker hangs from the minimap, so the right column follows it.
 
-local function Keep(frame, leftKey, edgeKey, edge)
+local function Keep(frame, leftKey, edgeKey, edge, clampToScreen)
 	frame:SetMovable(true)
+	-- Keep screen clamping enabled by default, unless a specific frame opts out.
 	if frame.SetClampedToScreen then
-		frame:SetClampedToScreen(true)
+		frame:SetClampedToScreen(clampToScreen ~= false)
 	end
 	local function SaveIt()
 		SurvivorUIDB = SurvivorUIDB or {}
@@ -562,7 +563,10 @@ end
 
 local gameRestores = {}
 if ChatFrame1 then
-	local save, restore = Keep(ChatFrame1, "chatLeft", "chatBottom", "BOTTOM")
+	-- Reborn provides AZS_WorldToScreen; the original game does not.
+	-- Let the chat move offscreen only in Reborn.
+	local isReborn = type(AZS_WorldToScreen) == "function"
+	local save, restore = Keep(ChatFrame1, "chatLeft", "chatBottom", "BOTTOM", not isReborn)
 	-- Its first place: low in the bottom left corner (since v3.0.6; the stock
 	-- one stood higher, 32, 95).
 	local function ChatDefault()
@@ -575,6 +579,13 @@ if ChatFrame1 then
 			restore()
 		else
 			ChatDefault()
+		end
+
+		-- Reapply the Reborn-only unclamped setting after restoring the chat.
+		-- The game may re-enable clamping during its startup positioning.
+		if type(AZS_WorldToScreen) == "function"
+			and ChatFrame1.SetClampedToScreen then
+			ChatFrame1:SetClampedToScreen(false)
 		end
 	end)
 end

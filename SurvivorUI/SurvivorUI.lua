@@ -3211,13 +3211,34 @@ local function StyleChat()
 
 	ApplyChatBackground()
 
-	-- Find the active chat window's edit box.
-	-- Reborn uses individual edit boxes such as ChatFrame1EditBox.
-	local edit = (SELECTED_CHAT_FRAME and SELECTED_CHAT_FRAME.editBox)
-		or getglobal("ChatFrame1EditBox")
-		or getglobal("ChatFrameEditBox")
 
-	if edit then
+	-- Find the edit boxes that need the SurvivorUI input treatment.
+	-- Reborn owns a separate edit box for each chat window, so styling only
+	-- SELECTED_CHAT_FRAME.editBox leaves Combat Log with the stock border.
+	-- Original keeps its established single-selected-edit-box behavior.
+	local editBoxes = {}
+	if AZS and type(AZS.On) == "function" then
+		for index = 1, NUM_CHAT_WINDOWS or 7 do
+			local name = "ChatFrame"..index
+			local chat = getglobal(name)
+			local edit = (chat and chat.editBox) or getglobal(name.."EditBox")
+			if edit then
+				table.insert(editBoxes, edit)
+			end
+		end
+	else
+		local edit = (SELECTED_CHAT_FRAME and SELECTED_CHAT_FRAME.editBox)
+			or getglobal("ChatFrame1EditBox")
+			or getglobal("ChatFrameEditBox")
+		if edit then
+			table.insert(editBoxes, edit)
+		end
+	end
+
+	-- Give every Reborn chat window the same flat input background and font.
+	-- Each edit box owns its focus state and handlers, so switching tabs never
+	-- leaves the Combat Log with Blizzard's original input artwork.
+	for _, edit in pairs(editBoxes) do
 		-- Remove the stock normal and focused input-border textures.
 		for _, region in pairs({ edit:GetRegions() }) do
 			if region and region.GetTexture then
@@ -3239,16 +3260,16 @@ local function StyleChat()
 			edit.survivorBack:SetPoint("BOTTOMRIGHT", edit, "BOTTOMRIGHT", -4, 5)
 		end
 
-		-- Track focus locally for compatibility with the original game.
-		local editFocused = false
+			-- Keep Original's previous focus initialization; Reborn has one box per tab.
+		local editFocused = (AZS and type(AZS.On) == "function" and edit.survivorEditFocused) and true or false
 
-		-- Update the typing background based on the tracked focus state.
+		-- Update the typing background based on this box's focus state.
 		local function UpdateEditBackground()
 			local alpha = editFocused and 0.8 or 0
 			edit.survivorBack:SetVertexColor(0.04, 0.04, 0.06, alpha)
 		end
 
-		-- Install focus handlers using the original game's SetScript API.
+		-- Install focus handlers once; the closure belongs to this edit box.
 		if not edit.survivorFocusHooks then
 			edit:SetScript("OnEditFocusGained", function()
 				editFocused = true
@@ -3265,7 +3286,18 @@ local function StyleChat()
 			edit.survivorFocusHooks = true
 		end
 
-		-- Start transparent until the player activates the edit box.
+		-- Reborn's per-window boxes need the same font and height explicitly;
+		-- Original still receives these through Chat.lua's existing DressEdit.
+		if AZS and type(AZS.On) == "function" then
+			edit:SetFont(SurvivorUI_FONT, Settings().chatSize)
+			edit:SetHeight(Settings().chatSize + 20)
+			local header = getglobal("ChatFrameEditBoxHeader")
+			if header then
+				header:SetFont(SurvivorUI_FONT, Settings().chatSize)
+			end
+		end
+
+		-- Start transparent unless this particular input already has focus.
 		UpdateEditBackground()
 	end
 

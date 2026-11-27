@@ -66,6 +66,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Survivor UI"] = "Survivor UI",
 
 	-- The pieces every page is made of.
+	["The shared Reborn button for Divine Steed and Dash: its current ability, charges, cooldown and key hint. Move it on its own with Move UI. Off: the game's button."] = "Reborn 中神圣战马与冲刺共用的按钮：显示当前技能、充能、冷却和按键提示。可在“移动界面”中单独移动。关闭后使用游戏自带按钮。",
 	["On"] = "开",
 	["Off"] = "关",
 	["after a reload"] = "重载后生效",
@@ -83,6 +84,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Level Up! button"] = "升级！按钮",
 	["red flag on the minimap"] = "小地图红旗",
 	["revive bar"] = "复活条",
+	["Steed / Dash"] = "战马 / 冲刺",
 	["Not installed: it comes in the same download."] = "未安装：它在同一个下载包里。",
 	["Takes hold after a reload."] = "重载后生效。",
 	["Text size"] = "文字大小",

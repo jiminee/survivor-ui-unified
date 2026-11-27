@@ -53,7 +53,7 @@ local function Gains(text)
 	return string.find(english, GAINS) ~= nil
 end
 
-local function Hidden(event, frame)
+local function Hidden(event, frame, message)
 	if event == "PLAYER_LEVEL_UP" then
 		lastLevelUp = GetTime()
 		return SurvivorUI_ChatFilter("Levels")
@@ -61,7 +61,7 @@ local function Hidden(event, frame)
 	if event == "CHAT_MSG_SYSTEM" then
 		-- The level's gains: "+3% damage, +14 maximum health", by its words, or
 		-- right after a level-up.
-		return (Gains(arg1) or (GetTime() - lastLevelUp < 1 and arg1 ~= nil and string.find(arg1, "%+%d") ~= nil))
+		return (Gains(message) or (GetTime() - lastLevelUp < 1 and message ~= nil and string.find(message, "%+%d") ~= nil))
 			and SurvivorUI_ChatFilter("Levels")
 	end
 	if event == "CHAT_MSG_RAID_BOSS_EMOTE" then
@@ -102,14 +102,74 @@ bannerHook:SetScript("OnEvent", function()
 	end
 end)
 
--- Each chat window shows a line through the stock handler: a line kept away
--- never reaches it, so it costs nothing more.
-if ChatFrame_OnEvent then
-	local stockOnEvent = ChatFrame_OnEvent
-	ChatFrame_OnEvent = function(event)
-		if Hidden(event, this) then
-			return
+-- Install the banner listener once the player enters the world. Chat-frame
+-- filtering is installed separately below so Reborn's native event arguments
+-- can pass through the game's compatibility wrappers unchanged.
+--
+-- Reborn's AzerothSurvivorsAPI/Shims.lua adapts replacements of the global
+-- ChatFrame_OnEvent to the old 1.12 calling convention. That adapter exposes
+-- only arg1..arg9 to a replacement. Reborn's stock handler can receive more
+-- arguments (the reported ChatFrame.lua error names arg11), so replacing that
+-- global from SurvivorUI can truncate the native call before it reaches the
+-- stock handler. Do not replace the global on Reborn.
+if AZC_ERRORS then
+	-- Wrap each chat frame's existing OnEvent script instead. The frame script
+	-- receives the full modern (frame, event, ...) argument list; forwarding
+	-- that list to the captured handler avoids the global replacement shim.
+	local function InstallRebornChatFilters()
+		for index = 1, 10 do
+			local frame = _G["ChatFrame"..index]
+			if frame and frame.GetScript and frame.SetScript then
+				local handler = frame:GetScript("OnEvent")
+				-- Keep the original script and mark our wrapper to avoid wrapping
+				-- the same chat frame more than once.
+				if handler and not frame._SurvivorUIChatFilterWrapped then
+					local wrapped = function(self, event, arg1, ...)
+						if Hidden(event, self, arg1) then
+							return
+						end
+						return handler(self, event, arg1, ...)
+					end
+					frame._SurvivorUIChatFilterWrapped = wrapped
+					frame:SetScript("OnEvent", wrapped)
+				end
+			end
 		end
-		return stockOnEvent(event)
+
+		-- Reborn's native Combat Log writes its visible lines through
+		-- ChatFrame2:AddMessage(), rather than the legacy chat events above.
+		-- Filter only that frame's display call; do not block the underlying
+		-- COMBAT_LOG_EVENT_UNFILTERED event used by combat systems and trackers.
+		local combatFrame = ChatFrame2
+		if combatFrame and combatFrame.AddMessage and not combatFrame._SurvivorUICombatLogAddMessage then
+			local addMessage = combatFrame.AddMessage
+			local wrappedAddMessage = function(self, message, ...)
+				if SurvivorUI_ChatFilter("Combat") then
+					return
+				end
+				return addMessage(self, message, ...)
+			end
+			combatFrame._SurvivorUICombatLogAddMessage = wrappedAddMessage
+			combatFrame.AddMessage = wrappedAddMessage
+		end
+	end
+
+	-- Chat frames normally exist by addon load; retry at world entry in case
+	-- the client creates or assigns any of their scripts later.
+	InstallRebornChatFilters()
+	local chatFilterInstaller = CreateFrame("Frame")
+	chatFilterInstaller:RegisterEvent("PLAYER_ENTERING_WORLD")
+	chatFilterInstaller:SetScript("OnEvent", InstallRebornChatFilters)
+else
+	-- Original keeps the 1.12 event convention: this is the frame, while the
+	-- event payload is exposed through arg1, arg2, and the other legacy globals.
+	if ChatFrame_OnEvent then
+		local stockOnEvent = ChatFrame_OnEvent
+		ChatFrame_OnEvent = function(event)
+			if Hidden(event, this, arg1) then
+				return
+			end
+			return stockOnEvent(event)
+		end
 	end
 end

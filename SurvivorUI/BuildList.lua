@@ -643,9 +643,22 @@ local function Bold(row, bold)
 	end
 end
 
--- A spell's row filled with its color, the text light over it; an empty slot
--- or the racial only a faint wash, the text in the color.
+-- Class spells keep their existing rarity-colored rows. The active racial
+-- and every passive share a neutral charcoal fill, so these extra traits are
+-- distinct from the six class-spell colors without losing their name colors.
 local function Paint(row, color, alpha, filled)
+	if row.racial then
+		-- A dark neutral base keeps the muted "(racial)" and "(passive)" tags
+		-- readable over any game background in both Original and Reborn.
+		row.base:Hide()
+		row.name:SetTextColor(color[1], color[2], color[3])
+		row.rank:SetTextColor(color[1], color[2], color[3])
+		row.range:SetTextColor(0.6, 0.6, 0.6)
+		row.cd:SetTextColor(0.6, 0.6, 0.6)
+		row.wash:SetVertexColor(0.18, 0.19, 0.22, 0.94)
+		row.rule:SetVertexColor(0.38, 0.39, 0.43, 0.75)
+		return
+	end
 	if filled then
 		row.base:Show()
 	else
@@ -1328,8 +1341,8 @@ local function Fill(row, entry, actionSlot, isRacial)
 	row:Show()
 end
 
--- A passive has no action-bar button, rank, or cooldown. Keep its row's
--- colors and faint racial-style wash; its API record supplies the tooltip.
+-- A passive has no action-bar button, rank, or cooldown. It shares the
+-- neutral charcoal trait-row background with the active racial.
 -- Original uses the Damage Meter's own SurvivorIcon art for every passive;
 -- Reborn keeps using the icon supplied by its racial-ability API.
 local PASSIVE_FALLBACK_ICON = ART.."SurvivorIcon"
@@ -1399,6 +1412,53 @@ end
 local function RaceKey()
 	local _, race = UnitRace("player")
 	return race or "?"
+end
+
+-- Resolve the active racial and passive traits once, from the same source the
+-- live Build List uses. Reborn identifies them through AZS_ABILITIES; Original
+-- keeps its established last-spell racial and chat-captured passive traits.
+local function RacialAbilities(spells)
+	spells = spells or AZS_SPELLS or {}
+	local count = table.getn(spells)
+	local activeRacial, passives, racialKey, racialSpellIndex = nil, {}, nil, nil
+	if REBORN then
+		for index = 1, table.getn(AZS_ABILITIES or {}) do
+			local ability = AZS_ABILITIES[index]
+			if ability and ability.kind == "racial" then
+				if ability.passive then
+					table.insert(passives, ability)
+				elseif not activeRacial then
+					activeRacial, racialKey = ability, ability.key
+				end
+			end
+		end
+		-- AZS_SPELLS is the action-bar list. Match the racial by its API key;
+		-- never assume the last class spell is the racial on Reborn.
+		if racialKey then
+			for index = 1, count do
+				if Field(spells[index], "key", 1) == racialKey then
+					racialSpellIndex = index
+					break
+				end
+			end
+		end
+	else
+		-- The Original game's active racial remains the final spell entry.
+		local activeName = SurvivorUI_Native(SpellName(Field(spells[count] or {}, "key", 1)))
+		local traits = Racials()[RaceKey()]
+		for index = 1, table.getn(traits and traits.traits or {}) do
+			local trait = traits.traits[index]
+			if trait and string.lower(trait.name or "") ~= string.lower(activeName) then
+				table.insert(passives, trait)
+			end
+		end
+	end
+	return activeRacial, passives, racialKey, racialSpellIndex
+end
+
+-- Public source-of-truth helper for Options.lua and other preview consumers.
+function SurvivorUI_BuildRacialAbilities()
+	return RacialAbilities(AZS_SPELLS or {})
 end
 
 local function ReadRacial(text)
@@ -1538,24 +1598,9 @@ local function Draw()
 	end
 	local spells = AZS_SPELLS or {}
 	local count = table.getn(spells)
-	local abilities = REBORN and (AZS_ABILITIES or {}) or nil
-	local activeRacial, passives = nil, {}
-	local racialKey, racialSpellIndex
-	-- Reborn identifies racial entries explicitly; AZS_SPELLS remains the
-	-- action-bar list, not the source for deciding which abilities are racial.
-	if REBORN then
-		for index = 1, table.getn(abilities) do
-			local ability = abilities[index]
-			if ability and ability.kind == "racial" then
-				if ability.passive then
-					table.insert(passives, ability)
-				elseif not activeRacial then
-					activeRacial = ability
-					racialKey = ability.key
-				end
-			end
-		end
-	end
+	-- Both the live frame and Options' preview use this exact racial/passive
+	-- resolver, so their row selection cannot drift apart.
+	local activeRacial, passives, racialKey, racialSpellIndex = RacialAbilities(spells)
 	-- Keep the original game's established last-entry racial convention, but
 	-- on Reborn exclude only the racial identified by AZS_ABILITIES.
 	local classSpells, classSlots = {}, {}
@@ -1620,16 +1665,6 @@ local function Draw()
 			Fill(racialRow, spells[count], Slot(count, count), true)
 		else
 			Empty(racialRow)
-		end
-		-- The original game's chat reports the racial traits by name. The
-		-- active racial is already shown above; the remaining traits are passive.
-		local traits = Racials()[RaceKey()]
-		local activeName = SurvivorUI_Native(SpellName(Field(spells[count] or {}, "key", 1)))
-		for index = 1, table.getn(traits and traits.traits or {}) do
-			local trait = traits.traits[index]
-			if trait and string.lower(trait.name or "") ~= string.lower(activeName) then
-				table.insert(passives, trait)
-			end
 		end
 	end
 	-- Passive rows are always present, including an empty second slot on
@@ -2198,20 +2233,30 @@ end
 
 -- Convert Reborn's full bonus sentence into the same short tags as item tooltips.
 local function RebornGearTags(piece)
-	local text, lines = piece.text or "", {}
-	local from = 1
-	while from <= string.len(text) do
-		-- Split Reborn's bonus sentence at its middle-dot separators.
-		local at = string.find(text, " · ", from, true)
-		if at then
-			table.insert(lines, string.lower(EnglishLine(string.sub(text, from, at - 1))))
-			from = at + string.len(" · ")
-		else
-			table.insert(lines, string.lower(EnglishLine(string.sub(text, from))))
-			break
-		end
-	end
-	return TagsOf(lines)
+    local text, lines = piece.text or "", {}
+    local from = 1
+
+    -- Find the middle dot itself, regardless of surrounding spaces.
+    while from <= string.len(text) do
+        local at = string.find(text, "·", from, true)
+        local part
+
+        if at then
+            part = string.sub(text, from, at - 1)
+            from = at + string.len("·")
+        else
+            part = string.sub(text, from)
+            from = string.len(text) + 1
+        end
+
+        -- Remove surrounding whitespace before translating the bonus.
+        part = string.gsub(part, "^%s+", "")
+        part = string.gsub(part, "%s+$", "")
+
+        table.insert(lines, string.lower(EnglishLine(part)))
+    end
+
+    return TagsOf(lines)
 end
 
 local function DrawGear()
@@ -2589,18 +2634,26 @@ function SurvivorUI_BuildShows()
 end
 
 -- And the rows as the list draws them now: the spells from the highest rank
--- down, the empty slots, then the racial. Each { name (as shown), spell and
--- tag (the name and the racial's "(racial)" apart, for their fit), rank, icon,
--- color, racial, empty, symbol (an Art file), tint, number, numberColor (none:
--- the row's own), cd, share (a lasting spell's time left, for its timer) };
--- nil out of a run.
+-- down, the empty slots, the active racial and the fixed passive rows. Each
+-- row carries the same name, tag, rank, icon, color, Info and cooldown data
+-- used by the live panel; nil out of a run.
 function SurvivorUI_BuildRows()
 	if not Running() then
 		return nil
 	end
-	local spells = AZS_SPELLS
+	local spells = AZS_SPELLS or {}
 	local count = table.getn(spells)
-	local order = RankOrder(spells, math.max(0, count - 1))
+	local activeRacial, passives, racialKey, racialSpellIndex = RacialAbilities(spells)
+	local classSpells, classSlots = {}, {}
+	for index = 1, count do
+		local key = Field(spells[index], "key", 1)
+		local isRacial = REBORN and racialKey and key == racialKey
+		if (REBORN and not isRacial) or (not REBORN and index < count) then
+			table.insert(classSpells, spells[index])
+			table.insert(classSlots, index)
+		end
+	end
+	local order = RankOrder(classSpells, table.getn(classSpells))
 	local showRange, showCooldown = Shows()
 	local shown = {}
 	local function Add(entry, actionSlot, racial)
@@ -2611,30 +2664,70 @@ function SurvivorUI_BuildRows()
 			name = racial and native.."  |cff8a8a8a"..SurvivorUI_T("(racial)").."|r" or native,
 			spell = native, tag = racial and SurvivorUI_T("(racial)") or nil,
 			rank = tonumber(Field(entry, "rank", 3)) or "", racial = racial,
-			icon = GetActionTexture and GetActionTexture(actionSlot) or nil,
+			icon = actionSlot and GetActionTexture and GetActionTexture(actionSlot) or AbilityIcon(entry, native),
 			color = SurvivorUI_MeterColor and SurvivorUI_MeterColor(name) or { 0.8, 0.8, 0.8 },
 			cd = showCooldown and CooldownText(entry) or "",
 		}
-		local lasting
-		lasting, row.symbol, row.tint, row.number, row.numberColor = InfoOf(entry, key, actionSlot, name, racial, showRange)
-		if lasting then
-			row.number, row.numberColor, row.share = LastingCell(entry, key, actionSlot, name, showRange)
+		if actionSlot then
+			local lasting
+			lasting, row.symbol, row.tint, row.number, row.numberColor = InfoOf(entry, key, actionSlot, name, racial, showRange)
+			if lasting then
+				row.number, row.numberColor, row.share = LastingCell(entry, key, actionSlot, name, showRange)
+			end
 		end
 		table.insert(shown, row)
 	end
+	local function AddTrait(entry, tag)
+		local key = type(entry) == "table" and Field(entry, "key", 1) or nil
+		local name = type(entry) == "table" and (entry.name or (key and SpellName(key))) or tostring(entry or "")
+		if name == "" then
+			return
+		end
+		local native, label = SurvivorUI_Native(name), SurvivorUI_T(tag)
+		local color = SurvivorUI_MeterColor and SurvivorUI_MeterColor(name) or { 0.8, 0.8, 0.8 }
+		table.insert(shown, { name = native.."  |cff8a8a8a"..label.."|r", spell = native,
+			tag = label, rank = "", racial = true, passive = tag == "(passive)",
+			icon = REBORN and AbilityIcon(entry, native) or PASSIVE_FALLBACK_ICON,
+			color = color, cd = "" })
+	end
 	for place = 1, SLOTS do
-		if order[place] then
-			Add(spells[order[place]], Slot(order[place], count), false)
+		local ordered = order[place]
+		if ordered then
+			local sourceIndex = classSlots[ordered]
+			Add(classSpells[ordered], Slot(sourceIndex, count, racialSpellIndex), false)
 		else
 			table.insert(shown, { empty = true, name = SurvivorUI_T("empty slot") })
 		end
 	end
-	if count >= 1 then
-		Add(spells[count], Slot(count, count), true)
+	if REBORN then
+		local racialSlot
+		if activeRacial and racialSpellIndex then
+			racialSlot = Slot(racialSpellIndex, count, racialSpellIndex)
+		end
+		if activeRacial and racialSlot then
+			Add(activeRacial, racialSlot, true)
+		elseif activeRacial then
+			AddTrait(activeRacial, "(racial)")
+		else
+			table.insert(shown, { empty = true, name = SurvivorUI_T("empty slot"), racial = true })
+		end
+	else
+		if count >= 1 then
+			Add(spells[count], Slot(count, count), true)
+		else
+			table.insert(shown, { empty = true, name = SurvivorUI_T("empty slot"), racial = true })
+		end
+	end
+	-- Match the actual panel's fixed passive-row count on both games.
+	for index = 1, PASSIVE_ROWS do
+		if passives[index] then
+			AddTrait(passives[index], "(passive)")
+		else
+			table.insert(shown, { empty = true, name = SurvivorUI_T("empty slot"), racial = true, passive = true })
+		end
 	end
 	return shown
 end
-
 -- And the list's fits on the preview's own words: a name's (FitSpell's: its
 -- size, 9 or 8, nil while it measures nothing, and its words; Width(points,
 -- words) their width at that size in the list's measures, step the text size

@@ -1,8 +1,8 @@
 -- SurvivorUI - Custom banners.
 --
 -- Game banner events (including guardian deaths) come from
--- AZS_RegisterBannerHandler(). Guardian arrivals are detected separately
--- from AZSLAIRS updates: a lair changing from "empty" to "asleep".
+-- AZS_RegisterBannerHandler(). Original-game Guardian arrivals are detected
+-- separately from AZSLAIRS updates; Reborn arrivals use native "lair" events.
 --
 -- Saved settings:
 --   customBanners       true to replace the game's banners
@@ -34,6 +34,13 @@ local pendingCacheErrors = {}
 local nativeErrorHookInstalled = false
 local lairStates = {}
 local lairStateReady = false
+-- Remember each active Reborn Guardian by its lair number.
+local rebornGuardianLairs = {}
+-- Hold Reborn arrivals until AZS_LAIRS contains the new Guardian's name.
+local pendingRebornArrivals = {}
+-- Hold Reborn defeats until the defeated Guardian's lair becomes empty.
+local pendingRebornDefeats = {}
+local RebornGuardianName
 local frames = {}
 local frameSerial = 0
 -- Hold native error messages briefly so cache callbacks have time to identify duplicates.
@@ -260,12 +267,27 @@ local function BannerColor(kind, bossStyle)
 	-- Respect that flag even when the event kind is something like "cache".
 	if bossStyle == true or kind == "boss" or kind == "finalboss" or kind == "bossdown"
 		or kind == "bossdead" or kind == "adds" or kind == "eggs" then
+		-- Keep boss banners red in both Original and Reborn.
 		return 1, 0.25, 0.18
 	elseif kind == "guardian" or kind == "guardianArrival" or kind == "lair" then
-		return 1, 0.78, 0.22
+		-- Use a slightly brighter azure blue to keep Guardian banners visible in varied scenes.
+		return 0.333333, 0.8, 1
+	elseif kind == "downed" or kind == "frienddown" or kind == "revived"
+		or kind == "down" or kind == "revive" then
+		-- Use pink for party-related banners in both games.
+		return 1, 0.458824, 0.717647
+	elseif kind == "rift" then
+		-- Match the established achievement green so Rift banners stand out in darker scenes.
+		return 0.35, 1, 0.55
+	elseif kind == "curse" then
+		-- Use a brighter, saturated orange that remains distinct from pale-gold defaults.
+		return 0.941176, 0.541176, 0.141176
 	elseif kind == "achievement" or kind == "unlocked" or kind == "victory" then
+		-- Preserve the existing green for achievements and victories.
 		return 0.35, 1, 0.55
 	end
+
+	-- All remaining categories retain the existing pale-gold default.
 	return 1, 0.9, 0.55
 end
 
@@ -459,23 +481,64 @@ end
 
 -- Filter and display a banner received from a real game event.
 local function ShowBanner(banner)
-	if type(banner) ~= "table" then
+	if type(banner) ~= "table" then return end
+
+	-- Update Guardian tracking even when custom banners are disabled.
+	local trackedGuardianName = RebornGuardianName and RebornGuardianName(banner)
+
+	-- Restore the saved Guardian name to Reborn defeat events when it is
+	-- already available; otherwise the delayed lookup below will supply it.
+	if IsReborn() and banner.kind == "guardian" and trackedGuardianName then
+		banner.name = trackedGuardianName
+	end
+
+	-- Reborn can send the arrival event before its lair table is updated.
+	-- Hold unnamed arrivals so the polling cycle can resolve them later.
+	if IsReborn() and banner.kind == "lair" and not trackedGuardianName then
+		table.insert(pendingRebornArrivals, { born = GetTime() })
 		return
 	end
 
-
-	if not Enabled() then
+	-- Reborn can also send a defeat event before the lair changes to empty.
+	-- Keep the event pending rather than displaying an incorrect fallback name.
+	if IsReborn() and banner.kind == "guardian"
+		and (not banner.name or banner.name == "") and not trackedGuardianName then
+		table.insert(pendingRebornDefeats, { born = GetTime() })
 		return
 	end
 
-	if not Allowed(banner.kind) then
-		return
-	end
+	if not Enabled() then return end
+	if not Allowed(banner.kind) then return end
 
 	local message = banner.text
 	if not message or message == "" then
 		message = banner.name or tostring(banner.kind or "Banner")
 	end
+
+	-- Use one concise sentence for Guardian arrivals and defeats in both games.
+	-- Original arrivals use guardianArrival; Reborn arrivals use the native lair kind.
+	if banner.kind == "guardianArrival" or banner.kind == "lair"
+		or banner.kind == "guardian" then
+		-- Start with the name supplied directly by the banner.
+		-- Prefer the name resolved from Reborn's lair tracking table.
+		local guardianName = trackedGuardianName or banner.name
+
+		-- Use a readable fallback if neither source supplied a name.
+		if not guardianName or guardianName == "" or guardianName == false then
+			guardianName = "Guardian"
+		end
+
+		-- Ensure the localization formatter receives a string.
+		guardianName = tostring(guardianName)
+
+		-- Use the same concise wording for both games.
+		if banner.kind == "guardian" then
+			message = SurvivorUI_BannerText("{1} defeated!", guardianName)
+		else
+			message = SurvivorUI_BannerText("{1} has appeared!", guardianName)
+		end
+	end
+
 	if not message or message == "" then
 		return
 	end
@@ -587,6 +650,67 @@ local function LairCount(lairs)
 	return 0
 end
 
+-- Track Guardian names by lair and resolve native Reborn events safely.
+RebornGuardianName = function(banner)
+	if type(banner) ~= "table" or not IsReborn()
+		or (banner.kind ~= "lair" and banner.kind ~= "guardian") then
+		return nil
+	end
+
+	local lairs = ReadLairs()
+	if type(lairs) ~= "table" then return nil end
+
+	-- Collect every lair that could match this event before choosing a name.
+	local matches = {}
+	local i
+	for i = 1, LairCount(lairs) do
+		local lair = lairs[i]
+		if type(lair) == "table" then
+			local key = lair.index or i
+
+			-- On arrival, record occupied lairs and identify newly recorded Guardians.
+			if banner.kind == "lair" and lair.state ~= "empty"
+				and lair.name and lair.name ~= "" then
+				local previousName = rebornGuardianLairs[key]
+
+				if not previousName or previousName ~= lair.name then
+					table.insert(matches, { name = lair.name })
+				end
+
+				rebornGuardianLairs[key] = lair.name
+
+			-- On defeat, find lairs that were tracked but are now empty.
+			elseif banner.kind == "guardian" then
+				local isEmpty = lair.state == "empty" or lair.active == false
+				if isEmpty and rebornGuardianLairs[key] then
+					table.insert(matches, {
+						key = key,
+						name = rebornGuardianLairs[key]
+					})
+				elseif not isEmpty and lair.name and lair.name ~= "" then
+					-- Keep other occupied lairs synchronized during defeat events.
+					rebornGuardianLairs[key] = lair.name
+				end
+			end
+		end
+	end
+
+	-- An arrival name is reliable only when exactly one new lair was found.
+	if banner.kind == "lair" then
+		if table.getn(matches) == 1 then return matches[1].name end
+		return nil
+	end
+
+	-- A defeat name is reliable only when exactly one tracked lair became empty.
+	if table.getn(matches) == 1 then
+		rebornGuardianLairs[matches[1].key] = nil
+		return matches[1].name
+	end
+
+	-- Leave multiple emptied entries tracked; assigning one would be ambiguous.
+	return nil
+end
+
 -- Record current lair states without announcing existing Guardians.
 local function SeedLairStates()
 	local lairs = ReadLairs()
@@ -594,7 +718,12 @@ local function SeedLairStates()
 		return false
 	end
 
+	-- Start with a clean Guardian table for this run.
 	lairStates = {}
+	rebornGuardianLairs = {}
+	pendingRebornArrivals = {}
+	pendingRebornDefeats = {}
+
 	local count = LairCount(lairs)
 	local i
 	for i = 1, count do
@@ -602,6 +731,11 @@ local function SeedLairStates()
 		if type(lair) == "table" then
 			local key = lair.index or i
 			lairStates[key] = lair.state
+
+			-- Preserve any Guardians already occupying lairs when tracking starts.
+			if IsReborn() and lair.state ~= "empty" and lair.name and lair.name ~= "" then
+				rebornGuardianLairs[key] = lair.name
+			end
 		end
 	end
 	lairStateReady = true
@@ -615,18 +749,11 @@ local function GuardianArrived(lair)
 		name = "Guardian"
 	end
 
-	-- Keep the original all-caps English style, but do not force uppercase on
-	-- Chinese or Russian names when their own translated sentence is used.
-	local language = SurvivorUI_Language and SurvivorUI_Language()
-	local displayName = tostring(name)
-	if language ~= "zh" and language ~= "ru" then
-		displayName = string.upper(displayName)
-	end
-
+	-- Keep the actual Guardian name; ShowBanner applies the shared wording.
 	ShowBanner({
 		kind = "guardianArrival",
 		name = name,
-		text = SurvivorUI_BannerText("{1} HAS APPEARED!", displayName)
+		text = SurvivorUI_BannerText("{1} has appeared!", name)
 	})
 end
 
@@ -677,6 +804,66 @@ local function CheckLairs()
 	end
 end
 
+-- Retry pending Reborn arrivals after the lair table has time to update.
+local function ProcessPendingRebornArrivals()
+	if not IsReborn() or table.getn(pendingRebornArrivals) == 0 then
+		return
+	end
+
+	-- Process the oldest pending arrival first.
+	local pending = pendingRebornArrivals[1]
+
+	-- Discard an unresolved event rather than display an incorrect name.
+	if GetTime() - pending.born > 8 then
+		table.remove(pendingRebornArrivals, 1)
+		return
+	end
+
+	-- Retry the existing name lookup against the latest lair table.
+	local name = RebornGuardianName and RebornGuardianName({ kind = "lair" })
+
+	if name then
+		-- Remove the resolved event before displaying its named banner.
+		table.remove(pendingRebornArrivals, 1)
+
+		-- Use the shared arrival wording and normal banner settings.
+		ShowBanner({
+			kind = "guardianArrival",
+			name = name
+		})
+	end
+end
+
+-- Retry pending Reborn defeats until the defeated Guardian's lair is empty.
+local function ProcessPendingRebornDefeats()
+	if not IsReborn() or table.getn(pendingRebornDefeats) == 0 then
+		return
+	end
+
+	-- Process the oldest pending defeat first to preserve event order.
+	local pending = pendingRebornDefeats[1]
+
+	-- Discard an unresolved event rather than display an incorrect Guardian name.
+	if GetTime() - pending.born > 8 then
+		table.remove(pendingRebornDefeats, 1)
+		return
+	end
+
+	-- Retry the tracked-name lookup against the latest lair table.
+	local name = RebornGuardianName and RebornGuardianName({ kind = "guardian" })
+
+	if name then
+		-- Remove the resolved event before showing its named defeat banner.
+		table.remove(pendingRebornDefeats, 1)
+
+		-- The supplied name prevents ShowBanner from queuing this resolved event again.
+		ShowBanner({
+			kind = "guardian",
+			name = name
+		})
+	end
+end
+
 -- Register our callback for the game's normal banner events.
 local function RegisterBannerHandler()
 	if handlerRegistered then return end
@@ -712,6 +899,9 @@ bannerEvents:SetScript("OnEvent", function()
 			SeedLairStates()
 		else
 			lairStates = {}
+			rebornGuardianLairs = {}
+			pendingRebornArrivals = {}
+			pendingRebornDefeats = {}
 			lairStateReady = false
 		end
 		return
@@ -724,8 +914,17 @@ bannerEvents:SetScript("OnEvent", function()
 		elseif prefix == "AZSRUN" then
 			local phase = AZS_GetPhase and AZS_GetPhase() or (AZS_RUN and AZS_RUN.ph)
 			if phase ~= "playing" then
-				lairStates = {}
-				lairStateReady = false
+				-- Keep pending Reborn defeats through the choosing phase so the delayed
+				-- lair update can still identify the defeated Guardian.
+				local preservePendingDefeat = IsReborn() and phase == "choosing"
+					and table.getn(pendingRebornDefeats) > 0
+				if not preservePendingDefeat then
+					lairStates = {}
+					rebornGuardianLairs = {}
+					pendingRebornArrivals = {}
+					pendingRebornDefeats = {}
+					lairStateReady = false
+				end
 			elseif not lairStateReady then
 				-- The first run-state update gives us a clean baseline before
 				-- subsequent lair updates announce new spawns.
@@ -746,5 +945,7 @@ lairPoll:SetScript("OnUpdate", function(self, elapsed)
 	if lairPollElapsed >= 0.5 then
 		lairPollElapsed = 0
 		CheckLairs()
+		ProcessPendingRebornArrivals()
+		ProcessPendingRebornDefeats()
 	end
 end)

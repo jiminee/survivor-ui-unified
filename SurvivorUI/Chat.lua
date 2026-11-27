@@ -114,13 +114,146 @@ end
 -- The pieces.
 
 local panel, rule, underline, copy, grip, tabHover
+-- The selected chat window may be General or Combat Log; the panel follows it.
+local sizingChat
+local Fit
 local tabs = {}
 local unread = {}               -- [window name] = true: a line came to it unseen
 local hider = CreateFrame("Frame")
 hider:Hide()
 
 local function Shown()
+	-- Reborn may select a per-window frame without updating the dock pointer.
+	-- Prefer that explicit selection there; Original retains its old lookup.
+	if AZS and type(AZS.On) == "function" and SELECTED_CHAT_FRAME then
+		return SELECTED_CHAT_FRAME
+	end
 	return SELECTED_DOCK_FRAME or DEFAULT_CHAT_FRAME or ChatFrame1
+end
+
+-- Both dock tabs use General as their shared exterior frame. The Combat Log
+-- filter row is laid out inside that same panel instead of moving the frame.
+-- Original keeps its established General-only panel and frame geometry.
+local function PanelChat()
+	return ChatFrame1
+end
+
+-- Reborn's stock Combat Log frame is offset to make room for its filter row.
+-- Keep both main chat frames on exactly the same exterior bounds; the filter
+-- row is repositioned separately inside the SurvivorUI panel below.
+local function AlignRebornCombatFrame()
+	if not (AZS and type(AZS.On) == "function" and ChatFrame1 and ChatFrame2) then
+		return
+	end
+	-- Both frames may extend past the screen edge, just as the movable General
+	-- chat does. This prevents the Combat Log from being clamped independently.
+	if ChatFrame1.SetClampedToScreen then
+		ChatFrame1:SetClampedToScreen(false)
+		ChatFrame2:SetClampedToScreen(false)
+	end
+	-- Use the exact same anchors and dimensions instead of estimating offsets.
+	ChatFrame2:ClearAllPoints()
+	ChatFrame2:SetAllPoints(ChatFrame1)
+end
+
+-- Find the stock Additional Filters dropdown without relying on one client
+-- build's generated global name. Reborn's filter frame can wrap the button in
+-- one child frame, so inspect the row and its immediate children.
+local function IsAdditionalFiltersButton(frame)
+	if not frame then
+		return false
+	end
+	local name = frame.GetName and frame:GetName()
+	if name then
+		local lowerName = string.lower(name)
+		if string.find(lowerName, "additional", 1, true)
+			or string.find(lowerName, "dropdown", 1, true)
+			or string.find(lowerName, "drop_down", 1, true) then
+			return true
+		end
+	end
+	local label = frame.GetText and frame:GetText()
+	if label and string.find(string.lower(label), "additional", 1, true) then
+		return true
+	end
+	if frame.GetRegions then
+		local regions = { frame:GetRegions() }
+		for index = 1, table.getn(regions) do
+			local region = regions[index]
+			local text = region and region.GetText and region:GetText()
+			if text and string.find(string.lower(text), "additional", 1, true) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function FindAdditionalFiltersButton(filters)
+	-- Check known names first; some builds expose the dropdown globally.
+	local names = {
+		"CombatLogQuickButtonFrame_CustomAdditionalFilterButton",
+		"CombatLogQuickButtonFrame_CustomAdditionalFiltersButton",
+		"CombatLogQuickButtonFrame_CustomAdditionalFilter",
+		"CombatLogQuickButtonFrame_CustomDropDownButton",
+		"CombatLogQuickButtonFrame_CustomDropdownButton",
+		"CombatLogQuickButtonFrame_CustomDropDown",
+		"CombatLogQuickButtonFrame_CustomDropdown",
+	}
+	for index = 1, table.getn(names) do
+		local button = getglobal(names[index])
+		if button then
+			return button
+		end
+	end
+	-- Fall back to the actual row hierarchy and its visible label.
+	local children = { filters:GetChildren() }
+	for index = 1, table.getn(children) do
+		local child = children[index]
+		if IsAdditionalFiltersButton(child) then
+			return child
+		end
+		if child and child.GetChildren then
+			local nested = { child:GetChildren() }
+			for nestedIndex = 1, table.getn(nested) do
+				if IsAdditionalFiltersButton(nested[nestedIndex]) then
+					return nested[nestedIndex]
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- The filter buttons belong below SurvivorUI's main tab strip, inside the
+-- shared exterior bounds. Their row gets an opaque backing so chat text never
+-- bleeds through it, and the Additional Filters dropdown sits at the far end.
+local function AlignRebornCombatFilters()
+	if not (AZS and type(AZS.On) == "function" and panel and panel:IsShown()
+		and CombatLogQuickButtonFrame_Custom) then
+		return
+	end
+	local filters = CombatLogQuickButtonFrame_Custom
+	filters:ClearAllPoints()
+	filters:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, -HEAD)
+	filters:SetWidth(panel:GetWidth())
+
+	-- Keep a dedicated backing on the filter frame itself. Its parent frame is
+	-- shown/hidden with the stock row, so this only appears when the filters do.
+	if not filters.survivorFilterBack then
+		filters.survivorFilterBack = filters:CreateTexture(nil, "BACKGROUND")
+		filters.survivorFilterBack:SetTexture(FLAT)
+		filters.survivorFilterBack:SetAllPoints(filters)
+	end
+	filters.survivorFilterBack:SetVertexColor(0.015, 0.015, 0.02, 0.96)
+
+	-- The stock dropdown otherwise sits immediately after "Self", where it
+	-- overlaps the beginning of "Everything". Anchor it to the row's far right.
+	local additional = FindAdditionalFiltersButton(filters)
+	if additional then
+		additional:ClearAllPoints()
+		additional:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -4, -HEAD)
+	end
 end
 
 -- Return the edit box belonging to the currently selected chat window.
@@ -256,6 +389,13 @@ local function TabClick()
 	if window.isDocked and FCF_SelectDockFrame then
 		FCF_SelectDockFrame(window)
 	end
+	-- Re-run the chat module's panel/edit-box placement for the newly
+	-- selected Reborn window; Original keeps its existing General-only panel.
+	if AZS and type(AZS.On) == "function" and SurvivorUI_StyleChatPanel then
+		SurvivorUI_StyleChatPanel()
+	elseif Fit then
+		Fit()
+	end
 	Paint()
 end
 
@@ -321,7 +461,11 @@ local function StockAway(away)
 		local window = getglobal("ChatFrame"..index)
 		local stock = getglobal("ChatFrame"..index.."Tab")
 		if window and stock then
-			local hidden = away and window.isDocked
+			-- Reborn's Combat Log may not report itself as docked even though
+			-- its stock selected-tab highlight remains visible. Hide that stock
+			-- tab too; SurvivorUI draws the shared General/Combat Log tabs.
+			local rebornCombat = AZS and type(AZS.On) == "function" and window == ChatFrame2
+			local hidden = away and (window.isDocked or rebornCombat)
 			if hidden then
 				stock:SetParent(hider)
 			elseif stock:GetParent() == hider then
@@ -374,6 +518,10 @@ local function Refresh()
 	for index = count + 1, table.getn(tabs) do
 		tabs[index]:Hide()
 	end
+	-- Re-anchor the SurvivorUI panel whenever the selected chat window changes.
+	if Fit then
+		Fit()
+	end
 	StockAway(true)
 	Paint()
 end
@@ -389,7 +537,7 @@ local function PlaceEdit()
 		return
 	end
 	local onPanel = panel and panel:IsShown()
-	local over = onPanel and panel or ChatFrame1
+	local over = onPanel and panel or PanelChat()
 	-- The box's sides and its top under the panel (or the chat): the field is
 	-- 4 in from the box's sides and 5 from its top and foot.
 	local side, gap = onPanel and 4 or 5, onPanel and 3 or -2
@@ -457,7 +605,14 @@ local copyBox
 
 local function BuildCopyBox()
 	copyBox = CreateFrame("Frame", "SurvivorUIChatCopy", UIParent)
-	copyBox:SetFrameStrata("DIALOG")
+	-- SurvivorUI Options also uses FULLSCREEN_DIALOG. Keep Copy Chat on that
+	-- strata but one frame level below Options; it remains above Game Menu's
+	-- lower DIALOG strata without covering the addon's own Options window.
+	copyBox:SetFrameStrata("FULLSCREEN_DIALOG")
+	local options = getglobal("SurvivorUIOptions")
+	if options and options.GetFrameLevel then
+		copyBox:SetFrameLevel(math.max(0, options:GetFrameLevel() - 1))
+	end
 	copyBox:SetWidth(560)
 	copyBox:SetHeight(320)
 	copyBox:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
@@ -621,18 +776,24 @@ end
 
 -- The chat's size, kept: put on as the chat is styled, saved as a drag ends.
 local function ApplySize()
+	-- The saved size belongs to the shared General/panel bounds, not whichever
+	-- Reborn chat tab happens to be selected when the options are applied.
+	local chat = PanelChat()
 	local width, height = tonumber(Settings().chatWidth), tonumber(Settings().chatHeight)
-	if width and height then
-		ChatFrame1:SetWidth(width)
-		ChatFrame1:SetHeight(height)
+	if chat and width and height then
+		chat:SetWidth(width)
+		chat:SetHeight(height)
 	end
+	-- Re-apply the shared frame bounds after the saved size is restored.
+	AlignRebornCombatFrame()
 end
 
 -- A drag of the grip ended: the chat set back on its bottom left corner as
 -- Move UI keeps it (Mover.lua's chatLeft and chatBottom), and its size and
 -- place saved.
 local function SizeDone()
-	local chat = ChatFrame1
+	local chat = sizingChat or ChatFrame1
+	sizingChat = nil
 	if not chat.survivorSizing then
 		return
 	end
@@ -701,10 +862,12 @@ local function Grip()
 			return
 		end
 		GameTooltip:Hide()
-		ChatFrame1.survivorSizing = true
+		-- Resize whichever chat window is currently selected.
+		sizingChat = PanelChat()
+		sizingChat.survivorSizing = true
 		-- The game's own dock follows a resizing chat (FCF_OnUpdate).
-		ChatFrame1.resizing = 1
-		ChatFrame1:StartSizing("BOTTOMRIGHT")
+		sizingChat.resizing = 1
+		sizingChat:StartSizing("BOTTOMRIGHT")
 	end)
 	grip:SetScript("OnMouseUp", SizeDone)
 	grip:SetScript("OnHide", SizeDone)
@@ -716,8 +879,8 @@ local function Build()
 	panel = CreateFrame("Frame", "SurvivorUIChatPanel", UIParent)
 	panel:SetFrameStrata("BACKGROUND")
 	panel:SetFrameLevel(0)
-	panel:SetPoint("TOPLEFT", ChatFrame1, "TOPLEFT", -PAD, HEAD + PAD)
-	panel:SetPoint("BOTTOMRIGHT", ChatFrame1, "BOTTOMRIGHT", PAD, -PAD)
+	panel:SetPoint("TOPLEFT", PanelChat(), "TOPLEFT", -PAD, HEAD + PAD)
+	panel:SetPoint("BOTTOMRIGHT", PanelChat(), "BOTTOMRIGHT", PAD, -PAD)
 	panel.fill = panel:CreateTexture(nil, "BACKGROUND")
 	panel.fill:SetTexture(FLAT)
 	panel.fill:SetAllPoints(panel)
@@ -740,6 +903,11 @@ local function Build()
 	copy = CopyButton()
 	grip = Grip()
 	ChatFrame1:SetResizable(true)
+	-- General and Combat Log must share the same off-screen movement behavior.
+	if AZS and type(AZS.On) == "function" and ChatFrame1.SetClampedToScreen then
+		ChatFrame1:SetClampedToScreen(false)
+		ChatFrame2:SetClampedToScreen(false)
+	end
 	ChatFrame1:SetMinResize(SMALLEST[1], SMALLEST[2])
 	ChatFrame1:SetMaxResize(LARGEST[1], LARGEST[2])
 
@@ -758,7 +926,13 @@ local function Build()
 		local stockDockUpdate = FCF_DockUpdate
 		FCF_DockUpdate = function()
 			stockDockUpdate()
-			Refresh()
+			-- Reborn can switch to a per-window Combat Log frame. Re-apply
+			-- the shared panel and selected input styling after the dock moves.
+			if AZS and type(AZS.On) == "function" and SurvivorUI_StyleChatPanel then
+				SurvivorUI_StyleChatPanel()
+			else
+				Refresh()
+			end
 		end
 	end
 	if FCF_FlashTab then
@@ -785,7 +959,7 @@ local function Build()
 			hoverWait = 0
 
 			-- The chat text area and tab row have separate bounds.
-			local overChat = MouseIsOver and MouseIsOver(ChatFrame1) or false
+			local overChat = MouseIsOver and MouseIsOver(Shown()) or false
 			local overTabs = MouseIsOver and tabHover and MouseIsOver(tabHover) or false
 
 			-- Only repaint when the mouse changes areas.
@@ -807,11 +981,17 @@ end
 
 -- The panel round the text, its tabs' row over it unless locked; the buttons
 -- only unlocked.
-local function Fit()
+Fit = function()
 	local locked = SurvivorUI_ChatLocked()
+	-- Dock updates can restore Reborn's stock Combat Log offset; correct it
+	-- before the panel is anchored so both chat tabs use the same left edge.
+	AlignRebornCombatFrame()
+	local chat = PanelChat()
 	panel:ClearAllPoints()
-	panel:SetPoint("TOPLEFT", ChatFrame1, "TOPLEFT", -PAD, locked and PAD or HEAD + PAD)
-	panel:SetPoint("BOTTOMRIGHT", ChatFrame1, "BOTTOMRIGHT", PAD, -PAD)
+	panel:SetPoint("TOPLEFT", chat, "TOPLEFT", -PAD, locked and PAD or HEAD + PAD)
+	panel:SetPoint("BOTTOMRIGHT", chat, "BOTTOMRIGHT", PAD, -PAD)
+	-- Place Reborn's filter buttons inside the panel, beneath the main tabs.
+	AlignRebornCombatFilters()
 	if locked then
 		copy:Hide()
 		grip:Hide()

@@ -2,10 +2,12 @@
 -- Survivor UI: jumps, a fun stat (asked for on Discord by Skum, 2026-10-24).
 --
 -- The jump key calls the game's Jump() (its binding JUMP, read 2026-10-24):
--- it is wrapped here to count. A press while the hero is still in the air
--- calls it as well, so a jump counts only GAP seconds after the last (five
--- quick presses made five calls and one jump). Only in a run, while it plays,
--- and not while down in a co-op party.
+-- it is intercepted here to count. Reborn uses the 3.3.5a binding function
+-- JumpOrAscendStart() instead; both are intercepted below without calling
+-- either protected function from addon code. A press while the hero is still
+-- in the air calls it as well, so a jump counts only GAP seconds after the
+-- last (five quick presses made five calls and one jump). Only in a run,
+-- while it plays, and not while down in a co-op party.
 --
 -- Kept for the account (SurvivorUIDB.jumps): this run's, the most in one run
 -- (the record) and all of them. This Run shows the run's in a row of its own
@@ -18,7 +20,8 @@
 -- the Records tab, this class's; fire unless chosen), under the new best crit
 -- (SurvivorUIRecord) or where it was moved to (move mode: "New jump record").
 --
--- A gamepad's jump may go another way than Jump(): not counted then.
+-- A gamepad's jump may go another way than either keyboard binding function:
+-- it is not counted unless the client routes it through one of these globals.
 
 if SurvivorUI_Standby then return end
 
@@ -203,30 +206,37 @@ local function Count()
 	end
 end
 
--- The game's Jump is protected (its protected.rs, as 1.12): called from an
--- addon's function, the game blocks it and the hero does not jump ("blocked
--- from an action only available to the Blizzard UI", 2026-10-24, with Jump
--- wrapped). So it is not wrapped: it leaves the globals, and the key's
--- binding, looking it up, finds it through the globals' __index, which
--- counts and hands back the game's own Jump, called by the binding itself.
-local stockJump = Jump
-if stockJump then
+-- Reborn's own RunStats.lua counts jumps with this exact secure post-hook:
+-- hooksecurefunc("JumpOrAscendStart", ...). Use the same supported route here
+-- rather than changing the global environment's __index behavior. The game's
+-- binding still calls the protected function itself; this callback only
+-- observes the completed call and applies SurvivorUI's run/debounce rules.
+if hooksecurefunc and JumpOrAscendStart then
+	hooksecurefunc("JumpOrAscendStart", Count)
+else
+	-- Original (1.12) binds Jump(). Its protected function cannot be called
+	-- from addon code, so count the binding's global lookup and return the
+	-- untouched stock function. This keeps the Original path unchanged.
 	local globals = getfenv(0)
 	local meta = getmetatable(globals) or {}
 	local before = meta.__index
-	rawset(globals, "Jump", nil)
-	meta.__index = function(table, key)
-		if key == "Jump" then
-			Count()
-			return stockJump
+	local stockJump = Jump
+
+	if type(stockJump) == "function" then
+		rawset(globals, "Jump", nil)
+		meta.__index = function(table, key)
+			if key == "Jump" then
+				Count()
+				return stockJump
+			end
+			if type(before) == "function" then
+				return before(table, key)
+			elseif before then
+				return before[key]
+			end
 		end
-		if type(before) == "function" then
-			return before(table, key)
-		elseif before then
-			return before[key]
-		end
+		setmetatable(globals, meta)
 	end
-	setmetatable(globals, meta)
 end
 
 -- A new run starts the count over: the game back at its start ("ready"), or

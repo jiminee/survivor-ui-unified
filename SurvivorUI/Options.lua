@@ -1774,6 +1774,8 @@ local GAME = {
 	levels = { key = "noGameLevels", hud = "levels", name = "Level Up! button" },
 	flag = { key = "noGameFlag", hud = "flag", name = "red flag on the minimap" },
 	revive = { key = "noGameRevive", hud = "revive", name = "revive bar" },
+	-- Reborn only: its Divine Steed / Dash has a native button too.
+	dash = { key = "noGameDash", hud = "dash", name = "Steed / Dash" },
 }
 
 -- The Default shows while SurvivorUI's is off, and it is wanted.
@@ -2020,6 +2022,20 @@ local MODULES = {
 			"Survivor Plates: a plate over the enemies near you, set in the Nameplates tab.", nil, PlatesThere },
 	} },
 }
+
+-- The Reborn API is present only in Reborn. Keep this option out of Original
+-- entirely rather than showing a control for a button that does not exist.
+if AZS and AZS.On then
+	local function ToggleDashButton()
+		FeatureToggle("dashButton", true)()
+		-- Apply the SurvivorUI/native choice immediately; no reload is needed.
+		if SurvivorUI_DashButtonApply then SurvivorUI_DashButtonApply() end
+	end
+	table.insert(MODULES[4][2], {
+		"Steed / Dash", FeatureOn("dashButton"), ToggleDashButton,
+		"The shared Reborn button for Divine Steed and Dash: its current ability, charges, cooldown and key hint. Move it on its own with Move UI. Off: the game's button.", nil, nil, GAME.dash,
+	})
+end
 
 for group = 1, table.getn(MODULES) do
 	Subheader(page, MODULES[group][1])
@@ -3411,8 +3427,14 @@ do
 
 	function TR.Sample()
 		local db = DB()
+		local reborn = SurvivorUI_TrackerIsReborn and SurvivorUI_TrackerIsReborn() or false
 		local m = { zone = "Elwynn Forest", heroic = 5, seconds = 400, length = 900, gold = 1840, cost = 1500, slain = 1,
-			affixes = TR.SampleAffixes(), bosses = TR.Copy(TR.SAMPLE_BOSSES), sample = true }
+			affixes = TR.SampleAffixes(), bosses = TR.Copy(TR.SAMPLE_BOSSES), sample = true, reborn = reborn or nil }
+		-- The sample follows the same mode classification as Tracker.lua. A
+		-- Reborn sample defaults to campaign/Rift; live mode values come from its snapshot.
+		if reborn then
+			m.riftBased, m.rift, m.nextIn = true, 68, 45
+		end
 		if db.trackerElites ~= false then
 			m.elites = { total = 3, hurt = 2, shares = { 0.35, 0.8, 1 },
 				slots = math.max(4, math.min(12, math.floor((tonumber(db.trackerElitesMax) or 8) + 0.5))) }
@@ -3420,23 +3442,11 @@ do
 		return m
 	end
 
-	-- The run on now (Tracker.lua's own snapshot of it), else the sample; the
-	-- sample's lairs too where the run has none.
+	-- Tracker.lua owns the live snapshot and its game-mode/health decisions;
+	-- this layer only supplies preview-specific lairs and display fallbacks.
 	function TR.Model()
-		local m = SurvivorUI_TrackerSnapshot and SurvivorUI_TrackerSnapshot()
+		local m = SurvivorUI_TrackerPreviewSnapshot and SurvivorUI_TrackerPreviewSnapshot()
 		if m then
-			local run = AZS_RUN or {}
-			m.gold, m.cost, m.slain = tonumber(run.gold) or 0, tonumber(run.chest) or 0, tonumber(run.gk) or 0
-			if m.guardians and m.guardians.goal then
-				m.goal, m.goalColor = m.guardians.goal, m.guardians.goalColor
-			end
-			for index = 1, table.getn(m.bosses) do
-				local boss = m.bosses[index]
-				boss.hp, boss.hpm = nil, nil
-				if boss.state == "up" then
-					boss.hp, boss.hpm = TR.Health(boss.name)
-				end
-			end
 			m.lairs = TR.Lairs(m.phase)
 			-- A run with no affix: the tags a sample Heroic V's, so their looks show.
 			if not (m.affixes and table.getn(m.affixes) > 0) then
@@ -3451,6 +3461,113 @@ do
 		TR.Rank(m.lairs)
 		TR.Goal(m)
 		return m
+	end
+
+	-- Reborn's clock and mode bar: Rift progress in campaign, a full purple
+	-- mode bar and its separate countdown in Endless. No Original boss pips.
+	function TR.RebornTime(self, m, x0, y)
+		local clock = TR.Word(self, 18, "THICKOUTLINE", TR.WHITE, TR.Clock(m.seconds or 0))
+		clock:SetPoint("TOP", self, "TOPLEFT", x0 + TR.WIDTH / 2, y - 1)
+		if DB().trackerCoin == true and (m.cost or 0) > 0 then
+			local pays = (m.gold or 0) >= m.cost
+			local coin = TR.Box(self, 1, 1, 1, 1,
+				ART..(pays and "Coin" or "CoinRed"), "OVERLAY", nil, nil, 18, 18)
+			coin:SetPoint("RIGHT", clock, "LEFT", -8, 0)
+		end
+		y = y - 1 - 24 - 12
+		if m.endless then
+			TR.Word(self, 9, "OUTLINE", TR.WHITE, SurvivorUI_T("Next boss"))
+				:SetPoint("LEFT", self, "TOPLEFT", x0, y - 6)
+			TR.Word(self, 9, "OUTLINE", TR.STATE.next,
+				SurvivorUI_TF("in {1}", TR.Clock(math.max(0, m.nextIn or 0), true)))
+				:SetPoint("RIGHT", self, "TOPLEFT", x0 + TR.WIDTH, y - 6)
+		elseif m.riftBased then
+			TR.Word(self, 9, "OUTLINE", TR.WHITE,
+				SurvivorUI_TF("{1}: {2}", SurvivorUI_T("Next boss"), m.nextBoss or "?"))
+				:SetPoint("LEFT", self, "TOPLEFT", x0, y - 6)
+			TR.Word(self, 9, "OUTLINE", { 1, 0.82, 0.25 },
+				string.format("%d%%", math.floor(math.max(0, math.min(100, m.rift or 0)) + 0.5)))
+				:SetPoint("RIGHT", self, "TOPLEFT", x0 + TR.WIDTH, y - 6)
+		end
+		y = y - 13
+		local progress = m.endless and 1 or math.max(0, math.min(1, (m.rift or 0) / 100))
+		local fill = m.endless and { 0.70, 0.40, 1.00 } or { 0.30, 0.80, 0.35 }
+		TR.Box(self, 0.12, 0.12, 0.15, 0.9, nil, "BORDER", x0, y, TR.WIDTH, 6)
+		if progress > 0 then
+			TR.Box(self, fill[1], fill[2], fill[3], 1, nil, "ARTWORK",
+				x0, y, TR.WIDTH * progress, 6)
+		end
+		return y - 13
+	end
+
+	-- Reborn scheduled bosses have no fixed arrival seconds or timeline pips:
+	-- each row says Next, Alive or Defeated, just as Tracker.lua does.
+	function TR.RebornBosses(self, m, x0, y)
+		local nextShown = false
+		for index = 1, table.getn(m.bosses or {}) do
+			local boss = m.bosses[index]
+			local state = boss.state or "due"
+			local isNext = state == "due" and not nextShown
+			if isNext then
+				nextShown = true
+			end
+			local color = TR.STATE[state] or TR.STATE.due
+			local right = state == "up" and SurvivorUI_T("Alive")
+				or state == "dead" and SurvivorUI_T("Defeated")
+				or isNext and SurvivorUI_T("Next") or ""
+			if state == "up" and DB().trackerHealth and boss.hp and boss.hpm then
+				local share = boss.hpm > 0 and math.max(0, math.min(1, boss.hp / boss.hpm)) or 0
+				TR.Box(self, 0.12, 0.12, 0.15, 0.9, nil, "BORDER", x0, y - 13, TR.WIDTH, 13)
+				TR.Box(self, 1.00, 0.55, 0.15, 0.85, nil, "ARTWORK",
+					x0, y - 13, math.max(1, TR.WIDTH * share), 13)
+				right = SurvivorUI_HealthText and SurvivorUI_HealthText(
+					boss.hp, boss.hpm, DB().trackerHealthLook or "percent")
+					or string.format("%d%%", share * 100 + 0.5)
+				color = TR.WHITE
+			end
+			local name = TR.Word(self, 9, "OUTLINE", color, boss.name or "?")
+			name:SetPoint("LEFT", self, "TOPLEFT", x0, y - 6.5)
+			TR.Word(self, 9, "OUTLINE", color, right)
+				:SetPoint("RIGHT", self, "TOPLEFT", x0 + TR.WIDTH, y - 6.5)
+			y = y - 14
+		end
+		return y
+	end
+
+	-- Reborn's Rift encounter is a separate, optional health row below the
+	-- scheduled bosses; the Original preview never enters this helper.
+	function TR.RebornRiftBoss(self, m, x0, y)
+		local boss = m.riftBoss
+		if not boss then
+			return y
+		end
+		TR.Word(self, 9, "OUTLINE", { 0.72, 0.55, 0.88 }, SurvivorUI_T("Rift boss"))
+			:SetPoint("TOPLEFT", self, "TOPLEFT", x0, y - 6)
+		y = y - 17
+		local share = boss.hpm > 0 and math.max(0, math.min(1, boss.hp / boss.hpm)) or 0
+		TR.Box(self, 0.12, 0.12, 0.15, 0.9, nil, "BORDER", x0, y - 13, TR.WIDTH, 13)
+		TR.Box(self, 0.62, 0.38, 0.82, 1, nil, "ARTWORK",
+			x0, y - 13, math.max(1, TR.WIDTH * share), 13)
+		TR.Word(self, 9, "OUTLINE", TR.WHITE, boss.name)
+			:SetPoint("LEFT", self, "TOPLEFT", x0, y - 6.5)
+		TR.Word(self, 9, "OUTLINE", TR.WHITE, string.format("%d%%", share * 100 + 0.5))
+			:SetPoint("RIGHT", self, "TOPLEFT", x0 + TR.WIDTH, y - 6.5)
+		return y - 14
+	end
+
+	-- Reborn supplies an elite count, not the Original game's individual
+	-- health bars. Keep this preview count-only as the live tracker is.
+	function TR.RebornElites(self, m, x0, y)
+		if DB().trackerElites == false or not m.elites then
+			return y
+		end
+		local total = tonumber(m.elites.total) or 0
+		local text = total > 0 and SurvivorUI_TF("{1} alive", total) or SurvivorUI_T("none")
+		TR.Word(self, 9, "OUTLINE", TR.DIM, SurvivorUI_T("Elites"))
+			:SetPoint("TOPLEFT", self, "TOPLEFT", x0, y - 6)
+		TR.Word(self, 9, "OUTLINE", TR.WHITE, text)
+			:SetPoint("TOPRIGHT", self, "TOPLEFT", x0 + TR.WIDTH, y - 6)
+		return y - 18
 	end
 
 	-- How the run stands, after the left tags: won, fallen, paused..., and the
@@ -4163,14 +4280,26 @@ do
 			TR.step = SurvivorUI_PieceTextStep and SurvivorUI_PieceTextStep("Run tracker") or 0
 			TR.face = TR.Face()
 			y = TR.Top(self, m, x0, y)
-			y = TR.Time(self, m, x0, y)
-			y = TR.Bosses(self, m, x0, y)
+			-- Reborn's timeline and boss rows differ; keep the Original path
+			-- exactly as it was so the two games retain their own presentation.
+			if m.reborn then
+				y = TR.RebornTime(self, m, x0, y)
+				y = TR.RebornBosses(self, m, x0, y)
+				y = TR.RebornRiftBoss(self, m, x0, y)
+			else
+				y = TR.Time(self, m, x0, y)
+				y = TR.Bosses(self, m, x0, y)
+			end
 			if way == "bar" then
 				y = TR.Bar(self, m, x0, y)
 			elseif TR.COUNTS[way] then
 				y = TR.Count(self, m, x0, y, way)
 			end
-			y = TR.Elites(self, m, x0, y)
+			if m.reborn then
+				y = TR.RebornElites(self, m, x0, y)
+			else
+				y = TR.Elites(self, m, x0, y)
+			end
 			TR.face = nil
 			if way == "list" and hung then
 				TR.step = SurvivorUI_PieceTextStep and SurvivorUI_PieceTextStep("Guardians") or 0
@@ -6143,6 +6272,16 @@ do
 	-- out, the spell's range instead (BuildList.lua's InfoOf).
 	function Paint.BuildSample(showRange, showCooldown)
 		local look, rows = SurvivorUI_BUILD_LOOK, {}
+		-- Ask BuildList.lua for the active racial and passives so this sample
+		-- cannot invent a different racial selection from the live module.
+		local reborn = type(AZS_RequestAbilities) == "function"
+		local racial, passives
+		if SurvivorUI_BuildRacialAbilities then
+			racial, passives = SurvivorUI_BuildRacialAbilities()
+		else
+			passives = {}
+		end
+
 		for index = 1, table.getn(Paint.BUILD_SAMPLE) do
 			local each = Paint.BUILD_SAMPLE[index]
 			local row = { name = SurvivorUI_Native(each[1]), icon = "Interface\\Icons\\"..each[2], rank = each[3],
@@ -6172,10 +6311,45 @@ do
 			table.insert(rows, row)
 		end
 		table.insert(rows, { empty = true, name = SurvivorUI_T("empty slot") })
-		-- The racial as the game lists it: rank 1, its cooldown (Shadowmeld's 105).
-		local racial, tag = SurvivorUI_Native("Shadowmeld"), SurvivorUI_T("(racial)")
-		table.insert(rows, { racial = true, name = racial.."  |cff8a8a8a"..tag.."|r", spell = racial, tag = tag,
-			icon = "Interface\\Icons\\Ability_Ambush", rank = 1, color = { 0.15, 0.70, 0.70 }, cd = showCooldown and Paint.BuildCooldown(105) or "" })
+		-- Use the Reborn API's active racial when available; the Original
+		-- sample retains its familiar Shadowmeld example and action-style row.
+		local racialName, racialIcon, racialCooldown
+		if racial then
+			racialName = racial.name or (racial.key and SurvivorUI_SpellKeyName
+				and SurvivorUI_SpellKeyName(racial.key)) or "Racial ability"
+			racialIcon = (SurvivorUI_BuildAbilityIcon and SurvivorUI_BuildAbilityIcon(racial, racialName) or "Interface\\Icons\\INV_Misc_QuestionMark")
+			racialCooldown = tonumber(racial.cd)
+		elseif reborn then
+			racialName, racialIcon = "Racial ability", "Interface\\Icons\\INV_Misc_QuestionMark"
+		else
+			racialName, racialIcon, racialCooldown = SurvivorUI_Native("Shadowmeld"),
+				"Interface\\Icons\\Ability_Ambush", 105
+		end
+		local racialTag = SurvivorUI_T("(racial)")
+		local racialColor = SurvivorUI_MeterColor and SurvivorUI_MeterColor(racialName)
+			or { 0.15, 0.70, 0.70 }
+		table.insert(rows, { racial = true, name = racialName.."  |cff8a8a8a"..racialTag.."|r",
+			spell = racialName, tag = racialTag, icon = racialIcon, rank = racial and tonumber(racial.rank) or 1,
+			color = racialColor, cd = showCooldown and racialCooldown and Paint.BuildCooldown(racialCooldown) or "" })
+		-- The shared resolver supplies saved Original traits or Reborn API
+		-- traits; only the number of fixed passive slots differs by game.
+		local passiveCount = reborn and 1 or 2
+		for index = 1, passiveCount do
+			local trait = passives[index]
+			local name = type(trait) == "table" and (trait.name or
+				(trait.key and SurvivorUI_SpellKeyName and SurvivorUI_SpellKeyName(trait.key))) or nil
+			name = name or (not reborn and ({ "Regeneration", "Nature Resistance" })[index] or "Passive ability")
+			local tag = SurvivorUI_T("(passive)")
+			local icon
+			if reborn then
+				icon = (SurvivorUI_BuildAbilityIcon and SurvivorUI_BuildAbilityIcon(trait, name) or "Interface\\Icons\\INV_Misc_QuestionMark")
+			else
+				icon = "Interface\\AddOns\\SurvivorUI\\Art\\SurvivorIcon"
+			end
+			local color = SurvivorUI_MeterColor and SurvivorUI_MeterColor(name) or { 0.8, 0.8, 0.8 }
+			table.insert(rows, { racial = true, name = name.."  |cff8a8a8a"..tag.."|r",
+				spell = name, tag = tag, icon = icon, color = color })
+		end
 		return rows
 	end
 
@@ -6286,24 +6460,28 @@ do
 		local color = row.empty and look.muted or row.color or ink.soft
 		local alpha = row.empty and 0.6 or (row.racial and 0.5 or 1)
 		local mid = oy - (top + R / 2) * zoom
-		if filled then
+		if row.racial then
+			-- Match BuildList.lua: racial and passive rows share the same solid
+			-- charcoal background in both games, without recoloring other rows.
+			Put(6, top + 1, W, R - 2, { 0.18, 0.19, 0.22 }, 0.94, nil, "ARTWORK")
+		elseif filled then
+			-- Keep the six sample ability rows' existing base and color wash.
 			Put(6, top + 1, W, R - 2, ink.base, 0.92, nil, "BORDER")
 		end
 		local lit = row.share and math.max(1, W * row.share) or W
-		Put(6, top + 1, lit, R - 2, color, filled and 0.45 or 0.07 * alpha, nil, "ARTWORK")
+		if not row.racial then
+			-- Preserve the original class-row and empty-slot wash treatment.
+			Put(6, top + 1, lit, R - 2, color, filled and 0.45 or 0.07 * alpha, nil, "ARTWORK")
+		end
 		if row.share then
 			if lit < W then
 				Put(6 + lit, top + 1, W - lit, R - 2, color, 0.12, nil, "ARTWORK")
 			end
 			Put(6 + lit - 0.5, top + 1, 1, R - 2, ink.tick, 0.9, nil, "OVERLAY")
 		end
-		Put(6, top + R - 1, W, 1, color, 0.28 * alpha, nil, "ARTWORK")
-		if filled then
-			Put(6, top, W, 1, color, 0.6, nil, "OVERLAY")
-			Put(6, top + R - 1, W, 1, color, 0.6, nil, "OVERLAY")
-			Put(6, top, 1, R, color, 0.6, nil, "OVERLAY")
-			Put(6 + W - 1, top, 1, R, color, 0.6, nil, "OVERLAY")
-		end
+		-- A single quiet divider separates rows. Do not outline each racial or
+		-- passive cell: the live table uses separators, not individual boxes.
+		Put(6, top + R - 1, W, 1, ink.white, 0.14, nil, "ARTWORK")
 		if row.empty then
 			Put(8, top + 2, R - 4, R - 4, ink.icon, 0.8, nil, "OVERLAY")
 		elseif row.icon then
@@ -6395,11 +6573,35 @@ do
 			return
 		end
 		local showRange, showCooldown, showSymbol, showRank = Paint.BuildShows()
-		local rows = SurvivorUI_BuildRows and SurvivorUI_BuildRows()
-		Say(9 + FONT_BUMP, MUTED, rows and "Your build" or "A sample build", 200, "RIGHT"):SetPoint("TOPRIGHT", self, "TOPRIGHT", -8, -6)
-		rows = rows or Paint.BuildSample(showRange, showCooldown)
+		local liveRows = SurvivorUI_BuildRows and SurvivorUI_BuildRows()
+		local reborn = type(AZS_RequestAbilities) == "function"
+		local rows
+		if reborn then
+			-- Reborn's preview uses the same five illustrative spells as Original,
+			-- so Info, cooldowns and the Divine Shield timer are demonstrated in
+			-- both games. Keep the live racial and passive rows from BuildList.lua
+			-- when a run is active; the sample still supplies its empty row.
+			rows = Paint.BuildSample(showRange, showCooldown)
+			if liveRows then
+				for index = 6, table.getn(liveRows) do
+					local row = liveRows[index]
+					if row and not row.empty and row.racial and not row.passive then
+						rows[7] = row
+					elseif row and not row.empty and row.passive then
+						rows[8] = row
+					end
+				end
+			end
+		else
+			-- Original keeps showing the real build during a run, and the sample
+			-- when no run is active.
+			rows = liveRows or Paint.BuildSample(showRange, showCooldown)
+		end
+		Say(9 + FONT_BUMP, MUTED, (not reborn and liveRows) and "Your build" or "A sample build", 200, "RIGHT"):SetPoint("TOPRIGHT", self, "TOPRIGHT", -8, -6)
 		local W, R, T, H, slots = look.width, look.row, look.title, look.head, look.slots
-		local tall = T + H + (slots + 1) * R + 6
+		-- Size the sample/live list for every displayed row, including traits.
+		local rowCount = math.max(slots + 1, table.getn(rows))
+		local tall = T + H + rowCount * R + 6
 		local height = self:GetHeight()
 		-- At its size as far as the preview has room, the key beside it.
 		zoom = math.min(SurvivorUI_GetScale and SurvivorUI_GetScale("build") or 1, (height - 28) / tall, Paint.BUILD_ROOM / (W + 12))
@@ -6434,7 +6636,7 @@ do
 			local column = columns[key]
 			if column then
 				local under = (key == "range" and columns.symbol) and H or 0
-				Put(6 + W - column.divider, T + 1 + under, 1, H + (slots + 1) * R - 1 - under, ink.white, 0.14, nil, "OVERLAY")
+				Put(6 + W - column.divider, T + 1 + under, 1, H + rowCount * R - 1 - under, ink.white, 0.14, nil, "OVERLAY")
 			end
 		end
 		Paint.BuildCooldowns(rows, columns.cd)
@@ -9415,14 +9617,26 @@ Kit.Chips(page, {
 })
 
 Kit.Section(page, "Kept out of the chat", "What a run fills the chat with, kept away, in every language; the alerts stay: a new spell, an upgrade's news, the run's end. New lines only.")
-Kit.Chips(page, {
-	{ "Level-ups", OnUnlessOff("chatFilterLevels"), Flip("chatFilterLevels"), "\"You have reached level 12\" and its gains: the XP bar shows the level." },
-	{ "Banners", OnUnlessOff("chatFilterBanners"), Flip("chatFilterBanners"), "The horde's moves, an elite or a guardian coming, shown mid-screen by the game. Keep them in the chat if the game's Show Banners is off." },
-	{ "Boss banners", OnUnlessOff("chatFilterBossBanners"), Flip("chatFilterBossBanners"), "A boss coming or slain. Off, the game's banner for it is written in the chat, the other banners kept out or not." },
-	{ "Boss yells", OnUnlessOff("chatFilterYells"), Flip("chatFilterYells"), "\"Hogger yells: Grrr... fresh meat!\"" },
-	{ "Loot", OnUnlessOff("chatFilterLoot"), Flip("chatFilterLoot"), "While the loot list is on: the list has it." },
-	{ "Combat Log", OnUnlessOff("chatFilterCombat"), Flip("chatFilterCombat"), "The Combat Log window, fed 13 lines a second, opened or not; SurvivorUI reads the fight from the game's own events, never from it." },
-})
+
+-- Reborn's chat has four useful filter categories. Keep this smaller set
+-- separate from Original's complete filter list and native event handling.
+if AZC_ERRORS then
+	Kit.Chips(page, {
+		{ "Level-ups", OnUnlessOff("chatFilterLevels"), Flip("chatFilterLevels"), "The level-up messages and their stat gains; the XP bar and run tracker show the level." },
+		{ "Yells", OnUnlessOff("chatFilterYells"), Flip("chatFilterYells"), "Bosses' spoken lines, such as a guardian or boss yelling during the run." },
+		{ "Loot", OnUnlessOff("chatFilterLoot"), Flip("chatFilterLoot"), "While the loot list is on: the list has the item and its gold/mark reward." },
+		{ "Combat Log", OnUnlessOff("chatFilterCombat"), Flip("chatFilterCombat"), "Hide the lines shown in the Combat Log tab without stopping combat events or SurvivorUI's combat tracking." },
+	})
+else
+	Kit.Chips(page, {
+		{ "Level-ups", OnUnlessOff("chatFilterLevels"), Flip("chatFilterLevels"), "\"You have reached level 12\" and its gains: the XP bar shows the level." },
+		{ "Banners", OnUnlessOff("chatFilterBanners"), Flip("chatFilterBanners"), "The horde's moves, an elite or a guardian coming, shown mid-screen by the game. Keep them in the chat if the game's Show Banners is off." },
+		{ "Boss banners", OnUnlessOff("chatFilterBossBanners"), Flip("chatFilterBossBanners"), "A boss coming or slain. Off, the game's banner for it is written in the chat, the other banners kept out or not." },
+		{ "Boss yells", OnUnlessOff("chatFilterYells"), Flip("chatFilterYells"), "\"Hogger yells: Grrr... fresh meat!\"" },
+		{ "Loot", OnUnlessOff("chatFilterLoot"), Flip("chatFilterLoot"), "While the loot list is on: the list has it." },
+		{ "Combat Log", OnUnlessOff("chatFilterCombat"), Flip("chatFilterCombat"), "The Combat Log window, fed 13 lines a second, opened or not; SurvivorUI reads the fight from the game's own events, never from it." },
+	})
+end
 
 ------------------------------------------------------------------------------
 -- Banners.
@@ -9492,16 +9706,18 @@ function Paint.Banners(self)
 	-- Select preview samples from only the active game's own saved categories.
 	local reborn = type(AZS) == "table" and type(AZS.On) == "function"
 	if reborn then
+		-- Keep these preview RGB values in sync with Banners.lua's BannerColor palette.
 		local rebornSamples = {
-			{ "bannersRebornElite", BannerSampleText("Dragonflayer Lord approaches!", "Dragonflayer Lord approaches!"), 1, 0.55, 0.22 },
-			{ "bannersRebornGuardian", BannerSampleText("Proto-Drake claims its lair once more!", "Proto-Drake claims its lair once more!"), 1, 0.78, 0.22 },
+			{ "bannersRebornElite", BannerSampleText("Dragonflayer Lord approaches!", "Dragonflayer Lord approaches!"), 1, 0.9, 0.55 },
+			{ "bannersRebornGuardian", BannerSampleText("Proto-Drake claims its lair once more!", "Proto-Drake claims its lair once more!"), 0.333333, 0.8, 1 },
 			{ "bannersRebornBoss", BannerSampleText("Prince Keleseth enters the battlefield!", "Prince Keleseth enters the battlefield!"), 1, 0.25, 0.18 },
-			{ "bannersRebornRift", BannerSampleText("A rift has opened!", "A rift has opened!"), 0.65, 0.75, 1 },
-			{ "bannersRebornCurse", BannerSampleText("A cursed chest has appeared!", "A cursed chest has appeared!"), 0.75, 0.45, 1 },
-			{ "bannersRebornRunes", BannerSampleText("A restoration rune has appeared!", "A restoration rune has appeared!"), 0.35, 1, 0.55 },
-			{ "bannersRebornRunUpdates", BannerSampleText("The battlefield is changing!", "The battlefield is changing!"), 0.35, 1, 0.55 },
+			{ "bannersRebornRift", BannerSampleText("A rift has opened!", "A rift has opened!"), 0.35, 1, 0.55 },
+			{ "bannersRebornCurse", BannerSampleText("A cursed chest has appeared!", "A cursed chest has appeared!"), 0.941176, 0.541176, 0.141176 },
+			{ "bannersRebornRunes", BannerSampleText("A restoration rune has appeared!", "A restoration rune has appeared!"), 1, 0.9, 0.55 },
+			-- Run Updates includes several pale-gold updates; Victory itself uses the green palette.
+			{ "bannersRebornRunUpdates", BannerSampleText("The battlefield is changing!", "The battlefield is changing!"), 1, 0.9, 0.55 },
 			{ "bannersRebornRunEvents", BannerSampleText("A Stampede charges through!", "A Stampede charges through!"), 1, 0.9, 0.55 },
-			{ "bannersRebornParty", BannerSampleText("A teammate is back on their feet!", "A teammate is back on their feet!"), 1, 0.9, 0.55 },
+			{ "bannersRebornParty", BannerSampleText("A teammate is back on their feet!", "A teammate is back on their feet!"), 1, 0.458824, 0.717647 },
 			{ "bannersRebornOther", BannerSampleText("A new event has occurred!", "A new event has occurred!"), 1, 0.9, 0.55 },
 		}
 		local i
@@ -9517,7 +9733,7 @@ function Paint.Banners(self)
 			table.insert(samples, { BannerSampleText("The boss has appeared!", "The boss has appeared!"), 1, 0.25, 0.18 })
 		end
 		if DB().bannersGuardian ~= false then
-			table.insert(samples, { BannerSampleText("Guardian defeated!", "Guardian defeated!"), 1, 0.78, 0.22 })
+			table.insert(samples, { BannerSampleText("Guardian defeated!", "Guardian defeated!"), 0.333333, 0.8, 1 })
 		end
 		if DB().bannersAchievement ~= false then
 			table.insert(samples, { BannerSampleText("Achievement unlocked!", "Achievement unlocked!"), 0.35, 1, 0.55 })
@@ -9526,7 +9742,7 @@ function Paint.Banners(self)
 			table.insert(samples, { BannerSampleText("A cache has been discovered!", "A cache has been discovered!"), 1, 0.9, 0.55 })
 		end
 		if DB().bannersParty ~= false then
-			table.insert(samples, { BannerSampleText("A party member has been revived!", "A party member has been revived!"), 1, 0.9, 0.55 })
+			table.insert(samples, { BannerSampleText("A party member has been revived!", "A party member has been revived!"), 1, 0.458824, 0.717647 })
 		end
 	end
 
@@ -10880,25 +11096,42 @@ do
 			end
 			local icons = Paint.PLATE_DEBUFFS
 			if plate.inside then
-				-- Small, left to right, clear of the share.
-				local step = look.height * scale
-				local room = math.min(8, math.floor((look.width * scale - look.room * scale - 2) / step))
+				-- Match SurvivorPlates.lua: right-aligned, growing leftward
+				-- from the health percentage's reserved space.
+				-- Ask SurvivorPlates.lua for the same scaled icon geometry used
+				-- by UpdateInside; retain a safe fallback for older module versions.
+				local iconSize, step, room, reserve
+				if SurvivorPlates_InsideDebuffLayout then
+					iconSize, step, room, reserve = SurvivorPlates_InsideDebuffLayout(
+						look.width * scale, look.height * scale, scale)
+				else
+					iconSize = math.max(1, look.height * scale - 1)
+					step = iconSize + 1
+					reserve = look.room * scale
+					room = math.min(8, math.floor((look.width * scale - reserve - 2) / step))
+				end
 				for index = 1, math.min(room, table.getn(icons)) do
 					local icon = canvas:Box(1, 1, 1, 1, icons[index], "OVERLAY")
 					icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-					icon:SetWidth((step - 1) * zoom)
-					icon:SetHeight((step - 1) * zoom)
-					icon:SetPoint("LEFT", canvas, "TOPLEFT", left + (2 + (index - 1) * step) * zoom, y)
+					icon:SetWidth(iconSize * zoom)
+					icon:SetHeight(iconSize * zoom)
+					icon:SetPoint("RIGHT", canvas, "TOPLEFT",
+						left + width - (reserve + (index - 1) * step) * zoom, y)
 				end
 			elseif plate.over then
 				-- Over the name and its skull, each in a black edge.
-				local lift = 4
-				if plate.named then
-					lift = lift + look.name * scale + 3 + skull
+				-- Use the live module's name/skull lift and outside-icon spacing.
+				local iconSize, iconStep, lift
+				if SurvivorPlates_OutsideDebuffLayout then
+					iconSize, iconStep, lift = SurvivorPlates_OutsideDebuffLayout(
+						plate.named, look.name, look.skull and look.skullSize or 0, scale)
+				else
+					lift = 4 + (plate.named and look.name * scale + 3 + skull or 0)
+					iconSize, iconStep = look.debuffSize, look.debuffSize + 2
 				end
-				local side = look.debuffSize * zoom
+				local side = iconSize * zoom
 				for index = 1, table.getn(icons) do
-					local bx, by = left + (index - 1) * (look.debuffSize + 2) * zoom, top + lift * zoom
+					local bx, by = left + (index - 1) * iconStep * zoom, top + lift * zoom
 					local edge = canvas:Box(0, 0, 0, 1, nil, "ARTWORK")
 					edge:SetPoint("BOTTOMLEFT", canvas, "TOPLEFT", bx - 1, by - 1)
 					edge:SetWidth(side + 2)
