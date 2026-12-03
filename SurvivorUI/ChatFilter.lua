@@ -124,11 +124,14 @@ if AZC_ERRORS then
 				-- Keep the original script and mark our wrapper to avoid wrapping
 				-- the same chat frame more than once.
 				if handler and not frame._SurvivorUIChatFilterWrapped then
-					local wrapped = function(self, event, arg1, ...)
+					-- Use explicit arguments instead of Lua varargs. Original's
+					-- older Lua parser rejects "...", even in this Reborn-only
+					-- branch, because it parses the entire file at load time.
+					local wrapped = function(self, event, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11)
 						if Hidden(event, self, arg1) then
 							return
 						end
-						return handler(self, event, arg1, ...)
+						return handler(self, event, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11)
 					end
 					frame._SurvivorUIChatFilterWrapped = wrapped
 					frame:SetScript("OnEvent", wrapped)
@@ -143,11 +146,13 @@ if AZC_ERRORS then
 		local combatFrame = ChatFrame2
 		if combatFrame and combatFrame.AddMessage and not combatFrame._SurvivorUICombatLogAddMessage then
 			local addMessage = combatFrame.AddMessage
-			local wrappedAddMessage = function(self, message, ...)
+			-- Preserve the standard AddMessage parameters without vararg syntax,
+			-- so this file remains parseable by Original's older Lua version.
+			local wrappedAddMessage = function(self, message, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11)
 				if SurvivorUI_ChatFilter("Combat") then
 					return
 				end
-				return addMessage(self, message, ...)
+				return addMessage(self, message, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11)
 			end
 			combatFrame._SurvivorUICombatLogAddMessage = wrappedAddMessage
 			combatFrame.AddMessage = wrappedAddMessage

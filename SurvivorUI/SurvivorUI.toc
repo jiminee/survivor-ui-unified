@@ -23,6 +23,7 @@ XpBar.lua
 LevelUp.lua
 Pace.lua
 CharacterPane.lua
+CharacterPaneReborn.lua
 RunPanel.lua
 TalentIcons.lua
 TalentTrees.lua
@@ -49,10 +50,12 @@ WorldMarks.lua
 LootLog.lua
 ChatFilter.lua
 Chat.lua
+SpoilsButton.lua
 Banners.lua
 Cursor.lua
 BuildList.lua
 JewelryData.lua
+JewelryDataReborn.lua
 Jewelry.lua
 RunHistory.lua
 Career.lua
@@ -61,6 +64,8 @@ Confirm.lua
 ChangeUI.lua
 CardsNotice.lua
 Locale_zh_Options.lua
+SpellsData.lua
+SpellsDataReborn.lua
 Options.lua
 EditCard.lua
 MinimapButton.lua

@@ -190,6 +190,8 @@ SurvivorUI_WORDS.ru = {
 	["ECHO"] = "ЭХО",
 	["SPD"] = "СКОР",
 	["REGEN"] = "РЕГЕН",
+	["DOT"] = "ПУ",
+	["BUFFS"] = "БАФФЫ",
 	["HP"] = "ОЗ",
 	["PICK"] = "ПОДБ",
 	["XP"] = "ОПЫТ",
@@ -371,6 +373,9 @@ SurvivorUI_WORDS.ru = {
 
 	-- The run tracker and the guardians (Tracker.lua, Guardians.lua).
 	["Lairs on the map"] = "Логова на карте",
+	-- World markers: the same description for Original and Reborn's live lairs.
+	["the guardian's name over its lair while it sleeps, grey; awake, over the guardian itself, orange, following it; slain, back over the lair with the time until it comes back"] = "Имя стража отображается над его логовом, пока он спит, серым; после пробуждения — над самим стражем, оранжевым, следуя за ним; после гибели метка возвращается к логову и показывает время до его возвращения",
+	["the guardian's name over its lair while it sleeps, grey; awake, over the guardian itself, orange, following it"] = "Имя стража отображается над его логовом, пока он спит, серым; после пробуждения — над самим стражем, оранжевым, следуя за ним",
 	["Zone difficulty"] = "Сложность зоны",
 	["/sui tracker hides it."] = "/sui tracker скрывает его.",
 	["Next cache"] = "Следующий тайник",
@@ -422,6 +427,7 @@ SurvivorUI_WORDS.ru = {
 	["Found {1} times, the values seen:"] = "Найдено раз: {1}, значения:",
 	["Not found yet"] = "Ещё не найдено",
 	["A new one, by rarity"] = "Новый, по редкости",
+	["Observed values by rarity:"] = "Наблюдаемые значения по редкости:",
 	["{1} amulet"] = "Амулет: {1}",
 	["{1} more to find"] = "Осталось найти: {1}",
 	["Forget the collection?"] = "Забыть коллекцию?",
@@ -1336,4 +1342,7 @@ SurvivorUI_WORDS.ru = {
 	-- Reborn-only Divine Steed / Dash module option.
 	["Steed / Dash"] = "Скакун / Рывок",
 	["The shared Reborn button for Divine Steed and Dash: its current ability, charges, cooldown and key hint. Move it on its own with Move UI. Off: the game's button."] = "Общая кнопка Reborn для Божественного скакуна и Рывка: текущее умение, заряды, перезарядка и клавиша. Её можно перемещать отдельно через «Переместить интерфейс». При выключении используется кнопка игры.",
+	-- Reborn-only Character / Friends buttons option.
+	["Hide Char / Friends buttons"] = "Скрыть кнопки персонажа и друзей",
+	["Hides the Character and Friends buttons at the bottom right of the screen. Off: both stay shown."] = "Скрывает кнопки «Персонаж» и «Друзья» в правом нижнем углу экрана. Если выключено, обе кнопки остаются видимыми.",
 }

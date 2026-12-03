@@ -36,7 +36,7 @@
 {"key":"phylactery","name":"Phylactery of the Nameless Lich","icon":"INV_Jewelry_Trinket_03","slot":"trinket"},
 {"key":"foreign_object","name":"Dislodged Foreign Object","icon":"INV_Jewelry_Trinket_01","slot":"trinket"},
 {"key":"ashen_band","name":"Ashen Band of Destruction","icon":"INV_Jewelry_Ring_84","slot":"ring"},
-{"key":"elementium_signet","name":"Elementium Signet","icon":"INV_Jewelry_Ring_15","slot":"ring"},
+{"key":"elementium_signet","name":"Elementium Signet","icon":"INV_Jewelry_Ring_54","slot":"ring"},
 {"key":"darkmoon_volcano","name":"Darkmoon Card: Volcano","icon":"INV_Misc_Ticket_Tarot_Elemental_01","slot":"trinket"},
 {"key":"theralions_mirror","name":"Theralion's Mirror","icon":"Spell_Nature_MirrorImage","slot":"trinket"},
 {"key":"bell_of_enraging_resonance","name":"Bell of Enraging Resonance","icon":"INV_Misc_Bell_01","slot":"trinket"},

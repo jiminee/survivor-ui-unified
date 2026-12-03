@@ -1,18 +1,16 @@
 -- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
 -- Survivor UI: loot log.
 --
--- A small list of what the run has dropped, newest on top. Each item appears
--- once, with its total count and whether it is new to the character or already collected.
--- Original reads the game's chat loot lines; Reborn also uses AZSLOOT events
--- so quiet chat cannot hide a drop.
+-- A small list of what the run has dropped, newest on top.
+-- Original keeps collection status and repeat counts; Reborn keeps each drop separately.
+-- Original reads chat loot lines; Reborn uses AZSLOOT as its authoritative source.
 --
--- Hover an item for its tooltip, once the hero has worn it in a run (the
--- game's loot line has no details). Hold Alt and drag to move; /sui loot
--- hides it.
+-- Reborn tooltips use AZSLOOT details and, when uniquely matchable, the richer
+-- end-of-run AZSENDITEM record. Hold Alt and drag to move; /sui loot hides it.
 -- Its tab in the options: the background behind it, how many lines.
 --
--- The same piece again in a run is one row, x2. On the band over the list, the
--- run's marks: hover them for each boss's, one under the other.
+-- Original still groups repeated pieces. Reborn keeps every drop as its own
+-- row, even when two randomized items share the same name.
 
 if SurvivorUI_Standby then return end
 
@@ -21,6 +19,14 @@ local FONT_BUMP = SurvivorUI_FONT_BUMP or 0
 
 local WIDTH = 220               -- the rows, as This Run's
 local MAX_LINES = 8
+local REBORN_DEFAULT_LINES = 10
+local REBORN_MAX_LINES = 15
+
+-- The API and generated gear table identify Reborn without changing Original.
+local function RebornLootMode()
+	return type(AZS_GEAR) == "table"
+		or (AZS and type(AZS.On) == "function" and type(AZS_Fields) == "function")
+end
 
 local function Settings()
 	SurvivorUIDB = SurvivorUIDB or {}
@@ -139,6 +145,57 @@ head:RegisterForDrag("LeftButton")
 head:SetScript("OnDragStart", function() if SurvivorUI_MoveKeyDown() then log:StartMoving() end end)
 head:SetScript("OnDragStop", function() log:StopMovingOrSizing() SavePlace() end)
 
+-- Reborn's rows live in a clipped scroll child; Original keeps its old direct
+-- row layout and therefore does not gain a scrollbar or different behavior.
+local rebornScroll, rebornChild, rebornBar
+if RebornLootMode() then
+	log:SetWidth(WIDTH + 30)
+
+	rebornScroll = CreateFrame("ScrollFrame", nil, log)
+	rebornScroll:SetPoint("TOPLEFT", log, "TOPLEFT", 8, -TOP - TITLE_HEIGHT)
+	rebornScroll:SetWidth(WIDTH)
+	rebornScroll:SetHeight(ROW_HEIGHT * REBORN_DEFAULT_LINES)
+	rebornScroll:EnableMouseWheel(true)
+
+	rebornChild = CreateFrame("Frame", nil, rebornScroll)
+	rebornChild:SetWidth(WIDTH)
+	rebornChild:SetHeight(ROW_HEIGHT * REBORN_DEFAULT_LINES)
+	rebornScroll:SetScrollChild(rebornChild)
+
+	-- A slim vertical slider is the visible scrollbar for long Reborn runs.
+	rebornBar = CreateFrame("Slider", nil, log)
+	rebornBar:SetPoint("TOPLEFT", log, "TOPLEFT", WIDTH + 14, -TOP - TITLE_HEIGHT)
+	rebornBar:SetWidth(8)
+	rebornBar:SetHeight(ROW_HEIGHT * REBORN_DEFAULT_LINES)
+	rebornBar:SetOrientation("VERTICAL")
+	rebornBar:SetMinMaxValues(0, 0)
+	rebornBar:SetValueStep(ROW_HEIGHT)
+	rebornBar:SetValue(0)
+	rebornBar:SetBackdrop({ bgFile = FLAT })
+	rebornBar:SetBackdropColor(0.12, 0.12, 0.15, 0.85)
+	rebornBar:SetThumbTexture(FLAT)
+	local thumb = rebornBar:GetThumbTexture()
+	if thumb then
+		thumb:SetVertexColor(0.65, 0.72, 0.78, 1)
+		thumb:SetWidth(8)
+		thumb:SetHeight(24)
+	end
+
+	rebornBar:SetScript("OnValueChanged", function()
+		rebornScroll:SetVerticalScroll(arg1)
+	end)
+	rebornScroll:SetScript("OnVerticalScroll", function()
+		if rebornBar and math.abs(rebornBar:GetValue() - arg1) > 0.5 then
+			rebornBar:SetValue(arg1)
+		end
+	end)
+	rebornScroll:SetScript("OnMouseWheel", function()
+		local maximum = math.max(0, rebornChild:GetHeight() - rebornScroll:GetHeight())
+		local nextValue = rebornScroll:GetVerticalScroll() - arg1 * ROW_HEIGHT * 3
+		rebornScroll:SetVerticalScroll(math.max(0, math.min(maximum, nextValue)))
+	end)
+end
+
 ------------------------------------------------------------------------------
 -- The pieces the hero has worn in a run, by name, with their links: the game's
 -- loot line names a drop without its details, so its tooltip comes from here
@@ -197,10 +254,16 @@ local function Bar(index)
 	if bar then
 		return bar
 	end
-	bar = CreateFrame("Button", nil, log)
+	-- Reborn rows are children of the scroll frame; Original rows stay on log.
+	local parent = (RebornLootMode() and rebornChild) or log
+	bar = CreateFrame("Button", nil, parent)
 	bar:SetWidth(WIDTH)
 	bar:SetHeight(ROW_HEIGHT)
-	bar:SetPoint("TOPLEFT", log, "TOPLEFT", 8, -TOP - TITLE_HEIGHT - (index - 1) * ROW_HEIGHT)
+	if parent == rebornChild then
+		bar:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -(index - 1) * ROW_HEIGHT)
+	else
+		bar:SetPoint("TOPLEFT", log, "TOPLEFT", 8, -TOP - TITLE_HEIGHT - (index - 1) * ROW_HEIGHT)
+	end
 
 	-- Each row a solid bar in a black edge, as up to v2.10.
 	bar.border = bar:CreateTexture(nil, "BACKGROUND")
@@ -213,9 +276,19 @@ local function Bar(index)
 	bar.wash:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, -1)
 	bar.wash:SetPoint("BOTTOMRIGHT", bar, "BOTTOMRIGHT", 0, 1)
 
+	-- Reborn shows the actual item icon beside its name.
+	bar.icon = bar:CreateTexture(nil, "ARTWORK")
+	bar.icon:SetWidth(14)
+	bar.icon:SetHeight(14)
+	bar.icon:SetPoint("LEFT", bar, "LEFT", 4, 0)
+
 	bar.name = bar:CreateFontString(nil, "OVERLAY")
 	bar.name:SetFont(SurvivorUI_FONT, 10 + FONT_BUMP, "OUTLINE")
-	bar.name:SetPoint("LEFT", bar, "LEFT", 5, 0)
+	if parent == rebornChild then
+		bar.name:SetPoint("LEFT", bar.icon, "RIGHT", 4, 0)
+	else
+		bar.name:SetPoint("LEFT", bar, "LEFT", 5, 0)
+	end
 	bar.name:SetWidth(WIDTH - 82)
 	bar.name:SetHeight(11)
 	bar.name:SetJustifyH("LEFT")
@@ -231,9 +304,82 @@ local function Bar(index)
 	bar.extra:SetFont(SurvivorUI_FONT, 10 + FONT_BUMP, "OUTLINE")
 	bar.extra:SetTextColor(1, 1, 1)
 
-	-- Its tooltip: the line's link, or the one kept from wearing it; else its
-	-- name and quality, and that its details come once it has been worn.
+	-- Reborn tooltips use the complete AZS item fields; Original retains its
+	-- existing item-link and worn-item tooltip behavior.
 	bar:SetScript("OnEnter", function()
+		if this.entry and this.entry.reborn then
+			local entry = this.entry
+			local color = this.color or { 1, 1, 1 }
+			local detail = entry.endDetail or {}
+			GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
+			GameTooltip:SetText(entry.name or "?", color[1], color[2], color[3])
+
+			local quality = AZS_ItemWhat and AZS_ItemWhat(entry.rarity, entry.set)
+			if quality and quality ~= "" then
+				GameTooltip:AddLine(quality, color[1], color[2], color[3])
+			end
+			if entry.kind and entry.kind ~= "" then
+				GameTooltip:AddLine(tostring(entry.kind), 0.75, 0.75, 0.8)
+			end
+			local slot = detail.slot or entry.slot
+			if slot and slot ~= "" then
+				local slotName = AZS_SlotName and AZS_SlotName(slot) or tostring(slot)
+				if slotName ~= "" then
+					GameTooltip:AddLine(slotName, 0.75, 0.75, 0.8)
+				end
+			end
+			local ilvl = detail.ilvl or entry.ilvl
+			if ilvl and ilvl ~= "" then
+				GameTooltip:AddLine("Item Level: " .. tostring(ilvl), 1, 1, 1)
+			end
+			local stars = detail.stars or entry.stars
+			if tonumber(stars) and tonumber(stars) > 0 then
+				GameTooltip:AddLine("Stars: " .. tostring(stars), 1, 0.82, 0.2)
+			end
+			local setName = detail.set or entry.set
+			if setName and setName ~= "" and setName ~= 0 and setName ~= "0" then
+				GameTooltip:AddLine("Set: " .. tostring(setName), 0, 0.88, 0.69)
+			end
+
+			local implicit = detail.implicit
+			if implicit and implicit ~= "" then
+				for stat in string.gmatch(implicit, "[^^]+") do
+					GameTooltip:AddLine(stat, 1, 1, 1, true)
+				end
+			end
+			local stats = detail.stats or entry.stats
+			if stats and stats ~= "" then
+				local affixes = AZS_AffixText and AZS_AffixText(stats, "\n") or string.gsub(stats, "%^", "\n")
+				if affixes ~= "" then
+					GameTooltip:AddLine(affixes, 1, 1, 1, true)
+				end
+			end
+			if detail.power ~= nil and tonumber(detail.power) then
+				GameTooltip:AddLine(string.format("Power: %.1f", tonumber(detail.power)), 0.7, 0.7, 0.7)
+			end
+			-- The game reports class usability and upgrade status independently.
+			local usable = detail.use
+			if usable == nil then usable = entry.use end
+			if tonumber(usable) == 0 then
+				GameTooltip:AddLine("Not for your class", 1, 0.35, 0.3)
+			elseif tonumber(usable) == 1 then
+				GameTooltip:AddLine("Usable by your class", 0.35, 0.9, 0.5)
+			end
+			local upgrade = detail.up
+			if upgrade == nil then upgrade = entry.up end
+			if tonumber(upgrade) == 1 then
+				GameTooltip:AddLine("Upgrade", 0.2, 1, 0.2)
+			end
+			if detail.worn and detail.worn ~= "" then
+				GameTooltip:AddLine("Worn: " .. tostring(detail.worn), 0.7, 0.7, 0.7, true)
+				if detail.wornpower and tonumber(detail.wornpower) then
+					GameTooltip:AddLine(string.format("Worn power: %.1f", tonumber(detail.wornpower)), 0.7, 0.7, 0.7)
+				end
+			end
+			GameTooltip:Show()
+			return
+		end
+
 		local link = this.item or (this.itemName and Known()[this.itemName])
 		GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
 		if link then
@@ -294,18 +440,53 @@ end
 SurvivorUI_Grounds = SurvivorUI_Grounds or {}
 SurvivorUI_Grounds.loot = Ground
 
-local function Draw()
+local function Draw(newest)
 	local settings = Settings()
 	-- Recheck after login: Reborn may populate AZS_GEAR after this file loads.
 	if type(AZS_GEAR) == "table" then
 		currencyMode = "gold"
 	end
 	local label = currencyMode == "gold" and "Gold: {1}" or "Marks: {1}"
-	log.marks:SetText(SurvivorUI_TF(label, Amount(earned.total)))
+	-- Reborn's ge field is the gold earned during this run, excluding the
+	-- character's existing wallet balance and separate cache-cost tracking.
+	-- AZS_END.gold is the end-screen value if the live run field is unavailable.
+	local headerTotal = earned.total
+	if currencyMode == "gold" then
+		local runGold = type(AZS_RUN) == "table" and tonumber(AZS_RUN.ge) or nil
+		local endGold = type(AZS_END) == "table" and tonumber(AZS_END.gold) or nil
+		headerTotal = runGold or endGold or earned.total
+	end
+	log.marks:SetText(SurvivorUI_TF(label, Amount(headerTotal)))
 	head:SetWidth(math.max(14, log.marks:GetStringWidth()) + 8)
 	Ground()
-	local count = math.min(settings.lootLines or MAX_LINES, table.getn(entries))
-	for index = 1, count do
+	local reborn = RebornLootMode() and rebornScroll and rebornChild
+	local visibleLines = tonumber(settings.lootLinesReborn) or REBORN_DEFAULT_LINES
+	visibleLines = math.max(1, math.min(REBORN_MAX_LINES, math.floor(visibleLines + 0.5)))
+	local total = table.getn(entries)
+	local count = math.min(reborn and visibleLines or (settings.lootLines or MAX_LINES), total)
+	local renderCount = reborn and total or count
+
+	-- Size the viewport to the rows that exist, up to the user's line limit.
+	-- With no drops, the list area is collapsed so only the header remains.
+	if reborn then
+		local shownLines = math.min(visibleLines, total)
+		local viewportHeight = shownLines * ROW_HEIGHT
+		rebornScroll:SetHeight(viewportHeight)
+		rebornChild:SetHeight(math.max(viewportHeight, total * ROW_HEIGHT))
+		rebornBar:SetHeight(viewportHeight)
+		local maximum = math.max(0, total * ROW_HEIGHT - viewportHeight)
+		rebornBar:SetMinMaxValues(0, maximum)
+		local offset = math.min(rebornScroll:GetVerticalScroll() or 0, maximum)
+		if newest then offset = 0 end
+		rebornBar:SetValue(offset)
+		rebornScroll:SetVerticalScroll(offset)
+		if total > 0 then rebornScroll:Show() else rebornScroll:Hide() end
+		-- Keep the scrollbar visible, but disable it when there is nothing to scroll.
+		rebornBar:Show()
+		if maximum > 0 then rebornBar:Enable() else rebornBar:Disable() end
+	end
+
+	for index = 1, renderCount do
 		local entry = entries[index]
 		local bar = Bar(index)
 		local color = QualityColor(entry.color)
@@ -313,47 +494,67 @@ local function Draw()
 		bar.itemName = entry.name
 		bar.color = color
 		bar.qualityName = QUALITIES[string.lower(entry.color or "")]
-		-- Filled with its quality's color, strong, the words white over it.
-		bar.wash:SetVertexColor(color[1], color[2], color[3], 0.75)
-		local extra = ""
-		if entry.count and entry.count > 1 then
-			extra = "  x"..entry.count
-		end
-		bar.extra:SetText(extra)
-		local extraWidth = extra ~= "" and bar.extra:GetStringWidth() or 0
-		-- The status reflects the character's collection, not this run's drops.
-		-- Keep it blank when the source did not provide collection-newness.
-		local isKnown = type(entry.new) == "boolean"
-		local isNew = entry.new == true
-		local status = isKnown and SurvivorUI_T(isNew and "NEW" or "DUPE") or ""
-		bar.status:SetText(status)
-		if isKnown and isNew then
-			-- Soft mint stays distinct from the brighter Uncommon rarity green.
-			bar.status:SetTextColor(0.50, 0.88, 0.63)
+		bar.entry = entry
+
+		if reborn then
+			-- The row itself stays simple: the icon and the item name only.
+			local icon = entry.icon or "INV_Misc_QuestionMark"
+			if not string.find(icon, "\\", 1, true) then
+				icon = "Interface\\Icons\\" .. icon
+			end
+			bar.icon:SetTexture(icon)
+			bar.icon:Show()
+			bar.extra:Hide()
+			bar.status:Hide()
+			bar.name:ClearAllPoints()
+			bar.name:SetPoint("LEFT", bar.icon, "RIGHT", 4, 0)
+			bar.name:SetWidth(WIDTH - 27)
+			bar.name:SetText(entry.name)
+			bar.name:SetTextColor(1, 1, 1)
+			-- Rarity colors the subtle row fill; Set entries use #00E0B0.
+			bar.wash:SetVertexColor(color[1], color[2], color[3], 0.75)
 		else
-			-- Pale cyan-blue avoids the existing Rare/Epic/PvP rarity colors.
-			bar.status:SetTextColor(0.50, 0.83, 0.91)
+			bar.icon:Hide()
+			-- Preserve Original's count, NEW/DUPE, and row sizing unchanged.
+			bar.wash:SetVertexColor(color[1], color[2], color[3], 0.75)
+			local extra = ""
+			if entry.count and entry.count > 1 then
+				extra = "  x"..entry.count
+			end
+			bar.extra:SetText(extra)
+			bar.extra:Show()
+			local extraWidth = extra ~= "" and bar.extra:GetStringWidth() or 0
+			local isKnown = type(entry.new) == "boolean"
+			local isNew = entry.new == true
+			local status = isKnown and SurvivorUI_T(isNew and "NEW" or "DUPE") or ""
+			bar.status:SetText(status)
+			bar.status:Show()
+			if isKnown and isNew then
+				bar.status:SetTextColor(0.50, 0.88, 0.63)
+			else
+				bar.status:SetTextColor(0.50, 0.83, 0.91)
+			end
+			local statusWidth = bar.status:GetStringWidth()
+			local room = WIDTH - 48 - extraWidth - statusWidth - 8
+			if bar.room ~= room then
+				bar.room = room
+				bar.name:SetWidth(room)
+			end
+			bar.name:ClearAllPoints()
+			bar.name:SetPoint("LEFT", bar, "LEFT", 5, 0)
+			bar.name:SetText(entry.name)
+			bar.name:SetTextColor(1, 1, 1)
+			local nameWidth = math.min(bar.name:GetStringWidth(), room)
+			bar.extra:ClearAllPoints()
+			bar.extra:SetPoint("LEFT", bar, "LEFT", 5 + nameWidth, 0)
 		end
-		local statusWidth = bar.status:GetStringWidth()
-		-- Reserve room for both the count and the right-aligned status label.
-		local room = WIDTH - 48 - extraWidth - statusWidth - 8
-		if bar.room ~= room then
-			bar.room = room
-			bar.name:SetWidth(room)
-		end
-		bar.name:SetText(entry.name)
-		-- Keep item names white for every quality, including Common.
-		-- The row background continues to show the item's actual rarity.
-		bar.name:SetTextColor(1, 1, 1)
-		local nameWidth = math.min(bar.name:GetStringWidth(), room)
-		bar.extra:ClearAllPoints()
-		bar.extra:SetPoint("LEFT", bar, "LEFT", 5 + nameWidth, 0)
 		bar:Show()
 	end
-	for index = count + 1, table.getn(bars) do
+	-- Hide pooled rows left over after a run reset or a shorter list.
+	for index = renderCount + 1, table.getn(bars) do
 		bars[index]:Hide()
 	end
-	log:SetHeight(TOP + TITLE_HEIGHT + count * ROW_HEIGHT + TOP)
+	log:SetHeight(TOP + TITLE_HEIGHT + (reborn and math.min(visibleLines, total) or count) * ROW_HEIGHT + TOP)
 end
 
 -- Reborn's loot event and its chat line can arrive in either order. Keep
@@ -405,7 +606,11 @@ local LOOT_RARITY_COLORS = {
 
 -- Resolve generated gear colors at event time, after Reborn has loaded them.
 -- Generated rarities begin at 6 and each tier supplies a six-character RGB hex.
-local function LootRarityColor(rarity)
+local function LootRarityColor(rarity, set)
+	-- Set classification changes the display tint, not the stored rarity.
+	if set and set ~= "" and set ~= 0 and set ~= "0" then
+		return "ff00e0b0"
+	end
 	rarity = tonumber(rarity)
 	if rarity == nil then
 		return nil
@@ -866,6 +1071,12 @@ local function Fresh(text, way)
 end
 
 local function Add(message, way)
+	-- Reborn's AZSLOOT event is the authoritative individual-drop record.
+	-- Its chat line is not another item and must not merge same-name drops.
+	if RebornLootMode() then
+		return
+	end
+
 	local rest = Received(message)
 	if not rest then
 		return
@@ -956,48 +1167,33 @@ local function Add(message, way)
 	Draw()
 end
 
--- AZSLOOT is Reborn's authoritative live drop report. Create or increment the
--- list row here, even when Reborn sends no matching chat loot line at all.
--- A later chat line is paired with this event and enriches the same row rather
--- than counting the drop a second time.
-local function AddEventLoot(name, color)
-	local now = GetTime()
-	SetLootEventColor(name, color)
-
-	-- Chat may have created this row just before the server's loot event arrived.
-	if TakeLootPair(lootChatPending, name, now) then
-		Draw()
-		return
-	end
-
-	-- A fresh event is a real drop, so count it even if this item is already listed.
-	for index = 1, table.getn(entries) do
-		local entry = entries[index]
-		if NormalizeLootName(entry.name) == name then
-			table.remove(entries, index)
-			entry.name = name
-			entry.count = (entry.count or 1) + 1
-			entry.drops = (entry.drops or 1) + 1
-			entry.color = color or entry.color
-			-- AZSLOOT does not include collection-newness; leave the flag for a
-			-- matching chat line to supply when one is available.
-			entry.at = RunSeconds()
-			table.insert(entries, 1, entry)
-			MarkLootPair(lootEventPending, name, now)
-			Draw()
-			return
-		end
-	end
-
-	-- The first copy of an item starts a row with a count of one.
+-- AZSLOOT is Reborn's authoritative live drop report. Each event creates its own
+-- full record, including when a previous drop has the same item name.
+local function AddEventLoot(loot)
+	-- Keep one full record per event; randomized items with equal names remain distinct.
+	if type(loot) ~= "table" then return end
+	local name = NormalizeLootName(loot.name)
+	if not name or name == "" then return end
+	local color = LootRarityColor(loot.rarity, loot.set)
 	table.insert(entries, 1, {
-		name = name, color = color, count = 1, drops = 1, at = RunSeconds(),
+		reborn = true,
+		name = name,
+		color = color,
+		icon = loot.icon,
+		rarity = loot.rarity,
+		ilvl = loot.ilvl,
+		slot = loot.slot,
+		stats = loot.stats,
+		up = loot.up,
+		use = loot.use,
+		kind = loot.kind,
+		stars = loot.stars,
+		set = loot.set,
+		drops = 1,
+		at = RunSeconds(),
 	})
-	while table.getn(entries) > 30 do
-		table.remove(entries)
-	end
-	MarkLootPair(lootEventPending, name, now)
-	Draw()
+	-- Every new drop returns the view to the newest entry at the top.
+	Draw(true)
 end
 
 -- Listen for every Reborn loot event, not just events that can be matched to
@@ -1009,15 +1205,72 @@ if AZS and AZS.On and AZS_Fields then
 		local loot = AZS_Fields(msg)
 		-- Ignore malformed loot events that do not contain parsed fields.
 		if type(loot) ~= "table" then return end
-		local name = NormalizeLootName(loot.name)
-		if not name or name == "" then return end
-		AddEventLoot(name, LootRarityColor(loot.rarity))
+		AddEventLoot(loot)
+	end)
+
+	-- End-of-run detail is attached only when exactly one live drop matches
+	-- the end-screen item by both name and rarity; ambiguous copies stay untouched.
+	AZS.On("AZSENDITEM", function(msg)
+		local detail = AZS_Fields(msg)
+		if type(detail) ~= "table" then return end
+		local endItems = AZS_END_LOOT
+		local itemIndex = tonumber(detail.i)
+		if not (endItems and itemIndex and itemIndex > 0) then return end
+		local endItem
+		if type(endItems) == "table" then
+			endItem = endItems[itemIndex]
+		elseif type(endItems) == "string" then
+			-- Resolve the indexed entry if the game still exposes the packed list.
+			local current = 0
+			for packed in string.gmatch(endItems, "[^/]+") do
+				current = current + 1
+				if current == itemIndex then
+					endItem = packed
+					break
+				end
+			end
+		end
+		local endName, endRarity
+		if type(endItem) == "table" then
+			endName = endItem.name or endItem[3]
+			endRarity = endItem.rarity or endItem[1]
+		elseif type(endItem) == "string" then
+			-- Spoils stores compact entries as rarity~icon~name.
+			local _, _, parsedRarity, _, parsedName = string.find(endItem, "^([^~]*)~([^~]*)~(.+)$")
+			endRarity, endName = parsedRarity, parsedName
+		end
+		local name = NormalizeLootName(endName)
+		local rarity = tonumber(endRarity)
+		if not name or not rarity then return end
+		local match, matches
+		matches = 0
+		for index = 1, table.getn(entries) do
+			local entry = entries[index]
+			if entry.reborn and NormalizeLootName(entry.name) == name
+				and tonumber(entry.rarity) == rarity then
+				match = entry
+				matches = matches + 1
+			end
+		end
+		if matches == 1 then
+			match.endDetail = detail
+			match.ilvl = detail.ilvl or match.ilvl
+			match.slot = detail.slot or match.slot
+			match.stats = detail.stats or match.stats
+			match.stars = detail.stars or match.stars
+			match.set = detail.set or match.set
+			match.up = detail.up or match.up
+			match.use = detail.use or match.use
+			match.color = LootRarityColor(match.rarity, match.set) or match.color
+			Draw()
+		end
 	end)
 end
 
 -- A duplicate-drop gold message also names a real dropped item. Use it as a
 -- fallback row source if no AZSLOOT event was received for that drop.
 local function AddGoldLoot(name, chatColor)
+	if RebornLootMode() then return end
 	name = NormalizeLootName(name)
 	if not name or name == "" then
 		return
@@ -1168,9 +1421,11 @@ watcher:SetScript("OnUpdate", function()
 	if not Settings().lootLeft then
 		DefaultPlace()
 	end
-	-- Shown once something has dropped, and kept until a new run starts.
-	if Settings().lootLog and (table.getn(entries) > 0 or earned.total > 0) then
-		-- Drawn again at each look, for a setting changed in the options.
+	-- Keep the Loot Log visible whenever its setting is on, even before the
+	-- first drop. Draw() leaves an empty list area, so the header and currency
+	-- total are visible from the beginning of the run.
+	if Settings().lootLog then
+		-- Redraw periodically for changing currency and option settings.
 		Draw()
 		if not log:IsShown() then
 			log:Show()
@@ -1212,6 +1467,9 @@ function SurvivorUI_LootList(most)
 		table.insert(list, {
 			name = entry.name, color = entry.color, count = entry.count, drops = entry.drops, new = entry.new,
 			at = entry.at, item = entry.item or Known()[entry.name],
+			icon = entry.icon, rarity = entry.rarity, ilvl = entry.ilvl, slot = entry.slot,
+			stats = entry.stats, up = entry.up, use = entry.use, kind = entry.kind,
+			stars = entry.stars, set = entry.set, endDetail = entry.endDetail,
 		})
 	end
 	return list

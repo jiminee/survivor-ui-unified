@@ -11,8 +11,8 @@
 --   SurvivorUI Classic's 0.2.10).
 -- - Lairs: the lair's mark and its guardian's name over a lair whose guardian
 --   sleeps there (grey); awake, over the guardian itself (orange), following
---   it out of the lair; slain, back over the lair, greyed, with the time until
---   the lair is claimed again in red (AZS_LAIRS' left, as Guardians.lua).
+--   it out of the lair. Original also marks a slain guardian's lair in grey,
+--   with its remaining refill time in red; Reborn has no empty-lair marker.
 -- - Arrows: on a ring round the hero, toward the friends down, the caches and
 --   the lairs out of sight, the nearest few, with how far.
 -- - Marks drawn (the Raid marks tab, "Draw the enemies' marks"): over every
@@ -56,7 +56,9 @@ local CELLS = 8                  -- the arrow sheet (Guardians.lua's): 8 x 8 arr
 local RING_WIDE, RING_TALL = 0.3, 0.3
 local WAY = 6                    -- yards from the hero, for an arrow's way
 local MOST_ARROWS = 6
-local SPECIAL = { "elite", "guardian", "boss", "finalBoss", "cache", "guardianLair", "downedPartyMember" }
+-- Include the player's own anchor so Reborn's Character range ring
+-- does not depend on a cache or guardian lair being present.
+local SPECIAL = { "elite", "guardian", "boss", "finalBoss", "cache", "guardianLair", "downedPartyMember", "localPlayer" }
 local ORB = "Explosive Orb"
 -- Each kind's color, for its bar and its name.
 local COLORS = {
@@ -65,7 +67,7 @@ local COLORS = {
 }
 local MARK_KIND = { elite = "elite", guardian = "guardian", boss = "boss", finalBoss = "boss" }
 local GOLD = { 1.00, 0.82, 0.00 }
-local RESPAWN = { 1.00, 0.28, 0.22 }  -- an empty lair's time, as Guardians.lua's
+local RESPAWN = { 1.00, 0.28, 0.22 }  -- the guardian leash warning.
 local DEFAULTS = {
 	worldDowned = true, worldCaches = true, worldLairs = true, worldArrows = true,
 	worldOrbs = true, worldBars = false, markDrawn = true, worldBeams = true,
@@ -336,6 +338,13 @@ end
 local spots = {}                 -- this read's: { anchor, attachment, lift, look, ... }
 local heroAt                     -- { x, y, z } from AZS_GetPlayerPosition, read each frame
 local base                       -- an anchor that stays put, for spots by offset: { id, x, y, z }
+local rangeAnchor                -- Reborn's moving local-player anchor, used by its Character ring
+
+-- Reborn has its own API table; its randomized lairs have no future refill
+-- positions, so only lairs attached to a currently present guardian are used.
+local function IsReborn()
+	return type(AZS) == "table" and type(AZS.On) == "function"
+end
 
 local function Field(entry, name, index)
 	if entry[name] ~= nil then
@@ -402,8 +411,9 @@ end
 
 local function ReadAll()
 	local entries = {}
+	local reborn = IsReborn()
 	Read({ kinds = SPECIAL }, entries)
-	local explosive = On("worldOrbs") and SurvivorUI_RunAffixNames and Has(SurvivorUI_RunAffixNames(), "Explosive")
+	local explosive = IsReborn() and On("worldOrbs") and SurvivorUI_RunAffixNames and Has(SurvivorUI_RunAffixNames(), "Explosive")
 	if explosive then
 		local enemies = {}
 		Read({ kinds = { "enemy" }, states = { "alive" } }, enemies)
@@ -416,20 +426,23 @@ local function ReadAll()
 	local health = Health()
 	spots = {}
 	base = nil
+	rangeAnchor = nil
 	-- Each lair, for the guardians' rings (below), whatever the marks: its
 	-- spot, its state, and whether its guardian is home (within 3 yards of
 	-- it: only then does it wake as the hero comes near).
 	local lairs = {}
 	spots.lairs = lairs
-	-- When each empty lair is claimed again (AZS_LAIRS' "left", seconds from
-	-- its line, as Guardians.lua reads it).
+	-- Original supplies a fixed lair refill timer. Reborn's randomized future
+	-- spawn positions are not exposed, so never read or retain empty-lair times.
 	local refill = {}
-	local since = AZS_LAIRS_UPDATED and (GetTime() - AZS_LAIRS_UPDATED) or 0
-	for index = 1, table.getn(AZS_LAIRS or {}) do
-		local lair = AZS_LAIRS[index]
-		local left = tonumber(Field(lair, "left", 5))
-		if left then
-			refill[tonumber(Field(lair, "index", 1)) or index] = GetTime() + left - since
+	if not reborn then
+		local since = AZS_LAIRS_UPDATED and (GetTime() - AZS_LAIRS_UPDATED) or 0
+		for index = 1, table.getn(AZS_LAIRS or {}) do
+			local lair = AZS_LAIRS[index]
+			local left = tonumber(Field(lair, "left", 5))
+			if left then
+				refill[tonumber(Field(lair, "index", 1)) or index] = GetTime() + left - since
+			end
 		end
 	end
 	-- The enemies first, each by its unit, so a lair's guardian is found.
@@ -450,7 +463,11 @@ local function ReadAll()
 	for index = 1, table.getn(entries) do
 		local entry = entries[index]
 		local spot
-		if entry.kind == "cache" then
+		-- Reborn's local-player anchor gives the Character ring its own
+		-- reliable reference, independent of caches and guardian lairs.
+		if entry.kind == "localPlayer" then
+			rangeAnchor = { id = entry.anchorId }
+		elseif entry.kind == "cache" then
 			base = base or { id = entry.anchorId, x = entry.x, y = entry.y, z = entry.z }
 			if entry.state == "present" and On("worldCaches") then
 				local beam = On("worldBeams")
@@ -458,13 +475,18 @@ local function ReadAll()
 					look = "cache", arrow = true, beam = beam }
 			end
 		elseif entry.kind == "guardianLair" then
-			base = base or { id = entry.anchorId, x = entry.x, y = entry.y, z = entry.z }
 			local occupant = entry.occupantUnitId and units[tonumber(entry.occupantUnitId)]
-			if entry.x and entry.y then
-				local gx, gy = occupant and occupant.entry.x, occupant and occupant.entry.y
-				local away = gx and gy and math.sqrt((gx - entry.x) * (gx - entry.x) + (gy - entry.y) * (gy - entry.y)) or 0
-				table.insert(lairs, { anchor = entry.anchorId, x = entry.x, y = entry.y, z = entry.z or 0, state = entry.state,
-					home = away <= 3, gx = gx, gy = gy, away = away })
+			-- In Reborn, an anchor is useful only while it belongs to a live
+			-- guardian. Empty lairs are stale locations, not future spawn points.
+			local hasGuardian = occupant and (entry.state == "asleep" or entry.state == "awake")
+			if not reborn or hasGuardian then
+				base = base or { id = entry.anchorId, x = entry.x, y = entry.y, z = entry.z }
+				if entry.x and entry.y then
+					local gx, gy = occupant and occupant.entry.x, occupant and occupant.entry.y
+					local away = gx and gy and math.sqrt((gx - entry.x) * (gx - entry.x) + (gy - entry.y) * (gy - entry.y)) or 0
+					table.insert(lairs, { anchor = entry.anchorId, x = entry.x, y = entry.y, z = entry.z or 0, state = entry.state,
+						home = away <= 3, gx = gx, gy = gy, away = away })
+				end
 			end
 			-- Asleep, over the lair; awake, over the guardian, which leaves it
 			-- to fight (with its own mark or bar, its name goes with them).
@@ -472,9 +494,14 @@ local function ReadAll()
 			if not On("worldLairs") then
 				spot = nil
 			elseif entry.state == "empty" then
-				-- Slain: back over the lair, the time until it is claimed again.
-				spot = { anchor = entry.anchorId, attachment = "position", lift = 3, look = "lair", name = entry.name,
-					empty = true, refill = refill[tonumber(entry.lairIndex)] }
+				-- Original keeps its established slain-lair marker and timer.
+				if not reborn then
+					spot = { anchor = entry.anchorId, attachment = "position", lift = 3, look = "lair", name = entry.name,
+						empty = true, refill = refill[tonumber(entry.lairIndex)] }
+				end
+			elseif reborn and not hasGuardian then
+				-- A Reborn lair without its current guardian is not a live marker.
+				spot = nil
 			elseif entry.state ~= "asleep" and entry.state ~= "awake" then
 				spot = nil
 			elseif guardian and guardian.spot then
@@ -489,7 +516,14 @@ local function ReadAll()
 					name = entry.name, awake = entry.state == "awake" }
 			end
 		elseif entry.kind == "enemy" then
-			spot = { anchor = entry.anchorId, attachment = "overhead", lift = 0.6, look = "orb" }
+			if IsReborn() and entry.name == ORB then
+				-- Reborn Explosive Orbs use their world position because
+				-- their overhead attachment can project offscreen.
+				spot = { anchor = entry.anchorId, attachment = "position", lift = 5.0, look = "orb" }
+			else
+				-- Preserve the existing Original behavior.
+				spot = { anchor = entry.anchorId, attachment = "overhead", lift = 0.6, look = "orb" }
+			end
 		end
 		if spot then
 			spot.x, spot.y, spot.z = entry.x, entry.y, entry.z
@@ -649,7 +683,7 @@ local function Point(texture, angle)
 	texture:SetTexCoord(column / CELLS, (column + 1) / CELLS, line / CELLS, (line + 1) / CELLS)
 end
 
--- A lair's time until it is claimed again, as Guardians.lua writes it.
+-- Original's lair refill time, as Guardians.lua writes it.
 local function Clock(seconds)
 	seconds = math.max(0, math.floor(seconds + 0.5))
 	return string.format("%d:%02d", math.floor(seconds / 60), math.mod(seconds, 60))
@@ -1097,13 +1131,16 @@ end
 -- The minimap's are MapPins.lua's.
 
 do
-	local WAKE, LEASH, WARN = 20, 97.5, 10   -- HOME, 3 yards: ReadAll's
+    -- Reborn's guardian reset behavior is not verified. Do not draw the
+    -- Original game's lair-based reset indicator in Reborn.
+    local REBORN = IsReborn()
+    local WAKE, LEASH, WARN = 20, 97.5, 10   -- HOME, 3 yards: ReadAll's
 	-- The screen reaches about 90 yards up from the hero (the camera looks
 	-- ahead, from behind): SEEN past that.
 	local SEEN, NEAR = 120, 90
 	local WAKE_POINTS, ARC_POINTS = 32, 61   -- odd: the arc's middle point is the nearest to the hero
 	-- Each its look (RING_LOOK's Wake, Leash and LeashWarn; the options' Range
-	-- ring tab); the warning's red the empty lair's time's (RESPAWN).
+	-- ring tab); the warning blends the reset ring's color toward red (RESPAWN).
 
 	local pool, wakeLines, arcLines, wakeDots, arcPieces = {}, {}, {}, {}, {}
 	for index = 1, ARC_POINTS do
@@ -1144,7 +1181,7 @@ do
 			lair.yards = yards
 			if lair.state == "asleep" and lair.home and yards <= NEAR and (not nearestYards or yards < nearestYards) then
 				nearest, nearestYards = lair, yards
-			elseif lair.state == "awake" and On("leashReset") and yards > LEASH - SEEN and yards < LEASH + WARN
+            elseif not REBORN and lair.state == "awake" and On("leashReset") and yards > LEASH - SEEN and yards < LEASH + WARN
 					and table.getn(arcs) < 2 and count + ARC_POINTS + WAKE_POINTS + 1 <= 256 then
 				-- The arc's ends where the circle is SEEN yards from the hero.
 				local cosine = (LEASH * LEASH + yards * yards - SEEN * SEEN) / (2 * LEASH * yards)
@@ -1296,17 +1333,37 @@ end
 -- points, in the same call.
 local function DrawRing()
 	local asks, count = {}, 0
-	local ringOn = reach and base and heroAt and On("rangeWorld")
+	-- Original uses a stationary world anchor and offsets from its position.
+	-- Reborn uses the moving player anchor and offsets directly from the hero.
+	local reborn = IsReborn()
+	local anchor = reborn and rangeAnchor or base
+	local ringOn = reach and anchor and heroAt and On("rangeWorld")
+
 	if ringOn then
 		for index = 1, RING_POINTS do
 			local angle = 2 * math.pi * (index - 1) / RING_POINTS
 			local ask = ringAsk[index]
-			ask.anchorId = base.id
-			ask.offset.x = heroAt.x + reach * math.cos(angle) - base.x
-			ask.offset.y = heroAt.y + reach * math.sin(angle) - base.y
-			ask.offset.z = heroAt.z - base.z
+
+			-- Both games use the same projection API, but their anchor
+			-- references differ.
+			ask.anchorId = anchor.id
+
+			if reborn then
+				-- The local-player anchor already follows the hero, so only
+				-- the circle's relative offset is needed.
+				ask.offset.x = reach * math.cos(angle)
+				ask.offset.y = reach * math.sin(angle)
+				ask.offset.z = 0
+			else
+				-- Preserve Original's existing stationary-anchor calculation.
+				ask.offset.x = heroAt.x + reach * math.cos(angle) - base.x
+				ask.offset.y = heroAt.y + reach * math.sin(angle) - base.y
+				ask.offset.z = heroAt.z - base.z
+			end
+
 			asks[index] = ask
 		end
+
 		count = RING_POINTS
 	end
 	count = ground.LeashAsk(asks, count)

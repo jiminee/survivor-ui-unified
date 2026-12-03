@@ -1041,7 +1041,12 @@ local CARDS = { left = 0.22, right = 0.78, bottom = 0, top = 0.80 }
 -- Over the cards with the pieces: the tooltips they show, and what goes with
 -- a piece (the chat's panel, ours, behind the game's chat).
 local OVER_TIPS = { "GameTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "SurvivorUICritTip", "SurvivorUILuckCard", "SurvivorUIMarksCard" }
-local OVER_WITH = { ChatFrame1 = "SurvivorUIChatPanel" }
+-- The chat's independent frames and panel: all follow General's card state.
+-- ChatFrame2 is a separate root frame in Reborn, so it must be registered too.
+local OVER_WITH = { ChatFrame1 = { "SurvivorUIChatPanel" }, }
+-- Original keeps its existing companion behavior. Only Reborn needs the
+-- separate Combat Log registration.
+if type(AZS_WorldToScreen) == "function" then table.insert(OVER_WITH.ChatFrame1, "ChatFrame2") end
 local over = {}                 -- [name] = true: kept over the cards by the game
 
 -- What can show over the cards, each by its pieces' names ("Damage meter 2"
@@ -1093,28 +1098,85 @@ local function OverOn()
 	return AZS_SetOnTopOfScreens ~= nil
 end
 
-local function KeepOver(name, on)
-	if name and (over[name] == true) ~= on then
-		over[name] = on or nil
+local function KeepOverOne(name, on)
+	if name and over[name] ~= on then
+		over[name] = on
 		AZS_SetOnTopOfScreens(name, on)
-		if OVER_WITH[name] and getglobal(OVER_WITH[name]) then
-			AZS_SetOnTopOfScreens(OVER_WITH[name], on)
+	end
+end
+
+local function KeepOver(name, on)
+	KeepOverOne(name, on)
+
+	local companions = name and OVER_WITH[name]
+	if companions then
+		for _, companionName in pairs(companions) do
+			if getglobal(companionName) then
+				-- Track each companion independently. It may be created
+				-- after the main frame has already reached this state.
+				KeepOverOne(companionName, on)
+			end
 		end
 	end
 end
 
--- Whether a frame stands clear of the cards; nil while it has no place yet.
-local function ClearOfCards(frame)
-	local left, bottom, width, height = frame:GetLeft(), frame:GetBottom(), frame:GetWidth(), frame:GetHeight()
-	local wide, high = GetScreenWidth(), GetScreenHeight()
-	if not (left and bottom and width and height and wide and wide > 0 and high > 0) then
+
+-- Convert a frame's bounds to screen shares, accounting for its own scale.
+local function ScreenRect(frame, wide, high)
+	local left, bottom = frame:GetLeft(), frame:GetBottom()
+	local right, top = frame:GetRight(), frame:GetTop()
+	if not (left and bottom and right and top) then
 		return nil
 	end
-	-- Its own units to UIParent's, then shares of the screen.
+
 	local ratio = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
-	left, bottom = left * ratio / wide, bottom * ratio / high
-	local right, top = left + width * ratio / wide, bottom + height * ratio / high
-	return right <= CARDS.left or left >= CARDS.right or top <= CARDS.bottom or bottom >= CARDS.top
+	return left * ratio / wide, bottom * ratio / high,
+		right * ratio / wide, top * ratio / high
+end
+
+-- Preserve the original conservative rectangle when the native card
+-- frame is unavailable or the full-screen amulet confirmation is open.
+local function ClearOfDefaultCards(frame, wide, high)
+	local left, bottom, right, top = ScreenRect(frame, wide, high)
+	if not left then
+		return nil
+	end
+
+	return right <= CARDS.left or left >= CARDS.right
+		or top <= CARDS.bottom or bottom >= CARDS.top
+end
+
+-- Whether a frame stands clear of the actual Reborn card-selection area.
+local function ClearOfCards(frame)
+	local wide, high = GetScreenWidth(), GetScreenHeight()
+	if not (wide and wide > 0 and high and high > 0) then
+		return nil
+	end
+
+	-- The replacement confirmation dims the entire screen. Keep the
+	-- previous conservative behavior while that modal is displayed.
+	local confirm = getglobal("AZSReplaceConfirm")
+	if confirm and confirm:IsShown() then
+		return ClearOfDefaultCards(frame, wide, high)
+	end
+
+	-- Reborn exposes the actual card container. Its bounds include the
+	-- heading, cards and lower controls, including their dynamic width.
+	local cards = getglobal("AZSCardsFrame")
+	if cards and cards:IsShown() then
+		local left, bottom, right, top = ScreenRect(frame, wide, high)
+		local cardLeft, cardBottom, cardRight, cardTop =
+			ScreenRect(cards, wide, high)
+
+		if left and cardLeft then
+			-- Clear only when the two rectangles do not intersect.
+			return right <= cardLeft or left >= cardRight
+				or top <= cardBottom or bottom >= cardTop
+		end
+	end
+
+	-- Fallback for transitions where the native card frame has no bounds.
+	return ClearOfDefaultCards(frame, wide, high)
 end
 
 -- Each piece over the cards, chosen and clear of them, or under them (faded
@@ -1126,16 +1188,28 @@ function SurvivorUI_PlaceOverCards()
 	for index = 1, table.getn(handles) do
 		local handle = handles[index]
 		local piece = handle.mover or handle.frame
+		local name = piece and piece.GetName and piece:GetName()
 		local clear = piece and ClearOfCards(handle.frame or piece)
+		local selected = ShownOverCards(handle)
+		local shown = clear and selected
 		if clear ~= nil then
-			local name = piece.GetName and piece:GetName()
-			local shown = clear and ShownOverCards(handle)
 			handle.underCards = not shown
 			KeepOver(name, shown)
-			-- What goes with it hides with it: the chat's panel.
-			local with = name and OVER_WITH[name] and getglobal(OVER_WITH[name])
-			if with and not handle.fadesWith then
-				handle.fadesWith = { with }
+
+			-- Every independent chat frame and its panel fade with General.
+			-- Add companions individually so late-created frames are picked up.
+			local companions = name and OVER_WITH[name]
+			if companions then
+				handle.fadesWith = handle.fadesWith or {}
+				handle.fadesWithSet = handle.fadesWithSet or {}
+
+				for _, companionName in pairs(companions) do
+					local companion = getglobal(companionName)
+					if companion and not handle.fadesWithSet[companion] then
+						table.insert(handle.fadesWith, companion)
+						handle.fadesWithSet[companion] = true
+					end
+				end
 			end
 		end
 	end
@@ -1166,6 +1240,33 @@ local function FadeAlong(handle, step)
 	end
 end
 
+-- Save every frame and visual region under a piece. SetAlpha on a parent
+-- does not reliably fade its FontStrings, so each object must be handled.
+local function RememberAlphaTree(frame, saved)
+	table.insert(saved, {
+		object = frame,
+		alpha = frame:GetAlpha(),
+	})
+
+	if frame.GetRegions then
+		local regions = { frame:GetRegions() }
+		for index = 1, table.getn(regions) do
+			local region = regions[index]
+			table.insert(saved, {
+				object = region,
+				alpha = region:GetAlpha(),
+			})
+		end
+	end
+
+	if frame.GetChildren then
+		local children = { frame:GetChildren() }
+		for index = 1, table.getn(children) do
+			RememberAlphaTree(children[index], saved)
+		end
+	end
+end
+
 -- As the cards open, the pieces under them fade out, their own alpha kept
 -- for after; and a tooltip of the world (an enemy under the mouse) goes, as
 -- over the veil it would stay on the cards.
@@ -1174,23 +1275,47 @@ end
 -- after its parent faded kept 0 and came back invisible (v3.0.50, Discord).
 local function FadeUnderCards(out)
 	local fading = {}
+
+	-- First save every object's original alpha. Do this before fading any
+	-- piece, because changing a parent can affect its descendant frames.
 	for index = 1, table.getn(handles) do
 		local handle = handles[index]
 		local piece = handle.mover or handle.frame
+
 		if out and handle.underCards and piece and not handle.fadedFrom then
 			handle.fadedFrom = piece:GetAlpha()
+			handle.fadedObjectsFrom = {}
+			RememberAlphaTree(piece, handle.fadedObjectsFrom)
 			FadeAlong(handle, "read")
 			table.insert(fading, handle)
+
 		elseif not out and handle.fadedFrom then
-			piece:SetAlpha(handle.fadedFrom)
+			local saved = handle.fadedObjectsFrom
+
+			if saved then
+				-- Restore the parent first, then each descendant's own alpha.
+				for each = 1, table.getn(saved) do
+					saved[each].object:SetAlpha(saved[each].alpha)
+				end
+			else
+				piece:SetAlpha(handle.fadedFrom)
+			end
+
 			handle.fadedFrom = nil
+			handle.fadedObjectsFrom = nil
 			FadeAlong(handle, "back")
 		end
 	end
+
+	-- Fade every saved object, including FontStrings and Textures.
 	for index = 1, table.getn(fading) do
 		local handle = fading[index]
-		local piece = handle.mover or handle.frame
-		piece:SetAlpha(0)
+		local saved = handle.fadedObjectsFrom
+
+		for each = 1, table.getn(saved) do
+			saved[each].object:SetAlpha(0)
+		end
+
 		FadeAlong(handle, "out")
 	end
 end
@@ -1220,6 +1345,9 @@ overWatch:SetScript("OnUpdate", function()
 	local phase = AZS_GetPhase and AZS_GetPhase()
 	if phase ~= overPhase then
 		overPhase = phase
+		if OverOn() then
+			SurvivorUI_PlaceOverCards()
+		end
 		local cards = phase == "choosing" and OverOn()
 		FadeUnderCards(cards)
 		if cards and GameTooltip:IsShown() and (GameTooltip:IsOwned(UIParent) or GameTooltip:IsOwned(WorldFrame)) then
@@ -1234,6 +1362,11 @@ overWatch:SetScript("OnUpdate", function()
 	if overWait >= 1 then
 		overWait = 0
 		SurvivorUI_PlaceOverCards()
+		-- A mover registered during card selection missed the phase-change
+		-- fade. Fade any newly registered pieces on the next placement refresh.
+		if overPhase == "choosing" then
+			FadeUnderCards(true)
+		end
 	end
 end)
 

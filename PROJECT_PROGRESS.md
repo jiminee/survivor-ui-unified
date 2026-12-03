@@ -1,8 +1,8 @@
 # SurvivorUI Unified — Project Progress & Roadmap
 
-**Document created:** November 20, 2026  
-**Last updated:** November 27, 2026
-**Project status as of:** November 27, 2026
+**Document created:** November 20, 2026
+**Last updated:** December 3, 2026
+**Project status as of:** December 3, 2026
 **Repository:** https://github.com/jiminee/survivor-ui-unified
 **Current branch:** `main`
 
@@ -495,76 +495,155 @@ Updated `SurvivorUI/SurvivorUI.toc` to:
 
 The reviewed file order places the new modules in the addon's load sequence. The TOC is included in the local change set.
 
-# 5. Files Modified Since the Last Push
 
-The latest reported Git status before this document update showed 17 modified tracked files and three new, untracked Lua modules.
+## 4.24 Character Pane — Reborn Adaptation
 
-| File | Main work areas |
-|---|---|
-| `SurvivorPlates/SurvivorPlates.lua` | Shared inside/outside nameplate debuff layout |
-| `SurvivorUI/Banners.lua` | Reborn banner categories, Guardian name tracking, concise arrival/defeat wording |
-| `SurvivorUI/BuildList.lua` | Racial/passive abilities, Reborn rows, gear-tag parsing |
-| `SurvivorUI/Chat.lua` | Reborn chat layout and panel behavior |
-| `SurvivorUI/ChatFilter.lua` | Reborn chat-frame and Combat Log filtering |
-| `SurvivorUI/Guide.lua` | Reborn guide frame layering |
-| `SurvivorUI/Jumps.lua` | Reborn jump counting |
-| `SurvivorUI/Locale_ru.lua` | Russian Guardian and Dash/Steed text |
-| `SurvivorUI/Locale_zh.lua` | Chinese Guardian and Dash/Steed text |
-| `SurvivorUI/Locale_zh_Options.lua` | Chinese Dash/Steed option description |
-| `SurvivorUI/LootLog.lua` | Loot event validation and row handling |
-| `SurvivorUI/Mover.lua` | Reborn chat movement/clamping behavior |
-| `SurvivorUI/Options.lua` | Reborn settings and live previews |
-| `SurvivorUI/RunHistory.lua` | Reborn talent serialization, snapshots, and talent rendering |
-| `SurvivorUI/SurvivorUI.lua` | Core chat styling and shared UI integration |
-| `SurvivorUI/SurvivorUI.toc` | Optional API dependency and new module registration |
-| `SurvivorUI/Tracker.lua` | Reborn detection and enriched preview snapshot |
+Added a separate Reborn Character Pane implementation while retaining the shared/original path.
 
-New files:
+- Added `SurvivorUI/CharacterPaneReborn.lua` for Reborn-specific character-pane data and presentation.
+- Updated `SurvivorUI/CharacterPane.lua` to integrate the appropriate implementation by game variant.
+- The separate module keeps Reborn-specific data handling from being imposed on Original.
 
-| File | Main work areas |
-|---|---|
-| `SurvivorUI/DashButton.lua` | Reborn custom Dash/Divine Steed button |
-| `SurvivorUI/SpectatePanel.lua` | Reborn spectator panel styling |
-| `SurvivorUI/TalentTreesReborn.lua` | Generated Reborn talent-tree catalogue |
+**Testing:** The files are part of the current local change set. Full in-game verification remains outstanding unless recorded separately.
 
-The last reported tracked-file diff was 17 files changed, 1,729 insertions, and 317 deletions. The three new files contained 1,146 lines in total and were not included in the tracked-file diff statistic.
+## 4.25 Jewelry — Reborn Data and Legendary Amulets
 
-# 6. Current Git Status — November 27, 2026
+Expanded the Jewelry module for Reborn's data model and class-specific legendary effects.
 
-The last confirmed published commit remains:
+- Added `SurvivorUI/JewelryDataReborn.lua` as the Reborn-specific jewelry/legendary data module.
+- Updated `SurvivorUI/Jewelry.lua` to adapt the collection and display logic for Reborn.
+- Updated the local Reborn `jewelry.json`, `legends.json`, and `set_bonuses.json` reference datasets.
+- Continued separating Original behavior and data from Reborn-specific definitions.
 
-`7987165` — Add project progress and roadmap
+**Testing:** Treat implementation and data integration as pending in-game verification until tested in Reborn and regression-checked in Original.
 
-The last reported local Git checks showed:
+## 4.26 Spell-per-Class Range Reference Data
 
-| Check | Result |
-|---|---|
-| Current branch | `main` |
-| Remote | `origin/main` |
-| Local vs remote commits | `0 0` |
-| Branch divergence | None at the last check |
-| Modified tracked files | 17 |
-| New untracked Lua files | 3 |
-| Uncommitted changes | Yes |
+Separated the static spell-per-class catalogues for the two game variants.
 
-The local `main` branch was synchronized with `origin/main` at the last reported check. This is not a guarantee that the remote has not changed since then; check again immediately before staging and pushing.
+- Added `SurvivorUI/SpellsData.lua` for Original spell-per-class reference data.
+- Added `SurvivorUI/SpellsDataReborn.lua` for Reborn spell-per-class reference data.
+- Added `data/original/spells.json`, a static Original reference dataset grouped under nine class entries.
+- Updated `SurvivorUI/Options.lua` to select the appropriate spell catalogue for the active game.
+- The Options display work includes the spell range value within each spell pill and layout adjustments for the range text.
+- Reborn coverage includes the additional playable classes Monk, Death Knight, and Demon Hunter, with class-icon compatibility handled separately from the spell data.
 
-`git diff --check` reported no whitespace errors. Git also reported its configured working-copy line-ending conversion for `SurvivorUI/SurvivorUI.toc`; that warning is distinct from a Lua source error and should not be treated as a reason to run unrelated compiler checks.
+The JSON file is a repository reference catalogue, not a live snapshot of a player's available spells. Keep the Original and Reborn datasets distinct so Reborn spell definitions do not change Original's catalog.
 
-**Important:** The above counts predate copying this updated `PROJECT_PROGRESS.md` into the repository. Once replaced locally, the progress document itself will also appear as a modified tracked file. The code changes and this document update remain uncommitted and unpushed.
+**Testing/follow-up:** Verify class coverage, spell ranges, icon presentation, scrolling, and long class labels in both games. A previously observed Original compatibility issue with `SetWordWrap` on a font string must be avoided; use APIs supported by the Original client.
+
+## 4.27 Cursor Art — Additional Classes
+
+Added class-specific cursor artwork for Monk, Death Knight, and Demon Hunter at Large, Medium, and Small sizes.
+
+- Added the `.tga` and `.blp` assets for each class and size under `SurvivorUI/Art/Cursor/`.
+- Updated `SurvivorUI/Cursor.lua` to integrate the additional class artwork.
+
+The cursor assets are local project files and should be included in the next intended repository update. Verify each size and class in-game.
+
+## 4.28 Spoils Button
+
+Added `SurvivorUI/SpoilsButton.lua` as a separate module for the Spoils button feature. Confirm its load registration and in-game behavior as part of the current release-preparation checks.
+
+## 4.29 Additional UI and Compatibility Maintenance
+
+The current local changes also include updates to:
+
+- `SurvivorUI/ChatFilter.lua` — Reborn chat-filter compatibility and cleanup.
+- `SurvivorUI/BuildList.lua` — class ability and Build List presentation.
+- `SurvivorUI/LootLog.lua` — Loot Log behavior and compatibility.
+- `SurvivorUI/MapPins.lua` and `SurvivorUI/WorldMarks.lua` — minimap and world range-indicator presentation.
+- `SurvivorUI/Meter.lua` — meter integration.
+- `SurvivorUI/MinimapButton.lua` — minimap button behavior.
+- `SurvivorUI/Mover.lua` — frame movement and chat-panel behavior.
+- `SurvivorUI/RunHistory.lua` — run-history compatibility and data handling.
+- `SurvivorUI/SurvivorUI.lua` and `SurvivorUI/SurvivorUI.toc` — core integration and module registration.
+- `SurvivorPlates/SurvivorPlates.lua` — nameplate compatibility and display behavior.
+
+These entries record the scope of the current local change set; they are not a claim that every changed path has completed final in-game regression testing.
+
+## 4.30 Reborn Reference Data — Localization
+
+Added a set of Reborn localization JSON files under `data/reborn/i18n/` for the following locales: German (`deDE`), Spanish (`esES`), French (`frFR`), Italian (`itIT`), Japanese (`jaJP`), Korean (`koKR`), Polish (`plPL`), Brazilian Portuguese (`ptBR`), Russian (`ruRU`), Turkish (`trTR`), and Simplified Chinese (`zhCN`).
+
+Updated Reborn reference datasets also include `spells.json`, `talents.json`, and `zones.json`, in addition to the equipment-related files noted above. See `data/reborn/README.md` for the directory inventory and source/update guidance.
+
+
+# 5. Current Local Change Set
+
+The December 3, 2026 local change set contains the following modified tracked files:
+
+- `SurvivorPlates/SurvivorPlates.lua`
+- `SurvivorUI/BuildList.lua`
+- `SurvivorUI/CharacterPane.lua`
+- `SurvivorUI/ChatFilter.lua`
+- `SurvivorUI/Cursor.lua`
+- `SurvivorUI/Jewelry.lua`
+- `SurvivorUI/Locale_ru.lua`
+- `SurvivorUI/Locale_zh.lua`
+- `SurvivorUI/Locale_zh_Options.lua`
+- `SurvivorUI/LootLog.lua`
+- `SurvivorUI/MapPins.lua`
+- `SurvivorUI/Meter.lua`
+- `SurvivorUI/MinimapButton.lua`
+- `SurvivorUI/Mover.lua`
+- `SurvivorUI/Options.lua`
+- `SurvivorUI/RunHistory.lua`
+- `SurvivorUI/SurvivorUI.lua`
+- `SurvivorUI/SurvivorUI.toc`
+- `SurvivorUI/WorldMarks.lua`
+- `data/reborn/README.md`
+- `data/reborn/jewelry.json`
+- `data/reborn/legends.json`
+- `data/reborn/set_bonuses.json`
+- `data/reborn/spells.json`
+- `data/reborn/talents.json`
+- `data/reborn/zones.json`
+
+New, untracked addon files and assets:
+
+- `SurvivorUI/CharacterPaneReborn.lua`
+- `SurvivorUI/JewelryDataReborn.lua`
+- `SurvivorUI/SpellsData.lua`
+- `SurvivorUI/SpellsDataReborn.lua`
+- `SurvivorUI/SpoilsButton.lua`
+- Monk, Death Knight, and Demon Hunter cursor `.tga` and `.blp` assets in Large, Medium, and Small sizes.
+
+New reference data:
+
+- `data/original/spells.json`
+- Eleven locale files under `data/reborn/i18n/`.
+- `data/original/README.md` is being added with this documentation update.
+
+The `.DS_Store` files previously found in the working tree were deleted. The existing root `.gitignore` already contains the appropriate ignore rule; no `.gitignore` change is required.
+
+# 6. Current Git and Review Status — December 3, 2026
+
+The local `main` branch was safely fast-forwarded to `origin/main` after fetching the remote changes. The remote-only changes included an uploaded cursor-asset commit and subsequent removal commits for those cursor assets. Local work was stashed before the fast-forward and restored successfully afterward.
+
+At the time of synchronization, local `main` and `origin/main` were aligned (`0 0` in `git rev-list --left-right --count main...origin/main`). This is a historical check, not a guarantee that the remote has not changed since; fetch and compare again immediately before pushing.
+
+The user ran `git diff --check` and `git diff --cached --check` with no reported whitespace errors. The current `git status --short` shows the local modifications and new files listed in Section 5. No commit or push has been made for this change set.
+
+The `.DS_Store` cleanup check returned no remaining files, and the files did not appear in `git status`.
 
 ## Review and Testing Status
 
-The current source review found no Run History talent-indexing or Reborn racial-icon correction necessary. The following remain unverified in-game:
+The current work includes substantial Reborn adaptations and separate data modules, but source changes and successful prior feature checks should not be mistaken for a complete clean regression pass.
 
-- Reborn Guardian defeat-name resolution, particularly when lair updates are delayed or ambiguous.
-- Reborn chat filters, including installer timing and unintended message suppression.
-- Dash button discovery, native-button visibility, cooldown transitions, and binding labels.
-- Spectator Panel visual compatibility with the native frame's child regions.
-- Run Tracker, Build List, Banners, and nameplate live previews.
-- Cross-game regression checks in Original.
+Outstanding checks include:
 
-The source review is not a substitute for a clean in-game test in both variants. Do not describe the above items as tested until those tests have been performed.
+- Verify Original and Reborn spell-per-class lists, ranges, icons, class labels, and scrolling.
+- Confirm the Original client does not encounter unsupported font-string methods such as `SetWordWrap`.
+- Verify Reborn Character Pane and Jewelry collection behavior, including class-specific legendary amulets.
+- Verify new cursor artwork at all three sizes for Monk, Death Knight, and Demon Hunter.
+- Verify Spoils button integration and module load order.
+- Test Range Indicator positioning and marker behavior in both variants.
+- Recheck nameplate elite/guardian identification and tall-mob vertical positioning.
+- Recheck Reborn chat filtering and ensure unrelated combat-log messages remain visible.
+- Perform a clean Original and Reborn regression pass, including major panels, options, card-selection screens, and normal gameplay.
+
+Do not mark these items complete until the corresponding in-game checks have been performed. The user remains responsible for all Git operations; no commit, push, or pull request has been performed by the assistant.
 
 # 7. Remaining Roadmap
 
@@ -652,6 +731,11 @@ The following checklist tracks remaining work. Items should only be marked compl
 - [ ] Review general UI consistency across both games.
 
 ## G. Testing and Release Preparation
+- [ ] Verify Original and Reborn spell-per-class catalogues, range pills, class icons, and scroll behavior.
+- [ ] Verify Reborn Character Pane and Jewelry, including class-specific legendary amulets.
+- [ ] Verify Monk, Death Knight, and Demon Hunter cursor artwork at Large, Medium, and Small sizes.
+- [ ] Verify Spoils button behavior and TOC load registration.
+- [ ] Verify Original and Reborn Range Indicator marker placement and range behavior.
 
 - [ ] Perform a clean test session in Original Azeroth Survivors.
 - [ ] Perform a clean test session in Azeroth Survivors Reborn.
@@ -685,7 +769,7 @@ Suggested format:
 
 ### Milestone — [Name]
 
-**Date:** YYYY-MM-DD  
+**Date:** YYYY-MM-DD
 **Commit:** `commit-hash`
 
 **Objective:**
@@ -731,6 +815,29 @@ Suggested format:
 - Complete the outstanding in-game checks listed in Section 6 and Section 7.
 - Review the final staged diff and update this log with actual test results before release.
 - Commit and push locally only after final review; no repository changes have been made by the assistant.
+
+
+### Milestone — Expanded Reborn Support and Reference Data
+
+**Date:** November 28–December 3, 2026
+**Commit:** Pending; local changes have not been committed.
+
+**Objective:**
+- Continue adapting SurvivorUI for Reborn while keeping Original-specific data and behavior separate.
+
+**Changes:**
+- Added Reborn Character Pane and Jewelry data modules.
+- Added separate Original and Reborn spell-per-class catalogues and Original JSON reference data.
+- Added Monk, Death Knight, and Demon Hunter cursor assets.
+- Added Spoils button module.
+- Continued work across Build List, chat filtering, Loot Log, Range Indicator, minimap, meter, mover, Run History, nameplates, and core integration.
+- Added Reborn reference-data localization files and updated data snapshots/documentation.
+
+**Testing:**
+- The local changes have been reviewed and iterated during development, but the full cross-game regression checks listed above remain outstanding.
+
+**Follow-up:**
+- Finish the targeted in-game checks, review the staged diff, and then commit/push locally after confirming the remote is still synchronized.
 
 
 # 9. Useful Git Commands

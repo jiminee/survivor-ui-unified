@@ -20,12 +20,11 @@
 -- guardians and bosses alive (the game's 0.139.2), read four times a second
 -- and put on the screen ten times, each claiming the nearest plate of its
 -- name (the client seats a plate's middle on its unit's overhead spot, 4
--- points off at most, seen 2026-11-02); and the target's from AZS_UnitKind. A
--- lair guardian is named as its zone's elites, so the name alone can't tell
--- the two. A plate no anchor claims (the layout Stacking moves plates apart)
--- goes by its name: the anchors', the game's list of the run's units
--- (AZS_UNITS, a guardian by its health against an elite of the same name),
--- and the lists below.
+-- points off at most, seen 2026-11-02); and the target's from AZS_UnitKind.
+-- A lair guardian is named as its zone's elites, so name and health alone
+-- cannot tell the two: the anchor's own kind and projected position do. A
+-- plate no anchor claims (the layout Stacking moves plates apart) goes by its
+-- name and target status.
 --
 -- The 1.12 client owns the nameplate frames: they are unnamed children of
 -- WorldFrame, recognized by their border texture. Each one is skinned once,
@@ -141,7 +140,8 @@ local FADE = 0.75                -- the rank and file's colors, behind the rest
 -- in Survivor UI's Raid marks.
 local SWITCH = { normal = "normal", elite = "elite", guardian = "guardian", boss = "boss", final = "boss" }
 local MARKED = { elite = "elite", guardian = "guardian", boss = "boss", final = "boss" }
--- The kinds as the anchors, AZS_UNITS and AZS_UnitKind name them.
+-- World anchors and AZS_UnitKind supply exact Reborn kinds; live API data
+-- supplies Original special-enemy kinds and Reborn boss/guardian fallbacks.
 local KIND_OF = { elite = "elite", guardian = "guardian", boss = "boss", finalBoss = "final", final = "final",
 	normal = "normal" }
 local QUERY = { kinds = { "elite", "guardian", "boss", "finalBoss" }, states = { "alive" } }
@@ -184,58 +184,12 @@ local function PartyClass(name)
 	end
 end
 
--- The five bosses of each zone.
-local BOSSES = {
-	-- Elwynn Forest
-	"Hogger", "Mother Fang", "Rhahk'Zor", "Mr. Smite", "Edwin VanCleef",
-	-- Duskwood
-	"Naraxis", "Mor'Ladim", "Stitches", "Lupos", "Morbent Fel",
-	-- Warsong Gulch
-	"Doomguard Commander", "Mannoroth's Herald", "Varimathras", "Lord Hel'nurath", "Lord Kazzak",
-	-- Arathi Basin
-	"Patchwerk", "Lord Blackwood", "Baron Rivendare", "Anub'Rekhan", "Kel'Thuzad",
-	-- Feralas
-	"Zevrim Thornhoof", "Alzzin the Wildshaper", "Tendris Warpwood", "Immol'thar", "King Gordok",
-	-- Gurubashi Arena
-	"High Priestess Jeklik", "High Priest Venoxis", "Bloodlord Mandokir", "Jin'do the Hexxer", "Hakkar the Soulflayer",
-	-- Alterac Valley
-	"Korrak the Bloodrager", "Ivus the Forest Lord", "Lokholar the Ice Lord", "Glacius the Frozen Titan", "Azuregos",
-	-- Blackrock Mountain
-	"General Angerforge", "Warchief Rend Blackhand", "Emperor Dagran Thaurissan", "Majordomo Executus", "Nefarian",
-	-- Gates of Ahn'Qiraj
-	"Kurinnaxx", "General Rajaxx", "Princess Huhuran", "Ossirian the Unscarred", "C'Thun",
-}
-
--- The elites of each zone's horde: the three enemies the game's own tables
--- flag as elite in every zone.
-local ELITES = {
-	"Kobold Taskmaster", "Gruff Swiftbite", "Bellygrub",
-	"Nightbane Worgen Alpha", "Carrion Recluse", "Flesh Eating Abomination",
-	"Felguard Elite", "Infernal", "Doomguard",
-	"Crypt Fiend", "Bone Golem", "Death Knight Captain",
-	"Gordunni Brute", "Warpwood Treant", "Ironbark Protector",
-	"Gurubashi Berserker", "Zulian Crocolisk", "Gurubashi Champion",
-	"Alterac Yeti Lord", "Mountain Giant", "Winterax Warlord",
-	"Core Hound", "Black Drake", "Molten Giant",
-	"Qiraji Champion", "Anubisath Sentinel", "Obsidian Destroyer",
-}
-
-local kindByName = {}
-for index = 1, table.getn(ELITES) do
-	kindByName[ELITES[index]] = "elite"
-end
-for index = 1, table.getn(BOSSES) do
-	kindByName[BOSSES[index]] = "boss"
-end
-
--- The elites and bosses the game lists right now, by name, rebuilt when the
--- list changes; its guardians apart, with their health, since a zone's
--- guardians are named as its elites (Elwynn's three). kindsVersion tells the
--- plates to look again.
+-- Live enemy kinds, rebuilt from the game's current data instead of lists of
+-- creature names. Original exposes every special enemy in AZS_UNITS; Reborn
+-- supplies bosses and guardians through their dedicated getters, while its
+-- world anchors identify visible elites, guardians and bosses exactly.
 local liveKind = {}
-local guardians = {}              -- [name] = the max health of each one alive
-local guardiansSeen = ""
-local liveUpdated
+local liveRefreshAt = -1
 local kindsVersion = 0
 
 local function Field(entry, name, index)
@@ -245,59 +199,95 @@ local function Field(entry, name, index)
 	return entry[index]
 end
 
-local function RefreshLiveKinds()
-	if not AZS_UNITS or AZS_UNITS_UPDATED == liveUpdated then
+-- Add a name only when the live data agrees on its kind. A name shared by
+-- different kinds stays ambiguous; never let insertion order choose its kind.
+local function AddLiveKind(list, name, kind)
+	if not name or not kind then
 		return
 	end
-	liveUpdated = AZS_UNITS_UPDATED
-	local changed = false
-	local found, seen = {}, ""
-	for index = 1, table.getn(AZS_UNITS) do
-		local unit = AZS_UNITS[index]
-		local name = Field(unit, "name", 3)
-		local kind = Field(unit, "kind", 1)
-		if name and kind == "guardian" then
-			local most = tonumber(Field(unit, "hpm", 5)) or 0
-			found[name] = found[name] or {}
-			table.insert(found[name], most)
-			seen = seen..name..most..";"
-		elseif name and not kindByName[name] then
-			kind = (kind == "final" or kind == "boss") and kind or "elite"
-			if liveKind[name] ~= kind then
-				liveKind[name] = kind
-				changed = true
+	if list[name] and list[name] ~= kind then
+		list[name] = "mixed"
+	else
+		list[name] = kind
+	end
+end
+
+local function SameKinds(left, right)
+	for name, kind in pairs(left) do
+		if right[name] ~= kind then
+			return false
+		end
+	end
+	for name, kind in pairs(right) do
+		if left[name] ~= kind then
+			return false
+		end
+	end
+	return true
+end
+
+local function RefreshLiveKinds()
+	-- Refresh four times a second, in step with the world-anchor catalog. This
+	-- also avoids depending on a particular *_UPDATED global being present.
+	local now = GetTime()
+	if now - liveRefreshAt < READ_EVERY then
+		return
+	end
+	liveRefreshAt = now
+	local found = {}
+	local reborn = AZS_GetWorldAnchors and AZS_ProjectWorldAnchors
+
+	if reborn then
+		-- Reborn's dedicated lists have stable spawn IDs and names. AZS_UNITS
+		-- is not its complete Elite/Guardian catalog, so do not use it here.
+		if AZS_GetBosses then
+			local ok, bosses = pcall(AZS_GetBosses)
+			if ok and type(bosses) == "table" then
+				for index = 1, table.getn(bosses) do
+					local boss = bosses[index]
+					local isFinal = boss.final == true or boss.final == 1
+					AddLiveKind(found, boss.name, isFinal and "final" or "boss")
+				end
+			end
+		end
+		if AZS_GetGuardians then
+			local ok, guardians = pcall(AZS_GetGuardians)
+			if ok and type(guardians) == "table" then
+				for index = 1, table.getn(guardians) do
+					AddLiveKind(found, guardians[index].name, "guardian")
+				end
+			end
+		end
+	else
+		-- Original's AZS_UNITS is the complete live special-enemy list:
+		-- { kind, id, name, hp, hpm, state }. No zone/name catalog is needed.
+		if type(AZS_UNITS) == "table" then
+			for index = 1, table.getn(AZS_UNITS) do
+				local unit = AZS_UNITS[index]
+				local name = Field(unit, "name", 3)
+				local kind = KIND_OF[Field(unit, "kind", 1) or ""]
+				if kind == "elite" or kind == "guardian" or kind == "boss" or kind == "final" then
+					AddLiveKind(found, name, kind)
+				end
 			end
 		end
 	end
-	if seen ~= guardiansSeen then
-		guardians, guardiansSeen = found, seen
-		changed = true
-	end
-	if changed then
+
+	if not SameKinds(liveKind, found) then
+		liveKind = found
 		kindsVersion = kindsVersion + 1
 	end
 end
 
--- An enemy's kind by its name, and its max health when the client knows it
--- (most): a guardian the game lists, by its health against an elite of the
--- same name.
-local function Classify(name, most)
+-- An enemy's fallback kind by its name. Do not infer a guardian from health:
+-- Reborn guardians are the same creature type as their ordinary elites, so
+-- their maximum health can be identical. A world anchor supplies the exact
+-- kind for every visible enemy; AZS_UnitKind supplies it for the target.
+local function Classify(name)
 	if not name then
 		return "normal"
 	end
-	local named = kindByName[name] or liveKind[name]
-	local lair = guardians[name]
-	if lair then
-		for index = 1, table.getn(lair) do
-			if most and math.abs(most - lair[index]) <= 1 then
-				return "guardian"
-			end
-		end
-		if not named then
-			return "guardian"
-		end
-	end
-	return named or "normal"
+	return (liveKind[name] ~= "mixed" and liveKind[name]) or "normal"
 end
 
 local function Settings()
@@ -391,8 +381,16 @@ local function ReadAnchors()
 	anchors, named = found, kinds
 end
 
--- Each anchor on the screen claims the nearest plate of its name, one plate
--- each, in WorldFrame's units (the plates are its children).
+-- Same-name guardians and elites cannot be separated by their health or
+-- creature template. Match by name, then let the anchor's own kind label the
+-- plate selected by its projected position. Elite unit IDs remain optional.
+local function CanMatchAnchor(overlay, anchor)
+	return overlay.lastName == anchor.name
+end
+
+-- Match each on-screen world anchor to one plate of its name and kind. Reuse a recent
+-- anchor-ID match first, then a unit-ID match, before resolving the remaining
+-- same-name plates by their globally nearest screen-position pairs.
 local function Claim()
 	local count = table.getn(anchors)
 	if count == 0 or count > 256 or shownCount == 0 then
@@ -407,29 +405,112 @@ local function Claim()
 	if not entries then
 		return
 	end
-	local world, now, taken = WorldFrame:GetEffectiveScale(), GetTime(), {}
+	local world, now = WorldFrame:GetEffectiveScale(), GetTime()
+	local taken, matched, spots = {}, {}, {}
+
+	-- Cache valid projected positions once; all comparisons use WorldFrame units.
 	for index = 1, count do
-		local spot, anchor = entries[index], anchors[index]
-		if spot and spot.state == "onScreen" and spot.x then
-			local best, bestFar
+		local spot = entries[index]
+		if spot and spot.state == "onScreen" and spot.x and spot.y then
+			spots[index] = { x = spot.x, y = spot.y }
+		end
+	end
+
+	-- Preserve recent assignments by stable anchor ID before considering proximity.
+	-- The anchor's kind is kept with the assignment, even when names are shared.
+	for index = 1, count do
+		local anchor, spot = anchors[index], spots[index]
+		if spot then
 			for each = 1, shownCount do
 				local overlay = visible[each]
-				if overlay.lastName == anchor.name and not taken[overlay] then
+				if not taken[overlay] and CanMatchAnchor(overlay, anchor)
+						and overlay.claimAnchorId == anchor.id
+						and (not anchor.unit or overlay.unit == anchor.unit)
+						and overlay.claimAt and now - overlay.claimAt < CLAIM_LASTS then
 					local x, y = overlay.plate:GetCenter()
-					if x then
+					if x and y then
 						local scale = overlay.plate:GetEffectiveScale() / world
 						local dx, dy = x * scale - spot.x, y * scale - spot.y
-						local far = dx * dx + dy * dy
-						if far <= NEAR * NEAR and (not bestFar or far < bestFar) then
-							best, bestFar = overlay, far
+						if dx * dx + dy * dy <= NEAR * NEAR then
+							taken[overlay], matched[index] = true, true
+							overlay.claim, overlay.claimName, overlay.claimAt, overlay.unit = anchor.kind, anchor.name, now, anchor.unit
+							overlay.lastAnchorKind = anchor.kind -- Keep the last confirmed kind across brief claim gaps.
+							overlay.claimAnchorId = anchor.id
+							break
 						end
 					end
 				end
 			end
-			if best then
-				taken[best] = true
-				best.claim, best.claimName, best.claimAt, best.unit = anchor.kind, anchor.name, now, anchor.unit
+		end
+	end
+
+	-- If an anchor ID changes but its unit ID remains stable, retain that match.
+	-- Elite unit IDs may be absent, so this is only an additional fallback.
+	for index = 1, count do
+		local anchor, spot = anchors[index], spots[index]
+		if spot and not matched[index] and anchor.unit then
+			for each = 1, shownCount do
+				local overlay = visible[each]
+				if not taken[overlay] and CanMatchAnchor(overlay, anchor)
+						and overlay.unit == anchor.unit and overlay.claimAt
+						and now - overlay.claimAt < CLAIM_LASTS then
+					local x, y = overlay.plate:GetCenter()
+					if x and y then
+						local scale = overlay.plate:GetEffectiveScale() / world
+						local dx, dy = x * scale - spot.x, y * scale - spot.y
+						if dx * dx + dy * dy <= NEAR * NEAR then
+							taken[overlay], matched[index] = true, true
+							overlay.claim, overlay.claimName, overlay.claimAt, overlay.unit = anchor.kind, anchor.name, now, anchor.unit
+							overlay.lastAnchorKind = anchor.kind -- Keep the last confirmed kind across brief claim gaps.
+							overlay.claimAnchorId = anchor.id
+							break
+						end
+					end
+				end
 			end
+		end
+	end
+
+	-- Resolve new or unmatched anchors by taking the closest eligible pair
+	-- globally, rather than letting anchor-list order decide who gets a plate.
+	-- Same-name anchors share the available plates by their nearest projected positions.
+	local candidates = {}
+	for index = 1, count do
+		local anchor, spot = anchors[index], spots[index]
+		if spot and not matched[index] then
+			for each = 1, shownCount do
+				local overlay = visible[each]
+				if not taken[overlay] and CanMatchAnchor(overlay, anchor) then
+					local x, y = overlay.plate:GetCenter()
+					if x and y then
+						local scale = overlay.plate:GetEffectiveScale() / world
+						local dx, dy = x * scale - spot.x, y * scale - spot.y
+						local distance = dx * dx + dy * dy
+						if distance <= NEAR * NEAR then
+							table.insert(candidates, { distance = distance, anchor = index, plate = overlay, plateIndex = each })
+						end
+					end
+				end
+			end
+		end
+	end
+	table.sort(candidates, function(left, right)
+		if left.distance == right.distance then
+			if left.anchor == right.anchor then
+				return left.plateIndex < right.plateIndex
+			end
+			return left.anchor < right.anchor
+		end
+		return left.distance < right.distance
+	end)
+	for index = 1, table.getn(candidates) do
+		local candidate = candidates[index]
+		local anchor, overlay = anchors[candidate.anchor], candidate.plate
+		if not matched[candidate.anchor] and not taken[overlay] then
+			taken[overlay], matched[candidate.anchor] = true, true
+			overlay.claim, overlay.claimName, overlay.claimAt, overlay.unit = anchor.kind, anchor.name, now, anchor.unit
+			overlay.lastAnchorKind = anchor.kind -- Keep the last confirmed kind across brief claim gaps.
+			overlay.claimAnchorId = anchor.id
 		end
 	end
 end
@@ -674,34 +755,108 @@ local function DebuffArt(art)
 	return art ~= "" and art or "Interface\\Icons\\INV_Misc_QuestionMark"
 end
 
+-- Resolve a Reborn enemy's ID even when its world anchor has no unitId.
+-- Match both name and kind, and only accept a unique ID: same-name enemies
+-- must never inherit one another's debuffs.
+local function RebornUnitId(overlay)
+	if not (AZS_GetWorldAnchors and AZS_ProjectWorldAnchors) then
+		return nil
+	end
+
+	local wantedName, wantedKind = overlay.lastName, overlay.kind
+	if not wantedName or not INSIDE_KINDS[wantedKind] then
+		return nil
+	end
+
+	local found = {}
+
+	local function AddRecords(records, forcedKind)
+		if type(records) ~= "table" then
+			return
+		end
+
+		for _, record in pairs(records) do
+			if type(record) == "table" then
+				local name = Field(record, "name", 3)
+				local kind = forcedKind or Field(record, "kind", 1)
+				local id = Field(record, "id", 2)
+
+				if forcedKind == "boss" and (record.final == true or record.final == 1) then
+					kind = "final"
+				else
+					kind = KIND_OF[kind or ""] or kind
+				end
+
+				if name == wantedName and kind == wantedKind and id ~= nil then
+					found[tostring(id)] = id
+				end
+			end
+		end
+	end
+
+	-- The main live unit list supplies IDs for bosses and other tracked units.
+	if SurvivorUI_Units then
+		local ok, units = pcall(SurvivorUI_Units)
+		if ok then
+			AddRecords(units)
+		end
+	end
+
+	-- Reborn keeps these records in dedicated lists as well.
+	if AZS_GetGuardians then
+		local ok, guardians = pcall(AZS_GetGuardians)
+		if ok then
+			AddRecords(guardians, "guardian")
+		end
+	end
+
+	if AZS_GetBosses then
+		local ok, bosses = pcall(AZS_GetBosses)
+		if ok then
+			AddRecords(bosses, "boss")
+		end
+	end
+
+	local id, count
+	count = 0
+	for _, candidate in pairs(found) do
+		id = candidate
+		count = count + 1
+	end
+
+	if count == 1 then
+		return id
+	end
+	return nil
+end
 
 local function InsideList(overlay, isTarget)
-	-- Prefer the anchor's unit ID, which works for bosses and guardians
-	-- that expose one through AZS_GetWorldAnchors.
-	local unit = overlay.unit
+	-- Prefer a current world-anchor ID.
+	local unit
+	if overlay.unit and overlay.claimName == overlay.lastName then
+		unit = overlay.unit
+	end
 
-	-- Reborn's targeted boss can have no anchor unitId. Its current
-	-- target record still provides the correct ID for AZS_GetDebuffs.
+	-- Preserve the existing Reborn target-ID fallback.
 	if not unit and isTarget and AZS_TARGET then
 		unit = AZS_TARGET.id
 	end
 
-	-- Keep the existing anchor-name check for non-target plates. The
-	-- target-ID fallback is only used for the current target's plate.
-	local canReadGameDebuffs = overlay.kind ~= "elite"
-		and unit
-		and AZS_GetDebuffs
-		and (overlay.claimName == overlay.lastName or (not overlay.unit and isTarget))
+	-- Resolve non-targeted Reborn enemies from the live unit, Guardian
+	-- and Boss records when the anchor did not supply an ID.
+	if not unit then
+		unit = RebornUnitId(overlay)
+	end
 
-	if canReadGameDebuffs then
+	if unit and AZS_GetDebuffs then
 		local ok, list = pcall(AZS_GetDebuffs, tonumber(unit) or unit)
 		if ok and type(list) == "table" then
 			return list
 		end
 	end
 
-	-- Preserve the original client API fallback for the target and
-	-- mouseover, including the Original-game behavior.
+	-- Preserve the Original client API fallback for the target and
+	-- mouseover. This remains the Original path.
 	local token
 	if isTarget then
 		token = "target"
@@ -883,23 +1038,25 @@ local function IsCC(icon, spell, name)
 end
 
 local function Controlled(overlay, isTarget)
-	-- Keep the existing Reborn unit lookup for plates with a confirmed unit ID.
+	-- Reborn: use the anchor ID first, then the matching target record,
+	-- then resolve the ID from the live unit/Guardian/Boss records.
 	local unitId
-	if overlay.kind ~= "elite" and INSIDE_KINDS[overlay.kind] and overlay.unit
-		and overlay.claimName == overlay.lastName and AZS_GetDebuffs then
-		unitId = tonumber(overlay.unit) or overlay.unit
-
-	-- A targeted Reborn boss or guardian may not have overlay.unit.
-	-- In that case, use the current target's ID, but only when its name
-	-- matches this plate so another enemy's debuffs cannot be attributed here.
-	elseif overlay.kind ~= "elite" and INSIDE_KINDS[overlay.kind]
-		and isTarget and AZS_GetDebuffs and AZS_TARGET
-		and AZS_TARGET.name == overlay.lastName and AZS_TARGET.id then
-		unitId = tonumber(AZS_TARGET.id) or AZS_TARGET.id
+	if overlay.kind ~= "elite" and INSIDE_KINDS[overlay.kind] then
+		if overlay.unit and overlay.claimName == overlay.lastName then
+			unitId = tonumber(overlay.unit) or overlay.unit
+		elseif isTarget and AZS_TARGET and AZS_TARGET.name == overlay.lastName
+			and AZS_TARGET.id then
+			unitId = tonumber(AZS_TARGET.id) or AZS_TARGET.id
+		else
+			local resolved = RebornUnitId(overlay)
+			if resolved then
+				unitId = tonumber(resolved) or resolved
+			end
+		end
 	end
 
 	-- Read Reborn debuffs whenever we have a valid unit ID.
-	if unitId then
+	if unitId and AZS_GetDebuffs then
 		local ok, list = pcall(AZS_GetDebuffs, unitId)
 		if ok and type(list) == "table" then
 			for index = 1, table.getn(list) do
@@ -1004,20 +1161,33 @@ local function Update(overlay, settings, hasTarget, now)
 	local stock = overlay.stock
 
 	-- The client fills a plate in over a frame or two as it hands it to
-	-- another unit: its name, then its bar's color and health. So the kind is
-	-- read again whenever any of them changes, not the name alone: a totem
-	-- read while its bar was still the last enemy's red stayed an enemy (and
-	-- hidden with the rank and file), until the game's list of units changed.
+	-- another unit: its name, then its bar's color and health. A changed name,
+	-- friendship color or maximum health marks a new occupant; discard all
+	-- identity-bound state before classifying or matching its new anchor.
 	local name = stock.name:GetText()
 	local low, high = stock.health:GetMinMaxValues()
 	local friend = IsFriend(stock) and true or false
-	if name ~= overlay.lastName or friend ~= overlay.lastFriend or high ~= overlay.lastHigh
-		or overlay.kindsVersion ~= kindsVersion then
+	local reborn = AZS_GetWorldAnchors and AZS_ProjectWorldAnchors
+	if reborn then
+		-- Anchor claims expire even when the frame keeps the same name. This
+		-- also retires the unit ID used by debuff and crowd-control lookups.
+		if overlay.claimAt and overlay.claimAt > 0 and now - overlay.claimAt >= CLAIM_LASTS then
+			overlay.claim, overlay.claimName, overlay.unit, overlay.claimAt = nil, nil, nil, 0
+			overlay.claimAnchorId = nil -- Retire anchor identity when its claim expires.
+		end
+	end
+	local occupantChanged = name ~= overlay.lastName or friend ~= overlay.lastFriend
+		or high ~= overlay.lastHigh
+	-- Reborn's pooled frames can change occupants without becoming hidden.
+	-- Original keeps its established kind-refresh behavior untouched.
+	if reborn and occupantChanged and overlay.resetOccupant then
+		overlay.resetOccupant()
+	end
+	if occupantChanged or overlay.kindsVersion ~= kindsVersion then
 		overlay.lastName, overlay.lastFriend, overlay.lastHigh = name, friend, high
 		overlay.kindsVersion = kindsVersion
 		overlay.name:SetText(name)
-		local known = low and high and high - low ~= 100 and high > 1
-		overlay.baseKind = friend and FriendKind(name) or Classify(name, known and high or nil)
+		overlay.baseKind = friend and FriendKind(name) or Classify(name)
 		overlay.color = overlay.baseKind == "party" and ClassColor(PartyClass(name)) or nil
 		overlay.painted = nil
 	end
@@ -1029,12 +1199,19 @@ local function Update(overlay, settings, hasTarget, now)
 	-- An enemy's kind: its anchor's, else the target's as the game tells it,
 	-- else its name's.
 	local kind, sure = overlay.baseKind, false
+	local ambiguousName = false
 	if not FRIEND_KINDS[kind] then
 		if overlay.claim and overlay.claimName == name and now - overlay.claimAt < CLAIM_LASTS then
 			kind, sure = overlay.claim, true
+		elseif named[name] == "mixed" then
+			-- A shared name is not evidence that this plate is a normal enemy.
+			-- Keep its last anchor-confirmed kind; a newly discovered plate uses
+			-- elite only as a temporary visual kind until its own anchor is matched.
+			kind = overlay.lastAnchorKind or overlay.kind or "elite"
+			ambiguousName = true
 		elseif isTarget and targetKind then
 			kind = targetKind
-		elseif named[name] and named[name] ~= "mixed" then
+		elseif named[name] then
 			kind = named[name]
 		end
 	end
@@ -1046,7 +1223,12 @@ local function Update(overlay, settings, hasTarget, now)
 	-- target if asked, and always as the one the boss bar under the mouse lines.
 	local switch = SWITCH[kind]
 	local shown
-	if switch then
+	if ambiguousName then
+		-- Until the anchor match is certain, never hide a same-name plate just
+		-- because its Elite/Guardian identity is temporarily unresolved.
+		shown = settings.show.elite or settings.show.guardian
+			or overlay == litOverlay or (isTarget and settings.targetPlate ~= false)
+	elseif switch then
 		shown = settings.show[switch] or overlay == litOverlay or (isTarget and settings.targetPlate ~= false)
 	else
 		shown = settings.show[kind]
@@ -1116,9 +1298,18 @@ local function Update(overlay, settings, hasTarget, now)
 end
 
 local function IsNameplate(frame)
-	local region = frame:GetRegions()
-	return region and region.GetObjectType and region:GetObjectType() == "Texture"
-		and region:GetTexture() == BORDER_TEXTURE
+	-- The stock border identifies a native nameplate, but its region order is
+	-- not a reliable discovery contract. Check every region so a valid plate
+	-- is still found if the client adds or reorders another region first.
+	local regions = { frame:GetRegions() }
+	for index = 1, table.getn(regions) do
+		local region = regions[index]
+		if region and region.GetObjectType and region:GetObjectType() == "Texture"
+				and region:GetTexture() == BORDER_TEXTURE then
+			return true
+		end
+	end
+	return false
 end
 
 local function Blank(object)
@@ -1132,34 +1323,58 @@ local function Blank(object)
 end
 
 local function SkinPlate(plate)
-	local stock = {}
-	stock.health = plate:GetChildren()
-	if not stock.health or not stock.health.GetMinMaxValues then
-		return
+	-- A frame can be seen before the client has finished filling its native
+	-- regions. Do not touch any stock art until the complete minimum structure
+	-- is present, so a later scan can safely try the same frame again.
+	if plate.survivorOverlay then
+		return true
 	end
 
-	-- Stock regions: border, glow, name, level, level icon, raid icon. The two
-	-- font strings come in that order; the raid icon is the last texture, kept.
+	local stock = {}
+	stock.health = plate:GetChildren()
+	if not stock.health or not stock.health.GetMinMaxValues or not stock.health.GetValue
+			or not stock.health.GetStatusBarColor or not stock.health.SetStatusBarTexture then
+		return false
+	end
+
+	-- Read every region first. The name font string is required; the level and
+	-- raid-mark regions are optional, but the raid mark remains the last texture.
 	local regions = { plate:GetRegions() }
 	local count = table.getn(regions)
-	if count > 0 and regions[count]:GetObjectType() == "Texture" then
-		stock.raid = regions[count]
+	if count == 0 then
+		return false
 	end
 	for index = 1, count do
 		local region = regions[index]
-		if region:GetObjectType() == "FontString" then
-			if not stock.name then
-				stock.name = region
-			else
-				stock.level = region
+		if region and region.GetObjectType then
+			local kind = region:GetObjectType()
+			if kind == "FontString" then
+				if not stock.name then
+					stock.name = region
+				else
+					stock.level = region
+				end
 			end
-			Blank(region)
-		elseif index < count then
-			Blank(region)
 		end
 	end
-	if not stock.name then
-		return
+	if not stock.name or not stock.name.GetText or not stock.name.SetWidth then
+		return false
+	end
+	if regions[count] and regions[count].GetObjectType
+			and regions[count]:GetObjectType() == "Texture" then
+		stock.raid = regions[count]
+	end
+
+	-- Only after validation is complete do we blank the native regions.
+	for index = 1, count do
+		local region = regions[index]
+		if region and region.GetObjectType then
+			if region:GetObjectType() == "FontString" then
+				Blank(region)
+			elseif index < count then
+				Blank(region)
+			end
+		end
 	end
 	stock.health:SetStatusBarTexture("")
 
@@ -1168,6 +1383,34 @@ local function SkinPlate(plate)
 	overlay.plate = plate
 	overlay.stock = stock
 	overlay.level = plate:GetFrameLevel()
+	-- Keep the reset routine on Reborn overlays only. Update() can call it
+	-- without adding another captured local to its Lua 5.0 upvalue budget.
+	if AZS_GetWorldAnchors and AZS_ProjectWorldAnchors then
+		overlay.resetOccupant = function()
+			-- Clear identity-bound state but keep the native frame and custom art.
+			overlay.claim, overlay.claimName, overlay.claimAt, overlay.unit = nil, nil, 0, nil
+			overlay.claimAnchorId = nil -- A reused frame must not inherit its previous anchor.
+			overlay.lastAnchorKind = nil -- A reused frame must not inherit its previous enemy kind.
+			overlay.lastName, overlay.lastFriend, overlay.lastHigh = nil, nil, nil
+			overlay.insideAt, overlay.inside = nil, nil
+			overlay.ccAt, overlay.ccShown = nil, nil
+			overlay.marked, overlay.drawn = nil, nil
+			overlay.across, overlay.percent, overlay.painted = nil, nil, nil
+			overlay.kind, overlay.baseKind, overlay.color = nil, nil, nil
+			overlay.kindsVersion = nil -- Force classification after a visibility reset too.
+			overlay.mark:Hide()
+			overlay.cc:Hide()
+			-- Hide both inside and outside debuff icons before the next occupant repaints them.
+			if overlay.debuffs then
+				for index = 1, PLATE_DEBUFFS do
+					if overlay.debuffs[index] then
+						overlay.debuffs[index]:Hide()
+					end
+				end
+			end
+			overlay.debuffsShown = nil
+		end
+	end
 	plate.survivorOverlay = overlay
 
 	overlay.bar = CreateFrame("Frame", nil, overlay)
@@ -1288,30 +1531,53 @@ function SurvivorPlates_HoveredPlate()
 	return hovered
 end
 
--- The game's Nameplate Layout (its 0.131): nil on a game without it.
+-- The game's newer Nameplate Layout CVar (Original): nil on older clients.
 local function Layout()
 	local known, value = pcall(GetCVar, "nameplateLayout")
 	return known and value or nil
 end
 
+-- Reborn exposes the same native choice through nameplateAllowOverlap.
+-- Read it without changing the game's own nameplate behavior.
+local function AllowOverlap()
+	local known, value = pcall(GetCVar, "nameplateAllowOverlap")
+	return known and value or nil
+end
+
+-- The checkbox exists when either game's native overlap setting is available.
+function SurvivorPlates_OverlapSettingThere()
+	return Layout() ~= nil or AllowOverlap() ~= nil
+end
+
+-- Report the active native setting, keeping Original's layout values intact.
 function SurvivorPlates_Overlapping()
-	return Layout() == "overlap"
+	local layout = Layout()
+	if layout ~= nil then
+		return layout == "overlap"
+	end
+	return AllowOverlap() == "1"
 end
 
+-- Retain the older helper name for compatibility with any existing callers.
 function SurvivorPlates_LayoutThere()
-	return Layout() ~= nil
+	return SurvivorPlates_OverlapSettingThere()
 end
 
+-- Change only the native CVar; Reborn already applies it to its nameplates.
 function SurvivorPlates_SetOverlapping(on)
-	if Layout() then
+	if Layout() ~= nil then
 		SetCVar("nameplateLayout", on and "overlap" or "stack")
+	elseif AllowOverlap() ~= nil then
+		SetCVar("nameplateAllowOverlap", on and "1" or "0")
 	end
 end
 
--- New plates only ever get appended to WorldFrame's children.
+-- The Original client discovers newly appended children; Reborn also
+-- revisits existing children because their native plate regions may lag.
 local scanned = 0
 local partyCount = 0
 local readWait, claimWait = READ_EVERY, CLAIM_EVERY
+local discoveryWait = 0
 local scanner = CreateFrame("Frame")
 scanner:SetScript("OnUpdate", function()
 	RefreshLiveKinds()
@@ -1324,28 +1590,65 @@ scanner:SetScript("OnUpdate", function()
 		kindsVersion = kindsVersion + 1
 	end
 
-	local count = WorldFrame:GetNumChildren()
-	if count ~= scanned then
-		local children = { WorldFrame:GetChildren() }
-		for index = scanned + 1, count do
-			local child = children[index]
-			if child and IsNameplate(child) then
-				SkinPlate(child)
+	-- Reborn can expose a plate before its native name and health regions are
+	-- ready. Revisit all current children there, allowing incomplete candidates
+	-- to be recognized on a later frame. Existing overlays are skipped by
+	-- SkinPlate(), so this does not skin a recycled plate twice.
+	if AZS_GetWorldAnchors and AZS_ProjectWorldAnchors then
+		-- Ten checks a second are quick enough to catch newly ready plates while
+		-- avoiding a full WorldFrame child scan on every rendered frame.
+		discoveryWait = discoveryWait + arg1
+		if discoveryWait >= CLAIM_EVERY then
+			discoveryWait = 0
+			local children = { WorldFrame:GetChildren() }
+			for index = 1, table.getn(children) do
+				local child = children[index]
+				if child and not child.survivorOverlay and IsNameplate(child) then
+					SkinPlate(child)
+				end
 			end
 		end
-		scanned = count
+	else
+		-- Keep the Original game's append-only discovery path unchanged.
+		local count = WorldFrame:GetNumChildren()
+		if count ~= scanned then
+			local children = { WorldFrame:GetChildren() }
+			for index = scanned + 1, count do
+				local child = children[index]
+				if child and IsNameplate(child) then
+					SkinPlate(child)
+				end
+			end
+			scanned = count
+		end
 	end
 
 	shownCount = 0
 	local bright = 0
 	for index = 1, table.getn(overlays) do
-		local plate = overlays[index].plate
+		local overlay = overlays[index]
+		local plate = overlay.plate
 		if plate:IsVisible() then
+			-- A hidden-to-visible transition is another sign that the client has
+			-- returned a pooled frame to service. Clear old identity before this
+			-- frame can be considered for anchor claims or target/debuff matching.
+			if AZS_GetWorldAnchors and AZS_ProjectWorldAnchors then
+				if not overlay.wasVisible then
+					if overlay.resetOccupant then
+						overlay.resetOccupant()
+					end
+					overlay.wasVisible = true
+				end
+			end
 			shownCount = shownCount + 1
-			visible[shownCount] = overlays[index]
+			visible[shownCount] = overlay
 			if plate:GetAlpha() == 1 then
 				bright = bright + 1
 			end
+		elseif AZS_GetWorldAnchors and AZS_ProjectWorldAnchors then
+			-- Remember that the native frame left Reborn's visible pool so its
+			-- next appearance starts with no stale occupant state.
+			overlay.wasVisible = nil
 		end
 	end
 	if AZS_GetWorldAnchors and AZS_ProjectWorldAnchors then

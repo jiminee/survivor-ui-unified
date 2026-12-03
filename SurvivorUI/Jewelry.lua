@@ -37,26 +37,43 @@ local function ClassName()
 	return class or "UNKNOWN", name or "?"
 end
 
--- Every class's spells, as the game offers them: a legendary amulet names one,
--- and so its class. Matched without case, spaces or marks ("Multi-Shot").
-local CLASS_SPELLS = {
-	WARRIOR = { "Cleave", "Whirlwind", "Thunder Clap", "Mortal Strike", "Execute", "Demoralizing Shout", "Battle Shout", "Bloodthirst", "Rend", "Shield Slam", "Bloodrage" },
-	PALADIN = { "Consecration", "Exorcism", "Hammer Of Wrath", "Holy Shock", "Holy Wrath", "Judgement", "Hammer Of Justice", "Holy Light", "Divine Shield", "Holy Shield", "Redemption" },
-	HUNTER = { "Auto Shot", "Arcane Shot", "Multi Shot", "Serpent Sting", "Volley", "Kill Command", "Concussive Shot", "Aimed Shot", "Immolation Trap", "Frost Trap", "Hunter's Mark" },
-	ROGUE = { "Sinister Strike", "Eviscerate", "Blade Flurry", "Rupture", "Kidney Shot", "Gouge", "Ghostly Strike", "Adrenaline Rush", "Backstab", "Slice And Dice", "Seal Fate" },
-	PRIEST = { "Smite", "Shadow Word: Pain", "Mind Blast", "Holy Nova", "Power Word: Shield", "Renew", "Holy Fire", "Mind Flay", "Psychic Scream", "Devouring Plague", "Lightwell" },
-	SHAMAN = { "Lightning Bolt", "Chain Lightning", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Shield", "Magma Totem", "Searing Totem", "Fire Nova", "Healing Wave", "Stormstrike", "Rockbiter Weapon" },
-	MAGE = { "Fireball", "Frostbolt", "Arcane Missiles", "Frost Nova", "Arcane Explosion", "Blizzard", "Flamestrike", "Fire Blast", "Cone Of Cold", "Blast Wave", "Pyroblast", "Ice Barrier", "Polymorph" },
-	WARLOCK = { "Shadow Bolt", "Corruption", "Immolate", "Curse Of Agony", "Rain Of Fire", "Hellfire", "Death Coil", "Searing Pain", "Drain Life", "Fear", "Soul Fire" },
-	DRUID = { "Wrath", "Moonfire", "Starfire", "Hurricane", "Insect Swarm", "Entangling Roots", "Rejuvenation", "Regrowth", "Thorns", "Swipe", "Faerie Fire", "Shred" },
+-- Detect Reborn using the shared edition check.
+local function IsReborn()
+    return type(AZS) == "table" and type(AZS.On) == "function"
+end
+
+-- Cache the edition for the jewelry module's initial catalog selection.
+local REBORN = IsReborn()
+
+-- Select the jewelry catalog loaded for this game edition.
+-- The Original catalog remains the fallback for the existing behavior.
+local JEWELRY_DATA = REBORN and SurvivorUI_JEWELRY_REBORN or SurvivorUI_JEWELRY
+
+-- Keep the Original spell list intact.
+-- These names identify the class-specific legendary amulets in Original.
+local ORIGINAL_CLASS_SPELLS = {
+    WARRIOR = { "Cleave", "Whirlwind", "Thunder Clap", "Mortal Strike", "Execute", "Demoralizing Shout", "Battle Shout", "Bloodthirst", "Rend", "Shield Slam", "Bloodrage" },
+    PALADIN = { "Consecration", "Exorcism", "Hammer Of Wrath", "Holy Shock", "Holy Wrath", "Judgement", "Hammer Of Justice", "Holy Light", "Divine Shield", "Holy Shield", "Redemption" },
+    HUNTER = { "Auto Shot", "Arcane Shot", "Multi Shot", "Serpent Sting", "Volley", "Kill Command", "Concussive Shot", "Aimed Shot", "Immolation Trap", "Frost Trap", "Hunter's Mark" },
+    ROGUE = { "Sinister Strike", "Eviscerate", "Blade Flurry", "Rupture", "Kidney Shot", "Gouge", "Ghostly Strike", "Adrenaline Rush", "Backstab", "Slice And Dice", "Seal Fate" },
+    PRIEST = { "Smite", "Shadow Word: Pain", "Mind Blast", "Holy Nova", "Power Word: Shield", "Renew", "Holy Fire", "Mind Flay", "Psychic Scream", "Devouring Plague", "Lightwell" },
+    SHAMAN = { "Lightning Bolt", "Chain Lightning", "Earth Shock", "Flame Shock", "Frost Shock", "Lightning Shield", "Magma Totem", "Searing Totem", "Fire Nova", "Healing Wave", "Stormstrike", "Rockbiter Weapon" },
+    MAGE = { "Fireball", "Frostbolt", "Arcane Missiles", "Frost Nova", "Arcane Explosion", "Blizzard", "Flamestrike", "Fire Blast", "Cone Of Cold", "Blast Wave", "Pyroblast", "Ice Barrier", "Polymorph" },
+    WARLOCK = { "Shadow Bolt", "Corruption", "Immolate", "Curse Of Agony", "Rain Of Fire", "Hellfire", "Death Coil", "Searing Pain", "Drain Life", "Fear", "Soul Fire" },
+    DRUID = { "Wrath", "Moonfire", "Starfire", "Hurricane", "Insect Swarm", "Entangling Roots", "Rejuvenation", "Regrowth", "Thorns", "Swipe", "Faerie Fire", "Shred" },
 }
 
--- The common pieces there are to find, for every class (the game's codex):
--- the legendary amulets are one per spell of a class, above. The Star of
--- Mystaria is a trinket since the game's 0.111 (JewelryData.lua): 16 amulets
--- and 14 trinkets, not 17 and 13 ("14 / 13", and "1 more to find" with every
--- amulet found).
-local COMMON_TOTALS = { Neck = 16, Ring = 9, Trinket = 14 }
+-- Reborn provides its own authoritative spell list, including all 12 classes.
+-- Original continues using the spell list defined above.
+local CLASS_SPELLS = REBORN and JEWELRY_DATA.ClassSpells or ORIGINAL_CLASS_SPELLS
+
+-- The number of common pieces listed in each edition's jewelry catalog.
+-- Class-specific legendary amulets are counted separately from these totals.
+local COMMON_TOTALS = REBORN and JEWELRY_DATA.totals or {
+    Neck = 16,
+    Ring = 9,
+    Trinket = 14,
+}
 
 local function Plain(text)
 	return string.gsub(string.lower(text or ""), "[^%a]", "")
@@ -78,7 +95,8 @@ end
 -- "Amulet: Spell"; a few carry no spell in their name ("Winter's Embrace"),
 -- and tell it in their lines alone.
 local function CodexNeck(base)
-	local codex = SurvivorUI_JEWELRY and SurvivorUI_JEWELRY.Neck
+	-- Check the selected edition's ordinary amulet catalog.
+	local codex = JEWELRY_DATA and JEWELRY_DATA.Neck
 	if not codex then
 		return true
 	end
@@ -372,11 +390,18 @@ end
 
 local unified = false
 
--- This character's class book.
--- The one book. The books kept by class (v2.8) and by character (before it)
--- join it once, their legendary amulets marked with their class.
+-- Return the collection belonging to the active game edition.
+-- Reborn has its own book and never merges with Original's saved data.
 local function Book()
 	local books = Books()
+
+	if REBORN then
+		-- Create the Reborn collection when it does not exist yet.
+		books.reborn = books.reborn or { items = {} }
+		books.reborn.items = books.reborn.items or {}
+		return books.reborn
+	end
+	-- Original keeps its existing migration and shared collection behavior.
 	if not books.shared then
 		books.shared = { items = {} }
 		for class, book in pairs(books.classes) do
@@ -389,6 +414,7 @@ local function Book()
 		end
 		books.classes = {}
 	end
+	-- Migrate the older per-character collection into Original's shared book.
 	if SurvivorUIJewelry and SurvivorUIJewelry.items then
 		local class = ClassName()
 		for base, old in pairs(SurvivorUIJewelry.items) do
@@ -399,7 +425,7 @@ local function Book()
 		end
 		SurvivorUIJewelry.items = nil
 	end
-	-- Once a session, once the words to read them by are loaded.
+	-- Unify Original item names once the English lookup is available.
 	if not unified and SurvivorUI_English then
 		unified = true
 		Unify(books.shared)
@@ -410,8 +436,13 @@ end
 -- /sui collection reset, or the options' Jewelry tab: everything found is
 -- forgotten, for every class and account on this game; asked first in the
 -- addon's one box (Confirm.lua), the word forget typed, the pieces counted.
+-- Forget only the collection belonging to the active game edition.
 local function Forget()
-	Books().shared = { items = {} }
+	if REBORN then
+		Books().reborn = { items = {} }
+	else
+		Books().shared = { items = {} }
+	end
 	if SurvivorUIJewelryPanel and SurvivorUIJewelryPanel:IsShown() then
 		SurvivorUIJewelryPanel.Draw()
 	end
@@ -468,7 +499,6 @@ local firstLook = true          -- the pieces worn at login were found before
 local function English(name)
 	return SurvivorUI_English and SurvivorUI_English(name) or name
 end
-
 
 local function Record(slot, link)
 	local _, _, color, name = string.find(link, "|cff(%x%x%x%x%x%x).-%[(.-)%]")
@@ -575,7 +605,9 @@ end
 
 local bases = {}                -- [slot] = the base name worn there
 
-local function Look()
+
+-- Original: read the jewelry equipped in the player's inventory slots.
+local function LookOriginal()
 	for slot in pairs(SLOTS) do
 		local link = GetInventoryItemLink and GetInventoryItemLink("player", slot)
 		if link ~= worn[slot] then
@@ -586,8 +618,9 @@ local function Look()
 					-- Not read yet: looked at again in two seconds.
 					worn[slot] = nil
 				end
-				-- A piece new to its slot (not an upgrade of the one there) is
-				-- one more found; not those already worn at login.
+
+				-- A piece new to its slot (not an upgrade of the one there)
+				-- is one more found; not those already worn at login.
 				local item = base and Book().items[base]
 				if item and base ~= bases[slot] and (not firstLook or item.found == 0) then
 					item.found = item.found + 1
@@ -598,9 +631,264 @@ local function Look()
 			end
 		end
 	end
+
 	firstLook = false
+
 	if SurvivorUIJewelryPanel and SurvivorUIJewelryPanel:IsShown() then
 		SurvivorUIJewelryPanel.Draw()
+	end
+end
+
+-- Reborn: build a lookup from its stable bonus keys to the catalog entries.
+-- This lets upgrades update an existing item instead of creating duplicates.
+local REBORN_BY_KEY = {}
+local REBORN_BY_NAME = {}
+local REBORN_SLOT = {
+	-- Reborn calls neck jewelry "amulet" in its live gear table.
+	amulet = "Neck",
+	neck = "Neck",
+
+	-- Rings and trinkets keep their own slot names.
+	ring = "Ring",
+	trinket = "Trinket",
+}
+
+if REBORN and JEWELRY_DATA then
+	for _, slot in pairs({ "Neck", "Ring", "Trinket" }) do
+		for index = 1, table.getn(JEWELRY_DATA[slot] or {}) do
+			local spec = JEWELRY_DATA[slot][index]
+			local entry = {
+				name = spec[1],
+				slot = slot,
+				spec = spec,
+			}
+			-- The equipped gear table identifies jewelry by its stable bonus key.
+			if spec.key then REBORN_BY_KEY[spec.key] = entry end
+			-- Card offers identify jewelry by its displayed name.
+			REBORN_BY_NAME[Plain(spec[1])] = entry
+		end
+	end
+end
+
+-- Reborn: identify the spell granted by a class-specific legendary amulet.
+-- Most amulet names end with ": Spell Name"; a few identify the spell
+-- only in their descriptive text.
+local function RebornAmuletSpell(gear, class)
+	local name = English(gear.name or "")
+	local _, _, suffix = string.find(name, ":%s*(.+)$")
+	local spell
+	if suffix then spell = SpellIn({ suffix }, class) end
+	if not spell then
+		local description = EnglishLine(gear.text or "")
+		spell = SpellIn({ description }, class)
+	end
+	return spell
+end
+
+-- Reborn: read the current gear snapshot supplied by the game.
+-- The bonus key identifies the item; changes to its values are observations.
+local function LookReborn()
+	if type(AZS_GEAR) ~= "table" then return end
+
+	local book = Book()
+	local changed = false
+
+	-- One-time cleanup: earlier Reborn observations came from equipped
+	-- totals, not the individual card upgrades. Keep discovery and quality
+	-- information, but clear those unreliable ring and trinket bonus ranges.
+	if not book.rebornCardStatsVersion then
+		for _, item in pairs(book.items) do
+			if item.slot == "Ring" or item.slot == "Trinket" then
+				item.stats = {}
+			end
+		end
+		book.rebornCardStatsVersion = 1
+		changed = true
+	end
+
+	-- Clear the Reborn worn markers before rebuilding them from this snapshot.
+	for key in pairs(bases) do
+		if type(key) == "string" and string.find(key, "^reborn_") then
+			bases[key] = nil
+		end
+	end
+
+	for index, gear in pairs(AZS_GEAR) do
+		if type(gear) == "table" then
+			local catalog = REBORN_BY_KEY[gear.bonus]
+			local slot = REBORN_SLOT[string.lower(gear.slot or "")]
+
+			-- Class-specific legendary amulets are not part of the ordinary
+			-- jewelry catalog. Identify them by the spell they grant.
+			if slot == "Neck" and tonumber(gear.rarity) == 4 and not CodexNeck(English(gear.name or "")) then
+				local spell = RebornAmuletSpell(gear, ClassName())
+				if spell then
+					local base = English(gear.name or "")
+					local item = book.items[base]
+
+					if not item then
+						item = {
+							slot = "Neck",
+							found = 0,
+							ranks = {},
+							stats = {},
+							first = time(),
+						}
+						book.items[base] = item
+						changed = true
+					end
+
+					local signature = tostring(gear.rarity or "")
+						.."|"..tostring(gear.amount or "")
+						.."|"..tostring(gear.text or "")
+
+					if item.rebornSeen ~= signature then
+						if not item.rebornSeen then
+							item.found = math.max(item.found or 0, 1)
+						end
+						item.rebornSeen = signature
+						changed = true
+					end
+
+					item.slot = "Neck"
+					item.spell = spell
+					item.class = SpellClass(spell) or ClassName()
+					item.quality = 5
+					item.color = "ff8000"
+					item.bonus = gear.bonus
+					item.amount = gear.amount
+					item.texture = gear.icon or item.texture
+					item.last = time()
+					item.text = gear.text
+
+					-- Record the amulet's actual Reborn effect values from its description.
+					-- Use a separate signature so an existing discovery is parsed too.
+					local statsSignature = tostring(gear.text or "")
+					if item.rebornStatsSeen ~= statsSignature then
+						item.stats = item.stats or {}
+						local description = EnglishLine(statsSignature)
+						local pattern, values, unit = Bonus(description)
+						if pattern then
+							local key = Key(pattern)
+							local stat
+							for each = 1, table.getn(item.stats) do
+								if Key(item.stats[each].pattern) == key then
+									stat = item.stats[each]
+									break
+								end
+							end
+							if not stat then
+								stat = {
+									pattern = pattern,
+									unit = unit,
+									ranks = {},
+									tag = SurvivorUI_StatOf
+										and SurvivorUI_StatOf(description) or nil,
+								}
+								table.insert(item.stats, stat)
+							elseif string.len(pattern) > string.len(stat.pattern) then
+								stat.pattern = pattern
+							end
+							Note(stat, values)
+						end
+						item.rebornStatsSeen = statsSignature
+						changed = true
+					end
+					bases["reborn_"..tostring(index)] = base
+				end
+			end
+
+			-- Ordinary catalog jewelry continues through its existing path.
+			if catalog and slot then
+				local base = catalog.name
+				local item = book.items[base]
+				local isNew = not item
+
+				-- Create a separate saved entry for a newly discovered piece.
+				if isNew then
+					item = {
+						slot = slot,
+						found = 0,
+						ranks = {},
+						stats = {},
+						first = time(),
+					}
+					book.items[base] = item
+					changed = true
+				end
+
+				-- Build a signature from the live values to avoid counting
+				-- every two-second scan as another discovery.
+				-- Reborn reports rarity from 0 to 4; the collection uses 1 to 5.
+				local rarityIndex
+				if tonumber(gear.rarity) then
+					rarityIndex = math.max(1, math.min(5, tonumber(gear.rarity) + 1))
+				end
+
+				-- The equipped item's rarity is its current quality, not
+				-- the rarity of the card that produced its latest upgrade.
+				local signature = tostring(gear.rarity or "")
+					.."|"..tostring(gear.amount or "")
+					.."|"..tostring(gear.text or "")
+
+				local newObservation = item.rebornSeen ~= signature
+
+				if newObservation then
+					-- Count the first sighting of an already-equipped item.
+					-- Further discoveries and upgrades are counted by the card hook.
+					if not item.rebornSeen then
+						item.found = math.max(item.found or 0, 1)
+					end
+					item.rebornSeen = signature
+					changed = true
+				end
+
+				-- Keep the catalog slot and latest live item details.
+				item.slot = slot
+				item.bonus = gear.bonus
+				item.amount = gear.amount
+				item.text = gear.text
+				-- Keep the highest rarity encountered for the collection row's color.
+				if rarityIndex then
+					item.quality = math.max(item.quality or 0, rarityIndex)
+				else
+					item.quality = item.quality or 1
+				end
+				-- Reborn's icon field is a short icon name; Piece() will
+				-- normalize it into a full texture path when displaying it.
+				item.texture = gear.icon or catalog.spec.icon or item.texture
+
+				-- Keep the highest rarity seen for the collection color.
+				local qualityColors = {
+					[1] = "ffffff",
+					[2] = "1eff00",
+					[3] = "0070dd",
+					[4] = "a335ee",
+					[5] = "ff8000",
+				}
+				local color = qualityColors[item.quality]
+				if color then
+					item.color = color
+				end
+				item.last = time()
+				-- Use a unique marker for every entry; Reborn can have
+				-- multiple rings or trinkets in the same slot category.
+				bases["reborn_"..tostring(index)] = base
+			end
+		end
+	end
+	-- Redraw when the collection has new information.
+	if changed and SurvivorUIJewelryPanel and SurvivorUIJewelryPanel:IsShown() then
+		SurvivorUIJewelryPanel.Draw()
+	end
+end
+
+-- Route the existing callers to the scanner for the active edition.
+local function Look()
+	if REBORN then
+		LookReborn()
+	else
+		LookOriginal()
 	end
 end
 
@@ -609,6 +897,171 @@ end
 local function Enabled()
 	return not (SurvivorUIDB and SurvivorUIDB.jewelry == false)
 end
+
+-- Reborn: record the actual jewelry card selected by the player.
+-- Card rarity is 0-4; the collection uses 1-5.
+-- For an upgrade, card.effect contains the increase, not the before/after totals.
+local lastRebornOffer
+local lastRebornIndex
+
+local function RecordRebornCard(card, offer, index)
+	if not REBORN or not Enabled() or type(card) ~= "table" then
+		return
+	end
+
+	-- This collector currently handles rings and trinkets.
+	-- Class-specific amulets remain a separate lookup task.
+	local slot = REBORN_SLOT[string.lower(card.slot or "")]
+	if slot ~= "Ring" and slot ~= "Trinket" then
+		return
+	end
+
+	-- These are not individual jewelry pieces.
+	if card.mode == "gold" or card.mode == "empower" then
+		return
+	end
+
+	-- Match the card's displayed name to the Reborn jewelry catalog.
+	local catalog = REBORN_BY_NAME[Plain(English(card.name or ""))]
+	if not catalog or catalog.slot ~= slot then
+		return
+	end
+
+	-- A single offer can only produce one selection. Avoid recording
+	-- the same card twice if the selection function is called again.
+	if offer == lastRebornOffer and index == lastRebornIndex then
+		return
+	end
+
+	lastRebornOffer = offer
+	lastRebornIndex = index
+
+	local book = Book()
+	local item = book.items[catalog.name]
+	local isNew = not item
+
+	if not item then
+		item = {
+			slot = slot,
+			found = 0,
+			ranks = {},
+			stats = {},
+			first = time(),
+		}
+		book.items[catalog.name] = item
+	end
+
+	item.slot = slot
+	item.found = (item.found or 0) + 1
+	item.ranks = item.ranks or {}
+	item.stats = item.stats or {}
+	item.bonus = catalog.spec.key or item.bonus
+	item.last = time()
+
+	if card.icon and card.icon ~= "" then
+		item.texture = card.icon
+	end
+
+	-- Convert the card's zero-based rarity to the collection's 1-5 index.
+	local rarityIndex
+	if tonumber(card.rarity) then
+		rarityIndex = math.max(1, math.min(5, tonumber(card.rarity) + 1))
+	end
+
+	-- A new piece has this card's own quality. An upgrade card does not:
+	-- its rarity must never replace the item's highest existing quality.
+	if card.mode ~= "grow" and rarityIndex then
+		item.quality = math.max(item.quality or 0, rarityIndex)
+
+		local qualityColors = {
+			[1] = "ffffff",
+			[2] = "1eff00",
+			[3] = "0070dd",
+			[4] = "a335ee",
+			[5] = "ff8000",
+		}
+
+		local color = qualityColors[item.quality]
+		if color then
+			item.color = color
+		end
+	end
+
+	-- The card's effect is the actual increase for an upgrade.
+	-- Its detail field is the before/after comparison and is deliberately
+	-- not used here, so totals cannot be mistaken for upgrade amounts.
+	for part in string.gfind(card.effect or "", "([^,]+)") do
+		local description = string.gsub(part, "^%s+", "")
+		description = EnglishLine(description)
+
+		local pattern, values, unit = Bonus(description)
+		if pattern then
+			local key = Key(pattern)
+			local stat
+
+			for each = 1, table.getn(item.stats) do
+				if Key(item.stats[each].pattern) == key then
+					stat = item.stats[each]
+					break
+				end
+			end
+
+			if not stat then
+				stat = {
+					pattern = pattern,
+					unit = unit,
+					ranks = {},
+					tag = SurvivorUI_StatOf
+						and SurvivorUI_StatOf(description) or nil,
+				}
+				table.insert(item.stats, stat)
+			elseif string.len(pattern) > string.len(stat.pattern) then
+				stat.pattern = pattern
+			end
+
+			-- Overall range: combine the actual increases from all rarities.
+			Note(stat, values)
+
+			-- Rarity breakdown: record this increase under the card's rarity.
+			if rarityIndex then
+				stat.ranks[rarityIndex] = stat.ranks[rarityIndex] or {}
+				Note(stat.ranks[rarityIndex], values)
+			end
+		end
+	end
+
+	if SurvivorUIJewelryPanel and SurvivorUIJewelryPanel:IsShown() then
+		SurvivorUIJewelryPanel.Draw()
+	end
+end
+
+-- AZS_PickCard is the selection function used by both mouse and keyboard picks.
+-- Capture the offer before the game processes the selection and closes the hand.
+local rebornPickWrapper
+
+local function InstallRebornPickHook()
+	if not REBORN or type(AZS_PickCard) ~= "function" then return false end
+	if AZS_PickCard == rebornPickWrapper then return true end
+
+	local original = AZS_PickCard
+	rebornPickWrapper = function(index)
+		local offer = AZS_CARDS
+		if type(offer) == "table" and offer.kind == "jewel" then
+			local card = offer.cards and offer.cards[index]
+			if type(card) == "table" then
+				RecordRebornCard(card, offer, index)
+			end
+		end
+		return original(index)
+	end
+	AZS_PickCard = rebornPickWrapper
+
+	return true
+end
+
+-- Usually the game has defined this function before SurvivorUI loads.
+-- Try once now; the scanner below retries if it was not available yet.
+InstallRebornPickHook()
 
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -624,9 +1077,11 @@ end)
 local elapsed = 0
 watcher:SetScript("OnUpdate", function()
 	elapsed = elapsed + arg1
-	if elapsed >= 2 and Enabled() then
+	if elapsed >= 2 then
 		elapsed = 0
-		Look()
+		-- Reinstall if the game or another addon replaced the selection function.
+		if REBORN and AZS_PickCard ~= rebornPickWrapper then InstallRebornPickHook() end
+		if Enabled() then Look() end
 	end
 end)
 
@@ -905,20 +1360,140 @@ local function ShowTip(row)
 		GameTooltip:AddLine(SurvivorUI_T(entry.slot == "Neck" and "Amulet" or entry.slot), 0.7, 0.7, 0.7)
 	end
 	if item then
-		GameTooltip:AddLine(SurvivorUI_TF(item.found == 1 and "Found {1} time, the values seen:" or "Found {1} times, the values seen:", item.found), 0.7, 0.7, 0.7)
-		for each = 1, table.getn(item.stats) do
-			local stat = item.stats[each]
-			-- Each number as the lowest and highest seen.
-			local index = 0
-			local text = string.gsub(stat.pattern, "#", function()
-				index = index + 1
-				local seen = stat.values and stat.values[index]
-				if seen then
-					return Range(seen.min, seen.max, "")
+		if REBORN then
+			-- Rings and trinkets show both their overall observed values
+			-- and the separate observations recorded for each rarity.
+			if item.slot == "Ring" or item.slot == "Trinket" then
+				-- First show the overall range, combining observations from all rarities.
+				GameTooltip:AddLine(
+					SurvivorUI_TF(
+						item.found == 1 and "Found {1} time, the values seen:"
+							or "Found {1} times, the values seen:",
+						item.found or 1
+					),
+					0.7, 0.7, 0.7
+				)
+
+				-- Display the overall min-max range for each bonus.
+				for each = 1, table.getn(item.stats or {}) do
+					local stat = item.stats[each]
+					local index = 0
+					local text = string.gsub(stat.pattern, "#", function()
+						index = index + 1
+						local seen = stat.values and stat.values[index]
+						if seen then
+							return Range(seen.min, seen.max, "")
+						end
+						return Range(stat.min or 0, stat.max or 0, "")
+					end)
+					GameTooltip:AddLine("  "..text, 0.3, 1, 0.4, 1)
 				end
-				return Range(stat.min or 0, stat.max or 0, "")
-			end)
-			GameTooltip:AddLine("  "..text, 0.3, 1, 0.4, 1)
+				-- Add a little separation before the rarity-specific breakdown.
+				GameTooltip:AddLine(" ")
+				GameTooltip:AddLine(
+					SurvivorUI_T("Observed values by rarity:"),
+					0.7, 0.7, 0.7
+				)
+
+				-- Each rarity is shown only when the player has encountered it.
+				-- Use two columns, matching the Original tooltip layout.
+				for rarity = 1, 5 do
+					local hasValues = false
+					-- Check whether at least one bonus was observed at this rarity.
+					for each = 1, table.getn(item.stats or {}) do
+						local stat = item.stats[each]
+						if stat.ranks and stat.ranks[rarity] then
+							hasValues = true
+							break
+						end
+					end
+					if hasValues then
+						local c = RARITY_COLORS[rarity]
+						local first = true
+						-- Show each observed bonus on the right of its rarity label.
+						for each = 1, table.getn(item.stats or {}) do
+							local stat = item.stats[each]
+							local seen = stat.ranks and stat.ranks[rarity]
+							if seen then
+								local index = 0
+								local valueText = string.gsub(stat.pattern, "#", function()
+									index = index + 1
+									local value = seen.values and seen.values[index]
+									if value then
+										return Range(value.min, value.max, "")
+									end
+									return Range(seen.min or 0, seen.max or 0, "")
+								end)
+								GameTooltip:AddDoubleLine(
+									first and SurvivorUI_T(RARITY_NAMES[rarity]) or "",
+									"  "..valueText,
+									c[1], c[2], c[3],
+									0.3, 1, 0.4
+								)
+								first = false
+							end
+						end
+					end
+				end
+			else
+				-- Amulets retain their overall observed values; their rarity
+				-- is not treated as a five-tier progression here.
+				GameTooltip:AddLine(
+					SurvivorUI_TF(
+						item.found == 1 and "Found {1} time, the values seen:"
+							or "Found {1} times, the values seen:",
+						item.found or 1
+					),
+					0.7, 0.7, 0.7
+				)
+				for each = 1, table.getn(item.stats or {}) do
+					local stat = item.stats[each]
+					local index = 0
+					local remaining = stat.pattern
+					-- Split the combined legendary effect at each middle dot.
+					while remaining and remaining ~= "" do
+						local separator = string.find(remaining, "·", 1, true)
+						local part
+						if separator then
+							part = string.sub(remaining, 1, separator - 1)
+							remaining = string.sub(remaining, separator + string.len("·"))
+						else
+							part = remaining
+							remaining = nil
+						end
+						part = string.gsub(part, "#", function()
+							index = index + 1
+							local seen = stat.values and stat.values[index]
+							if seen then
+								return Range(seen.min, seen.max, "")
+							end
+							return Range(stat.min or 0, stat.max or 0, "")
+						end)
+						part = string.gsub(part, "^%s+", "")
+						part = string.gsub(part, "%s+$", "")
+						if part ~= "" then
+							GameTooltip:AddLine("  "..part, 0.3, 1, 0.4, 1)
+						end
+					end
+				end
+			end
+		else
+			-- Original retains its existing historical bonus display.
+			GameTooltip:AddLine(SurvivorUI_TF(item.found == 1 and "Found {1} time, the values seen:" or "Found {1} times, the values seen:", item.found), 0.7, 0.7, 0.7)
+			for each = 1, table.getn(item.stats) do
+				local stat = item.stats[each]
+				-- Each number as the lowest and highest seen.
+				local index = 0
+				local text = string.gsub(stat.pattern, "#", function()
+					index = index + 1
+					local seen = stat.values and stat.values[index]
+					if seen then
+						return Range(seen.min, seen.max, "")
+					end
+					return Range(stat.min or 0, stat.max or 0, "")
+				end)
+				GameTooltip:AddLine("  "..text, 0.3, 1, 0.4, 1)
+			end
 		end
 	else
 		GameTooltip:AddLine(SurvivorUI_T("Not found yet"), 0.55, 0.55, 0.6)
@@ -927,6 +1502,7 @@ local function ShowTip(row)
 	-- amulet's own.
 	local codex = entry.codex
 	if codex and codex.byRarity then
+		-- Original rings and trinkets: show their rarity-specific bonuses.
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(SurvivorUI_T("A new one, by rarity"), 1, 0.82, 0)
 		for index = 1, 5 do
@@ -936,7 +1512,117 @@ local function ShowTip(row)
 				GameTooltip:AddDoubleLine(SurvivorUI_T(RARITY_NAMES[index]), value, c[1], c[2], c[3], 0.9, 0.9, 0.9)
 			end
 		end
+	elseif codex and codex.reborn then
+		-- Reborn items: display their structured catalog metadata.
+		local spec = codex.reborn
+		GameTooltip:AddLine(" ")
+
+		-- Only display rarity when the catalog provides it as a string.
+		-- Some jewelry entries may use a table in this position instead.
+		local rarityName
+		if type(spec.rarity) == "string" then
+			rarityName = spec.rarity
+		elseif type(spec[2]) == "string" then
+			rarityName = spec[2]
+		end
+		if rarityName then
+			local rarity = string.upper(string.sub(rarityName, 1, 1))..string.sub(rarityName, 2)
+			local rarityIndex = RARITY_INDEX[rarity] or 1
+			local c = RARITY_COLORS[rarityIndex]
+			GameTooltip:AddLine(SurvivorUI_T(rarity), c[1], c[2], c[3])
+		end
+		-- Stats whose catalog values are fractions are displayed as percentages.
+		local percentStats = {
+			damage = true,
+			cooldown = true,
+			luck = true,
+			gold = true,
+			crit = true,
+			max_health = true,
+			reduction = true,
+			speed = true,
+			lifesteal = true,
+			echo = true,
+			crit_damage = true,
+		}
+		-- Make catalog keys readable without changing their stored values.
+		local function Label(key)
+			local label = string.gsub(key, "_", " ")
+			return string.upper(string.sub(label, 1, 1))..string.sub(label, 2)
+		end
+		-- Format a catalog value according to its stat type.
+		local function ValueText(key, value)
+			if type(value) ~= "number" then
+				return tostring(value)
+			end
+			if percentStats[key] then
+				return string.format("%g%%", value * 100)
+			end
+			return tostring(value)
+		end
+		-- Show the amulet's growth value.
+		if type(spec.growth) == "number" then
+			GameTooltip:AddDoubleLine(
+				SurvivorUI_T("Growth"),
+				string.format("%g%%", spec.growth * 100),
+				0.8, 0.8, 0.8, 0.9, 0.9, 0.9
+			)
+		end
+		-- Show each ordinary effect with a readable stat label.
+		for index = 1, table.getn(spec.effects or {}) do
+			local effect = spec.effects[index]
+			if effect and effect.stat ~= nil and effect.value ~= nil then
+				GameTooltip:AddDoubleLine(
+					"  "..SurvivorUI_T(Label(effect.stat)),
+					ValueText(effect.stat, effect.value),
+					0.9, 0.9, 0.9, 0.9, 0.9, 0.9
+				)
+			end
+		end
+		-- Special effects can be either a named string or a keyed value table.
+		if type(spec.special) == "string" then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(SurvivorUI_T("Special effect"), 1, 0.82, 0)
+			GameTooltip:AddLine("  "..SurvivorUI_T(Label(spec.special)), 0.9, 0.9, 0.9)
+		elseif type(spec.special) == "table" then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(SurvivorUI_T("Special effects"), 1, 0.82, 0)
+			for key, value in pairs(spec.special) do
+				GameTooltip:AddDoubleLine(
+					"  "..SurvivorUI_T(Label(key)),
+					ValueText(key, value),
+					0.9, 0.9, 0.9, 0.9, 0.9, 0.9
+				)
+			end
+		end
+		-- Show restrictions only when the catalog defines them.
+		if spec.classes and table.getn(spec.classes) > 0 then
+			local classes = {}
+			for index = 1, table.getn(spec.classes) do
+				table.insert(classes, Label(spec.classes[index]))
+			end
+			GameTooltip:AddDoubleLine(
+				SurvivorUI_T("Classes"),
+				table.concat(classes, ", "),
+				0.7, 0.7, 0.7, 0.9, 0.9, 0.9
+			)
+		end
+		if spec.world then
+			GameTooltip:AddDoubleLine(
+				SurvivorUI_T("World"),
+				Label(spec.world),
+				0.7, 0.7, 0.7, 0.9, 0.9, 0.9
+			)
+		end
+		if spec.needs then
+			GameTooltip:AddDoubleLine(
+				SurvivorUI_T("Requirement"),
+				Label(spec.needs),
+				0.7, 0.7, 0.7, 0.9, 0.9, 0.9
+			)
+		end
 	elseif codex and codex.bonuses then
+		-- Original amulets: keep their existing rarity and bonus display.
 		GameTooltip:AddLine(" ")
 		local c = RARITY_COLORS[RARITY_INDEX[codex.rarity] or 1]
 		GameTooltip:AddLine(SurvivorUI_TF("{1} amulet", SurvivorUI_T(codex.rarity)), c[1], c[2], c[3])
@@ -1020,20 +1706,40 @@ local function Row(index)
 	return row
 end
 
--- The class's own icon, for its title: the character creation's class icons.
-local CLASS_ICONS = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes"
-local CLASS_ICON_COORDS = {
-	WARRIOR = { 0, 0.25, 0, 0.25 }, MAGE = { 0.25, 0.49609375, 0, 0.25 },
-	ROGUE = { 0.49609375, 0.7421875, 0, 0.25 }, DRUID = { 0.7421875, 0.98828125, 0, 0.25 },
-	HUNTER = { 0, 0.25, 0.25, 0.5 }, SHAMAN = { 0.25, 0.49609375, 0.25, 0.5 },
-	PRIEST = { 0.49609375, 0.7421875, 0.25, 0.5 }, WARLOCK = { 0.7421875, 0.98828125, 0.25, 0.5 },
+-- Original's character-creation class-icon atlas and coordinates.
+local ORIGINAL_CLASS_ICONS = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Classes"
+local ORIGINAL_CLASS_ICON_COORDS = {
+	WARRIOR = { 0, 0.25, 0, 0.25 },
+	MAGE = { 0.25, 0.49609375, 0, 0.25 },
+	ROGUE = { 0.49609375, 0.7421875, 0, 0.25 },
+	DRUID = { 0.7421875, 0.98828125, 0, 0.25 },
+	HUNTER = { 0, 0.25, 0.25, 0.5 },
+	SHAMAN = { 0.25, 0.49609375, 0.25, 0.5 },
+	PRIEST = { 0.49609375, 0.7421875, 0.25, 0.5 },
+	WARLOCK = { 0.7421875, 0.98828125, 0.25, 0.5 },
 	PALADIN = { 0, 0.25, 0.5, 0.75 },
 }
 
--- The class's icon for other windows (the last runs): the texture and the
--- class's part of it.
+-- Reborn uses the standard circular class-icon atlas and its own
+-- CLASS_ICON_TCOORDS table, extended by Compat.lua.
+local REBORN_CLASS_ICONS = "Interface\\TargetingFrame\\UI-Classes-Circles"
+
+-- Return the correct texture and coordinates for the current game.
 function SurvivorUI_ClassIcon(class)
-	return CLASS_ICONS, class and CLASS_ICON_COORDS[class]
+	if not class then
+		return ORIGINAL_CLASS_ICONS, nil
+	end
+
+	-- Reborn is identified by the presence of its ability API.
+	if REBORN then
+		local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[string.upper(class)]
+		if coords then
+			return REBORN_CLASS_ICONS, coords
+		end
+	end
+
+	-- Original retains its existing character-creation icons.
+	return ORIGINAL_CLASS_ICONS, ORIGINAL_CLASS_ICON_COORDS[string.upper(class)]
 end
 
 -- A group's title: its name, the count found, a bar of it under the line.
@@ -1044,12 +1750,16 @@ local function Header(row, label, color, found, total, worn, slots, class)
 	row.wash:SetVertexColor(0, 0, 0, 0)
 	row.edge:SetVertexColor(0, 0, 0, 0)
 	row.icon:Hide()
-	local coords = class and CLASS_ICON_COORDS[class]
+	-- Get the class icon texture and coordinates for the current edition.
+	local iconTexture, coords
+	if class then
+		iconTexture, coords = SurvivorUI_ClassIcon(class)
+	end
 	-- "Shaman Amulets - 0/1", white on the group's bar; found, right. The
 	-- class's own with its icon first.
 	row.name:ClearAllPoints()
 	if coords then
-		row.icon:SetTexture(CLASS_ICONS)
+		row.icon:SetTexture(iconTexture)
 		row.icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
 		row.icon:SetVertexColor(1, 1, 1)
 		row.icon:Show()
@@ -1073,6 +1783,14 @@ local function Header(row, label, color, found, total, worn, slots, class)
 	row.bar:Show()
 	row.bar:SetVertexColor(color[1], color[2], color[3], 0.75)
 	row.bar:SetWidth(math.max(1, COLUMN * (total > 0 and math.min(1, found / total) or 0)))
+end
+
+-- Convert a short Reborn icon name into the texture path WoW expects.
+-- Already complete paths are kept unchanged for Original and spell icons.
+local function JewelryIconPath(icon)
+	if type(icon) ~= "string" or icon == "" then return nil end
+	if string.find(icon, "^Interface\\") then return icon end
+	return "Interface\\Icons\\"..icon
 end
 
 -- A piece: found (in its quality's color) or still to find (faint).
@@ -1106,8 +1824,12 @@ local function Piece(row, entry)
 		row.edge:SetVertexColor(r, g, b, 1)
 		-- A piece with no icon of its own (one written in, never worn here): a
 		-- class amulet shows its spell's.
-		local icon = item.texture or (entry.spell and SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(entry.spell))
-		row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+		-- Prefer the icon recorded from the live item, then its catalog icon.
+		local catalogIcon = entry.codex and entry.codex.reborn
+			and entry.codex.reborn.icon
+		local icon = item.texture or catalogIcon
+			or (entry.spell and SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(entry.spell))
+		row.icon:SetTexture(JewelryIconPath(icon) or "Interface\\Icons\\INV_Misc_QuestionMark")
 		row.icon:SetVertexColor(1, 1, 1)
 		row.name:SetTextColor(1, 1, 1)
 	elseif entry.classColor then
@@ -1121,12 +1843,44 @@ local function Piece(row, entry)
 		row.icon:SetVertexColor(0.55, 0.55, 0.55)
 		row.name:SetTextColor(0.35 + c[1] * 0.4, 0.35 + c[2] * 0.4, 0.35 + c[3] * 0.4)
 	else
-		row.color = { 0.7, 0.7, 0.75 }
-		row.wash:SetVertexColor(0.5, 0.5, 0.55, 0.06)
-		row.edge:SetVertexColor(0.4, 0.4, 0.45, 0.5)
-		row.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
-		row.icon:SetVertexColor(0.4, 0.4, 0.4)
-		row.name:SetTextColor(0.5, 0.5, 0.55)
+		-- Undiscovered Reborn pieces still have their catalog icons and
+		-- rarity, even though the player has not found them yet.
+		local spec = entry.codex and entry.codex.reborn
+		if REBORN and spec then
+			local rarityName = spec.rarity or spec[2]
+			local rarityIndex = RARITY_INDEX[rarityName] or 1
+			local rarityColor = RARITY_COLORS[rarityIndex]
+			local icon = JewelryIconPath(spec.icon)
+
+			row.color = { rarityColor[1], rarityColor[2], rarityColor[3] }
+			row.wash:SetVertexColor(
+				rarityColor[1] * 0.5,
+				rarityColor[2] * 0.5,
+				rarityColor[3] * 0.5,
+				0.06
+			)
+			row.edge:SetVertexColor(
+				rarityColor[1],
+				rarityColor[2],
+				rarityColor[3],
+				0.5
+			)
+			row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+			row.icon:SetVertexColor(0.4, 0.4, 0.4)
+			row.name:SetTextColor(
+				0.5 + rarityColor[1] * 0.3,
+				0.5 + rarityColor[2] * 0.3,
+				0.5 + rarityColor[3] * 0.3
+			)
+		else
+			-- Original's existing undiscovered-item appearance is unchanged.
+			row.color = { 0.7, 0.7, 0.75 }
+			row.wash:SetVertexColor(0.5, 0.5, 0.55, 0.06)
+			row.edge:SetVertexColor(0.4, 0.4, 0.45, 0.5)
+			row.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
+			row.icon:SetVertexColor(0.4, 0.4, 0.4)
+			row.name:SetTextColor(0.5, 0.5, 0.55)
+		end
 	end
 end
 
@@ -1150,15 +1904,22 @@ end
 
 local GROUP_LABELS = { Neck = "Amulets", Ring = "Rings", Trinket = "Trinkets" }
 
-
 -- A slot's group: the pieces found, those the codex names still to find, and
 -- how many more it does not name.
 local function Group(list, slot, foundItems, wornNow, slots)
-	local codex = SurvivorUI_JEWELRY and SurvivorUI_JEWELRY[slot] or {}
+	-- Read the jewelry catalog selected for the current game edition.
+	local codex = JEWELRY_DATA and JEWELRY_DATA[slot] or {}
 	local known, entries, taken = {}, {}, {}
 	for index = 1, table.getn(codex) do
 		local spec = codex[index]
-		local data = slot == "Neck" and { rarity = spec[2], bonuses = spec[3] } or { byRarity = spec[2] }
+		-- Keep Reborn's structured catalog metadata available to the tooltip.
+		-- Original continues using its existing rarity and bonus fields.
+		local data
+		if REBORN then
+			data = { reborn = spec }
+		else
+			data = slot == "Neck" and { rarity = spec[2], bonuses = spec[3] } or { byRarity = spec[2] }
+		end
 		known[Plain(spec[1])] = { name = spec[1], data = data }
 	end
 	-- The found ones: what is worn now first, to see at a glance, then the
@@ -1341,18 +2102,29 @@ end
 -- collection opens and closes with it, set right beside it. From the minimap
 -- button, on its own, where it was left.
 
+-- Use the correct character pane for the active game edition.
+-- Reborn's AZSInspect remains the controller with either pane appearance.
+local function CharacterPane()
+	return getglobal(REBORN and "AZSInspect" or "SurvivorUICharacter")
+end
+
 local function WithPane()
 	return SurvivorUIDB and SurvivorUIDB.jewelryWithPane
 end
 
 local function Dock()
-	local pane = getglobal("SurvivorUICharacter")
+	local pane = CharacterPane()
 	if not pane then
 		return
 	end
+
+	-- Reborn: dock beyond the Stats Pane, not the center pane.
+	-- Fall back to the main pane if the Stats Pane is unavailable.
+	local anchor = REBORN and getglobal("AZSInspectStats") or pane
+	anchor = anchor or pane
+
 	panel:ClearAllPoints()
-	panel:SetPoint("TOPLEFT", pane, "TOPRIGHT", 8, 0)
-	-- In front with the character window.
+	panel:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 1, 0)
 	panel:SetFrameStrata("HIGH")
 end
 
@@ -1403,7 +2175,7 @@ end
 function SurvivorUI_SetJewelryWithPane(on)
 	SurvivorUIDB = SurvivorUIDB or {}
 	SurvivorUIDB.jewelryWithPane = on and true or false
-	local pane = getglobal("SurvivorUICharacter")
+	local pane = CharacterPane()
 	if pane and pane:IsVisible() then
 		if on then
 			docked = true
@@ -1498,7 +2270,7 @@ paneWatch:SetScript("OnUpdate", function()
 	elseif paneButton and not paneButton:IsShown() then
 		paneButton:Show()
 	end
-	local characterPane = getglobal("SurvivorUICharacter")
+	local characterPane = CharacterPane()
 	local shown = characterPane and characterPane:IsVisible() and true or false
 	if shown == paneShown then
 		return

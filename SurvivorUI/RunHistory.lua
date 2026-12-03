@@ -46,8 +46,23 @@ local function History()
 	-- its class (by its English name; the race and the name stay as saved).
 	if not db.historyClassKeys then
 		db.historyClassKeys = true
-		local KEYS = { Warrior = "WARRIOR", Paladin = "PALADIN", Hunter = "HUNTER", Rogue = "ROGUE", Priest = "PRIEST",
-			Shaman = "SHAMAN", Mage = "MAGE", Warlock = "WARLOCK", Druid = "DRUID" }
+		local KEYS = {
+			-- Original classes.
+			Warrior = "WARRIOR",
+			Paladin = "PALADIN",
+			Hunter = "HUNTER",
+			Rogue = "ROGUE",
+			Priest = "PRIEST",
+			Shaman = "SHAMAN",
+			Mage = "MAGE",
+			Warlock = "WARLOCK",
+			Druid = "DRUID",
+
+			-- Reborn classes.
+			["Death Knight"] = "DEATHKNIGHT",
+			["Demon Hunter"] = "DEMONHUNTER",
+			Monk = "MONK",
+		}
 		for index = 1, table.getn(db.runHistory) do
 			local record = db.runHistory[index]
 			local key = type(record) == "table" and KEYS[record.class or ""]

@@ -1,190 +1,152 @@
-# Azeroth Survivors Reborn — Reference Data
+# Azeroth Survivors Reborn Data
 
-This directory contains official JSON reference data published by **Azeroth Survivors Reborn**.
+This directory contains the Reborn game data used by SurvivorUI.
 
-The files describe the game's classes, spells, talents, equipment, legendary effects, stat caps, set bonuses, and zones. They serve as reference data for SurvivorUI development, enhanced tooltips, stat calculations, equipment information, and other addon features.
+The JSON files are sourced from the official Azeroth Survivors Reborn data API. They provide structured information about classes, spells, talents, equipment, legendary effects, set bonuses, zones, and other game data.
 
-These files describe game content and mechanics. They do not contain a particular player's inventory, equipped items, talent selections, or current run state.
+## Data Snapshot
 
-## Data source
+| Detail | Value |
+|---|---|
+| **Last updated** | November 28, 2026 |
+| **Game version** | 0.8.3 |
+| **Official content revision** | `969baea2970bcf57` |
+| **Primary data files** | 9, plus `index.json` |
+| **Localization files** | 11 |
 
-**Official data directory:**  
+The game version indicates the version this data update is intended to correspond to. The content revision identifies the official API snapshot used. The date above describes the data snapshot, not the date this README was last edited.
+
+## Directory Structure
+
+```text
+data/reborn/
+├── README.md
+├── index.json
+├── classes.json
+├── spells.json
+├── talents.json
+├── jewelry.json
+├── amulets.json
+├── legends.json
+├── caps.json
+├── set_bonuses.json
+├── zones.json
+└── i18n/
+    ├── deDE.json
+    ├── esES.json
+    ├── frFR.json
+    ├── itIT.json
+    ├── jaJP.json
+    ├── koKR.json
+    ├── plPL.json
+    ├── ptBR.json
+    ├── ruRU.json
+    ├── trTR.json
+    └── zhCN.json
+```
+
+The `i18n/` directory contains the official localization data currently published by the API.
+
+## Data Files
+
+| File | Contents |
+|---|---|
+| `index.json` | Data manifest and content revision information |
+| `classes.json` | Class definitions and related information |
+| `spells.json` | Spell and ability definitions |
+| `talents.json` | Talent definitions and talent tree information |
+| `jewelry.json` | Jewelry item definitions |
+| `amulets.json` | Amulet item definitions |
+| `legends.json` | Legendary item definitions |
+| `caps.json` | Game caps and related limits |
+| `set_bonuses.json` | Equipment set bonuses |
+| `zones.json` | Zone definitions and associated data |
+
+## Localization
+
+The `i18n/` directory contains the official localized data files currently included in this repository:
+
+| File | Language |
+|---|---|
+| `deDE.json` | German |
+| `esES.json` | Spanish |
+| `frFR.json` | French |
+| `itIT.json` | Italian |
+| `jaJP.json` | Japanese |
+| `koKR.json` | Korean |
+| `plPL.json` | Polish |
+| `ptBR.json` | Brazilian Portuguese |
+| `ruRU.json` | Russian |
+| `trTR.json` | Turkish |
+| `zhCN.json` | Simplified Chinese |
+
+These files are published separately from the primary data files. Add newly published localization files when updating the snapshot, while preserving the API's language-code filenames.
+
+## Official Data API
+
+The official data API is available at:
+
 https://azreborn.com/data/v1/
 
-**Official documentation:**  
+The API documentation is available at:
+
 https://azreborn.com/guides/data-api
 
-**Data index:**  
-https://azreborn.com/data/v1/index.json
+The content reference documentation is available at:
 
-The official index describes the available data files, record counts, file sizes, fields, and content revision. Its revision value can be used to detect when the published data has changed.
+https://azreborn.com/guides/content-reference
 
-## Repository contents
+The `index.json` file provides information about the published data, including a content revision identifier.
 
-This directory contains the following 10 official JSON files:
+### Content Revision
 
-| File | Description | Intended use |
-|---|---|---|
-| `index.json` | Index of published data files, including record counts, sizes, fields, and content revision. | Discover available data and detect updates. |
-| `classes.json` | Class identifiers, names, colors, playable races, starting health and damage modifiers, and spell lists. | Class identification and class-specific features. |
-| `spells.json` | Spell definitions across all classes, including spell IDs, icons, school masks, base damage, cooldowns, and range. | Spell identification and enhanced ability tooltips. |
-| `talents.json` | Talent definitions for every class, including talent trees, ranks, descriptions, values, prerequisites, and exclusive groups. | Talent descriptions, rank limits, and talent-based calculations. |
-| `jewelry.json` | Ring and trinket definitions and their effects. | Equipment descriptions and jewelry-related effects. |
-| `amulets.json` | Amulet definitions, rarity, class availability, rank-one effect values, and growth information. | Amulet descriptions and rank-dependent effect calculations. |
-| `legends.json` | Legendary amulet definitions associated with individual spells, including their effects and growth information. | Spell-specific legendary effects and enhanced tooltips. |
-| `caps.json` | Hero stat limits, including cooldown reduction, critical strike chance, damage reduction, echo, and haste, along with talents that can raise those limits. | Stat-cap calculations and accurate stat displays. |
-| `set_bonuses.json` | Equipment set bonuses, including class restrictions, set tier, required piece count, and bonus descriptions. | Set-bonus identification and equipment-related effects. |
-| `zones.json` | Zone definitions in menu order, including difficulty factors and associated bosses. | Zone identification and run-tracking features. |
+The content revision changes when published data changes.
 
-## How these files are used
+Comparing the local `index.json` revision against the official revision is a convenient way to determine whether the local data snapshot may be outdated.
 
-Together, these files provide a shared reference for SurvivorUI and other community tools.
+A changed revision does not necessarily mean every individual data file has changed. Individual files should still be compared before replacing local copies.
 
-Examples include:
+## Updating the Data
 
-- Identifying a spell by its internal key or game spell ID.
-- Displaying official spell and talent descriptions.
-- Determining the maximum rank of a talent.
-- Identifying talent prerequisites and mutually exclusive choices.
-- Looking up jewelry and amulet effects.
-- Calculating amulet values at higher ranks.
-- Identifying legendary effects associated with specific spells.
-- Checking stat caps and talents that increase those caps.
-- Identifying equipment set bonuses and their requirements.
-- Associating zones with their difficulty factors and bosses.
+The following procedure can be used to update the local data snapshot.
 
-### Base values versus live values
+1. Download the official JSON files from the Reborn data API.
+2. Keep the original directory structure, including the `i18n/` directory.
+3. Compare the downloaded files against the existing local files.
+4. Review changes before replacing the local copies.
+5. Copy updated JSON contents into the corresponding files in this directory.
+6. Add newly published localization files when appropriate.
+7. Update the Data Snapshot section above with the new data date, game version, and official content revision.
+8. Review the resulting Git diff to verify the changes.
 
-Published reference data is not necessarily the final value displayed or experienced during a run.
+When updating files manually in VS Code, the contents of each downloaded JSON file can be copied directly into its matching local file.
 
-For example, spell damage, cooldowns, and range are published as base values. The game can modify them through hero level, upgrade cards, jewelry, talents, and character stats.
+Keep a backup or use Git to preserve the previous data snapshot before replacing files.
 
-Similarly, talent descriptions may contain placeholders such as `{v}`. These represent values that must be interpreted using the talent's published value and the ranks invested.
+### Important: Game Version Compatibility
 
-Tools that need accurate live values should use the appropriate runtime data or apply the game's documented modifier rules rather than treating JSON values as final combat values.
+The official API may publish data ahead of the currently available game version.
 
-### Amulet rank scaling
+New items, abilities, zones, or other definitions may therefore appear in the API before they are obtainable in-game.
 
-The amulet files include rank-one effect values and growth information.
+A newer API revision should not automatically be interpreted as data corresponding exactly to the currently installed game version.
 
-Amulet effects can change as their rank increases. The official documentation describes the scaling rules, including special cases for certain legendary amulets.
+Review significant changes before incorporating them into a release intended for a particular game version.
 
-Do not assume every effect scales in the same way. Refer to the official documentation when implementing rank-dependent calculations.
+## JSON Data and Lua Files
 
-### Equipment and set bonuses
+The JSON files are the source data published by the official API.
 
-The jewelry, amulet, legendary, and set-bonus files describe available equipment and its published effects.
+Some SurvivorUI Lua files may be generated from specific JSON files. For example:
 
-These definitions can be used to identify equipment effects and explain their intended behavior. They do not establish which items a player currently owns or has equipped.
+- `SurvivorUI/TalentTreesReborn.lua` is generated from `talents.json`.
 
-For live equipment calculations, combine these definitions with the game's runtime equipment and stat information.
+Not every JSON file necessarily has a corresponding generated Lua file. Do not assume that every API data file is consumed directly by the addon.
 
-## How to acquire or update the files
+Do not create or update Lua files simply because a JSON file has changed. First verify that the Lua file exists, that it is generated from that source, and that the changed fields are represented in its output.
 
-All 10 files can be obtained directly from the official public data directory:
-
-https://azreborn.com/data/v1/
-
-To obtain a file:
-
-1. Open the official data directory.
-2. Open the desired JSON file.
-3. Save the response using the exact filename.
-4. Place the file in this repository's `data/reborn/` directory.
-
-Direct file URLs:
-
-- [index.json](https://azreborn.com/data/v1/index.json)
-- [classes.json](https://azreborn.com/data/v1/classes.json)
-- [spells.json](https://azreborn.com/data/v1/spells.json)
-- [talents.json](https://azreborn.com/data/v1/talents.json)
-- [jewelry.json](https://azreborn.com/data/v1/jewelry.json)
-- [amulets.json](https://azreborn.com/data/v1/amulets.json)
-- [legends.json](https://azreborn.com/data/v1/legends.json)
-- [caps.json](https://azreborn.com/data/v1/caps.json)
-- [set_bonuses.json](https://azreborn.com/data/v1/set_bonuses.json)
-- [zones.json](https://azreborn.com/data/v1/zones.json)
-
-The files are public reference data. They do not need to be unlocked or acquired through gameplay.
-
-## Updating and maintenance
-
-These files should be treated as snapshots of the official published data, not permanent definitions.
-
-When the game receives updates, the official JSON files may change to reflect new content or balance changes.
-
-Recommended update procedure:
-
-1. Check the official `index.json`.
-2. Compare its content revision with the revision used for the current local data.
-3. If the revision has changed, retrieve the updated JSON files.
-4. Review changes to existing records and any newly added records.
-5. Update this directory while preserving the official filenames.
-6. Record the update date and source revision in the repository history.
-
-The official API documents that the `index.json` content revision changes when any published file changes. Published files are cached for approximately one hour.
-
-Within the official `v1` schema, new fields and files may be added. Breaking schema changes are handled through a new version rather than silently removing or renaming existing fields.
-
-## Data interpretation notes
-
-- Names and descriptions are published in English.
-- The official API provides separate localization files for supported languages.
-- Class references in other files use the class `key` from `classes.json`.
-- Spell references use the spell `key` from `spells.json`.
-- A `null` value represents a field that does not apply.
-- Spell school values use the 3.3.5a school mask.
-- Icons are published as icon filenames and can be resolved through the WoW icon CDN.
-- Legendary amulets are associated with spells; they are not interchangeable with the regular amulet entries.
-- The official data describes available game content, not a particular player's inventory, equipment, talent selections, or current run.
-
-For detailed interpretation rules, consult the official Data Files documentation before implementing calculations.
-
-## Repository contents and upload history
-
-**Repository location:** `data/reborn/`
-
-All 10 JSON reference files in this directory are treated as having been uploaded together on **November 18, 2026**.
-
-| File | Upload date |
-|---|---|
-| `index.json` | November 18, 2026 |
-| `classes.json` | November 18, 2026 |
-| `spells.json` | November 18, 2026 |
-| `talents.json` | November 18, 2026 |
-| `jewelry.json` | November 18, 2026 |
-| `amulets.json` | November 18, 2026 |
-| `legends.json` | November 18, 2026 |
-| `caps.json` | November 18, 2026 |
-| `set_bonuses.json` | November 18, 2026 |
-| `zones.json` | November 18, 2026 |
-
-**Upload date:** November 18, 2026  
-**Source:** Official Azeroth Survivors Reborn Data API  
-**Source URL:** https://azreborn.com/data/v1/
-
-The upload date refers to this repository's recorded data snapshot, not necessarily the original publication date of each file by the game developers.
-
-## Intended use in SurvivorUI
-
-This data directory provides the official reference information needed to develop more accurate SurvivorUI features.
-
-Potential applications include:
-
-- Enhanced spell and talent tooltips.
-- Accurate talent rank and prerequisite information.
-- Spell damage and cooldown reference values.
-- Equipment and jewelry descriptions.
-- Legendary amulet effect descriptions.
-- Set-bonus information.
-- Stat-cap awareness.
-- Zone and boss identification.
-- Cross-referencing official definitions with live runtime values.
-
-Whenever possible, official definitions should be cross-referenced with live game data to account for upgrades, talents, equipment, and other dynamic modifiers.
+For generated Lua files, preserve the expected structure and formatting used by SurvivorUI.
 
 ---
 
-**Primary reference:** https://azreborn.com/guides/data-api  
-**Data source:** https://azreborn.com/data/v1/  
-**Repository:** https://github.com/jiminee/survivor-ui-unified
+*This README describes the organization and maintenance of the Reborn data files included with SurvivorUI.*

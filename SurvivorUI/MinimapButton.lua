@@ -331,28 +331,40 @@ local switches = {}
 
 -- No Spell Effects: on (effects drawn) unless "1".
 local function EffectsOn()
-	return GetCVar("noSpellEffects") ~= "1"
+    if AZS and AZS.On then return tonumber(GetCVar("azsCombatFxLimit")) ~= 4 end
+    return GetCVar("noSpellEffects") ~= "1"
 end
 
 -- The sound effects' volume: on above nothing.
 local function SoundOn()
-	return (tonumber(GetCVar("SoundVolume")) or 1) > 0
+    if AZS and AZS.On then return tonumber(GetCVar("Sound_EnableSFX")) ~= 0 end
+    return (tonumber(GetCVar("SoundVolume")) or 1) > 0
 end
 
 local function FlipEffects()
-	SetCVar("noSpellEffects", EffectsOn() and "1" or "0")
+    if AZS and AZS.On then
+        SetCVar("azsCombatFxLimit", EffectsOn() and "4" or "0")
+    else
+        SetCVar("noSpellEffects", EffectsOn() and "1" or "0")
+    end
 end
 
 -- Muted, the volume it had is kept for the way back.
 local function FlipSound()
-	SurvivorUIDB = SurvivorUIDB or {}
-	if SoundOn() then
-		SurvivorUIDB.soundVolume = GetCVar("SoundVolume")
-		SetCVar("SoundVolume", "0")
-	else
-		SetCVar("SoundVolume", SurvivorUIDB.soundVolume or "1")
-		SurvivorUIDB.soundVolume = nil
-	end
+    if AZS and AZS.On then
+        SetCVar("Sound_EnableSFX", SoundOn() and "0" or "1")
+        return
+    end
+
+    -- Original's existing saved-volume behavior remains unchanged.
+    SurvivorUIDB = SurvivorUIDB or {}
+    if SoundOn() then
+        SurvivorUIDB.soundVolume = GetCVar("SoundVolume")
+        SetCVar("SoundVolume", "0")
+    else
+        SetCVar("SoundVolume", SurvivorUIDB.soundVolume or "1")
+        SurvivorUIDB.soundVolume = nil
+    end
 end
 
 -- The range rings (WorldMarks.lua), the minimap's and the ground's: on while

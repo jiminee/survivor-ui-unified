@@ -59,6 +59,27 @@ local function DB()
 	return SurvivorUIDB
 end
 
+-- Reborn has a distinct API and randomized guardian-lair locations. Keep
+-- its minimap options separate without changing Original's saved settings.
+local function IsReborn()
+	return type(AZS) == "table" and type(AZS.On) == "function"
+end
+
+-- Reborn's Character and Friends buttons, at the bottom right.
+-- This option belongs to SurvivorUI, not the game's own settings.
+local function ApplyCharFriendsButtons()
+	local hidden = DB().hideCharFriendsButtons == true
+	local character = getglobal("AZSCharacterButton")
+	local friends = getglobal("AZSFriendsButton")
+
+	if character then
+		if hidden then character:Hide() else character:Show() end
+	end
+	if friends then
+		if hidden then friends:Hide() else friends:Show() end
+	end
+end
+
 local function Call(name, argument)
 	return function()
 		local command = getglobal(name)
@@ -355,11 +376,24 @@ local TAB_PIECES = {
 	chat = { "Chat" },
 }
 
--- The Character pane tab opens the character pane, to see what it sets; one
--- it opened closes again as the tab is left.
+-- The Character pane tab opens the pane if needed. Original closes it again
+-- when its tab is left; Reborn leaves it open.
 local paneOpenedHere
 
 local function CharacterPaneFor(key)
+	-- Reborn: open the native pane when its Options tab is selected.
+	-- Never close it when leaving the tab or closing Options.
+	if IsReborn() then
+		local pane = getglobal("AZSInspect")
+		if key == "character" and pane and not pane:IsShown() then
+			if AZS_InspectUnit then
+				AZS_InspectUnit("player")
+			end
+		end
+		return
+	end
+
+	-- Original: retain the existing Paper Doll behavior.
 	local pane = getglobal("CharacterFrame")
 	if not pane then
 		return
@@ -1701,53 +1735,56 @@ Note(page, "Each part also has a size of its own, on top of this one, in its own
 -- The mouse cursor (Cursor.lua): the game's gauntlet or our arrow, in a
 -- color and a size, with its touches; it changes as they are picked, so the
 -- cursor over the window is the preview.
-Subheader(page, "Mouse cursor")
-Check(page, "Cursor in a color of yours", function() return SurvivorUI_CursorOn and SurvivorUI_CursorOn() end,
-	function() if SurvivorUI_SetCursorOn then SurvivorUI_SetCursorOn(not SurvivorUI_CursorOn()) end end,
-	"the game's shows while you hold something")
-Dropdown(page, "Shape", function()
-	local list, shapes = {}, SurvivorUI_CURSOR_SHAPES or {}
-	for index = 1, table.getn(shapes) do
-		table.insert(list, { value = shapes[index].key, name = shapes[index].name, note = shapes[index].note })
-	end
-	return list
-end, function() return SurvivorUI_CursorShape and SurvivorUI_CursorShape() or "gauntlet" end, function(key)
-	if SurvivorUI_SetCursorShape then
-		SurvivorUI_SetCursorShape(key)
-	end
-end, 220)
-Dropdown(page, "Color", function()
-	local list, colors = {}, SurvivorUI_CURSOR_COLORS or {}
-	for index = 1, table.getn(colors) do
-		local entry = colors[index]
-		local color = entry.color
-		if entry.key == "class" then
-			local _, class = UnitClass("player")
-			color = { SurvivorUI_ClassColor(class) }
+-- SetCursor doesn't work with Reborn (2026.12.01, so disabled for Reborn)
+if not IsReborn() then
+	Subheader(page, "Mouse cursor")
+	Check(page, "Cursor in a color of yours", function() return SurvivorUI_CursorOn and SurvivorUI_CursorOn() end,
+		function() if SurvivorUI_SetCursorOn then SurvivorUI_SetCursorOn(not SurvivorUI_CursorOn()) end end,
+		"the game's shows while you hold something")
+	Dropdown(page, "Shape", function()
+		local list, shapes = {}, SurvivorUI_CURSOR_SHAPES or {}
+		for index = 1, table.getn(shapes) do
+			table.insert(list, { value = shapes[index].key, name = shapes[index].name, note = shapes[index].note })
 		end
-		table.insert(list, { value = entry.key, name = entry.name, color = color })
-	end
-	return list
-end, function() return SurvivorUI_CursorColor and SurvivorUI_CursorColor() or "White" end, function(key)
-	if SurvivorUI_SetCursorColor then
-		SurvivorUI_SetCursorColor(key)
-	end
-end, 220)
-Dropdown(page, "Size", function()
-	local list, sizes = {}, SurvivorUI_CURSOR_SIZES or {}
-	for index = 1, table.getn(sizes) do
-		table.insert(list, { value = sizes[index].key, name = sizes[index].name })
-	end
-	return list
-end, function() return SurvivorUI_CursorSize and SurvivorUI_CursorSize() or "Medium" end, function(key)
-	if SurvivorUI_SetCursorSize then
-		SurvivorUI_SetCursorSize(key)
-	end
-end, 220)
-Check(page, "Its touches", function() return SurvivorUI_CursorFx and SurvivorUI_CursorFx() end,
-	function() if SurvivorUI_SetCursorFx then SurvivorUI_SetCursorFx(not SurvivorUI_CursorFx()) end end,
-	"in its color: a glow round it, motes as it moves, sparks where it clicks the world")
-Note(page, "Gauntlet: the game's own cursors (its sword over an enemy, its glow while a spell waits for its target), tinted, any size. Arrow: ours, 32 pixels at most (Large fills them). The cursor over this window shows each pick.")
+		return list
+	end, function() return SurvivorUI_CursorShape and SurvivorUI_CursorShape() or "gauntlet" end, function(key)
+		if SurvivorUI_SetCursorShape then
+			SurvivorUI_SetCursorShape(key)
+		end
+	end, 220)
+	Dropdown(page, "Color", function()
+		local list, colors = {}, SurvivorUI_CURSOR_COLORS or {}
+		for index = 1, table.getn(colors) do
+			local entry = colors[index]
+			local color = entry.color
+			if entry.key == "class" then
+				local _, class = UnitClass("player")
+				color = { SurvivorUI_ClassColor(class) }
+			end
+			table.insert(list, { value = entry.key, name = entry.name, color = color })
+		end
+		return list
+	end, function() return SurvivorUI_CursorColor and SurvivorUI_CursorColor() or "White" end, function(key)
+		if SurvivorUI_SetCursorColor then
+			SurvivorUI_SetCursorColor(key)
+		end
+	end, 220)
+	Dropdown(page, "Size", function()
+		local list, sizes = {}, SurvivorUI_CURSOR_SIZES or {}
+		for index = 1, table.getn(sizes) do
+			table.insert(list, { value = sizes[index].key, name = sizes[index].name })
+		end
+		return list
+	end, function() return SurvivorUI_CursorSize and SurvivorUI_CursorSize() or "Medium" end, function(key)
+		if SurvivorUI_SetCursorSize then
+			SurvivorUI_SetCursorSize(key)
+		end
+	end, 220)
+	Check(page, "Its touches", function() return SurvivorUI_CursorFx and SurvivorUI_CursorFx() end,
+		function() if SurvivorUI_SetCursorFx then SurvivorUI_SetCursorFx(not SurvivorUI_CursorFx()) end end,
+		"in its color: a glow round it, motes as it moves, sparks where it clicks the world")
+	Note(page, "Gauntlet: the game's own cursors (its sword over an enemy, its glow while a spell waits for its target), tinted, any size. Arrow: ours, 32 pixels at most (Large fills them). The cursor over this window shows each pick.")
+end
 
 ------------------------------------------------------------------------------
 -- Modules: each part of SurvivorUI on or off as a whole. Off, it does not
@@ -2025,7 +2062,17 @@ local MODULES = {
 
 -- The Reborn API is present only in Reborn. Keep this option out of Original
 -- entirely rather than showing a control for a button that does not exist.
-if AZS and AZS.On then
+if IsReborn() then
+	-- Apply after the Reborn buttons are created, and again when entering
+	-- the world. This also handles either addon's load order.
+	local buttonEvents = CreateFrame("Frame")
+	buttonEvents:RegisterEvent("ADDON_LOADED")
+	buttonEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+	buttonEvents:SetScript("OnEvent", function()
+		ApplyCharFriendsButtons()
+	end)
+	ApplyCharFriendsButtons()
+
 	local function ToggleDashButton()
 		FeatureToggle("dashButton", true)()
 		-- Apply the SurvivorUI/native choice immediately; no reload is needed.
@@ -2034,6 +2081,17 @@ if AZS and AZS.On then
 	table.insert(MODULES[4][2], {
 		"Steed / Dash", FeatureOn("dashButton"), ToggleDashButton,
 		"The shared Reborn button for Divine Steed and Dash: its current ability, charges, cooldown and key hint. Move it on its own with Move UI. Off: the game's button.", nil, nil, GAME.dash,
+	})
+
+	local function ToggleCharFriendsButtons()
+		DB().hideCharFriendsButtons = not (DB().hideCharFriendsButtons == true)
+		ApplyCharFriendsButtons()
+	end
+	table.insert(MODULES[4][2], {
+		"Hide Char / Friends buttons",
+		function() return DB().hideCharFriendsButtons == true end,
+		ToggleCharFriendsButtons,
+		"Hides the Character and Friends buttons at the bottom right of the screen. Off: both stay shown.",
 	})
 end
 
@@ -5319,9 +5377,19 @@ Header(page, "Loot list", "What the run dropped, a bar a piece filled with its q
 PanelHead(page, OnUnlessOff("lootLog"), Call("SurvivorUI_ToggleLoot"), "loot", "Loot list", nil, GAME.loot)
 Subheader(page, "Look")
 Check(page, "Background behind the list", OnUnlessOff("lootBackground"), Flip("lootBackground"), "off: the rows on the world itself")
-Slider(page, "Lines shown", 3, 15, 1, function() return DB().lootLines or 8 end,
-	function(value) DB().lootLines = math.floor(value + 0.5) end, "%d")
-Note(page, "The same piece again in a run is one bar, x2. On its title, the run's marks: hover them for each boss's.")
+-- Reborn keeps each drop separately and allows a shorter viewport; Original's
+-- established setting and minimum remain unchanged.
+local rebornLootOptions = type(AZS_GEAR) == "table" or IsReborn()
+if rebornLootOptions then
+	Slider(page, "Lines shown", 1, 15, 1,
+		function() return DB().lootLinesReborn or 10 end,
+		function(value) DB().lootLinesReborn = math.floor(value + 0.5) end, "%d")
+	Note(page, "Each drop has its own row, newest first. Scroll for older drops; hover a row for its details.")
+else
+	Slider(page, "Lines shown", 3, 15, 1, function() return DB().lootLines or 8 end,
+		function(value) DB().lootLines = math.floor(value + 0.5) end, "%d")
+	Note(page, "The same piece again in a run is one bar, x2. On its title, the run's marks: hover them for each boss's.")
+end
 
 ------------------------------------------------------------------------------
 -- Combat text.
@@ -6999,21 +7067,68 @@ do
 		end) })
 end
 
--- Character pane (CharacterPane.lua): it opens with this tab.
+-- Character pane: Original's paper-doll pane or Reborn's inspection window.
 
 page = pages.character
 Header(page, "Character pane", "The character pane laid out again: the hero and the slots, and the run's numbers beside them. It opens with this tab: drag it while the tab is open, or click it for its card.")
-PanelHead(page, FeatureOn("characterPane"), FeatureToggle("characterPane"), "character", "Character pane", true, nil, { font = false })
-Subheader(page, "In the pane")
-Check(page, "The stats beside the hero", function() return not SurvivorUI_StatsInPane or SurvivorUI_StatsInPane() end,
+
+if IsReborn() then
+	PanelHead(page, FeatureOn("characterPane"), FeatureToggle("characterPane"),
+		nil, nil, true, nil, {
+			font = false,
+			back = function()
+				if SurvivorUI_RebornPaneResetPlace then
+					SurvivorUI_RebornPaneResetPlace()
+				end
+			end,
+		})
+
+	Slider(page, "Size", 0.5, 2, 0.05,
+		function()
+			return SurvivorUI_RebornPaneScale and SurvivorUI_RebornPaneScale() or 1
+		end,
+		function(value)
+			if SurvivorUI_SetRebornPaneScale then
+				SurvivorUI_SetRebornPaneScale(value)
+			end
+		end)
+
+	TextSize(page, nil,
+		function()
+			return SurvivorUI_RebornPaneTextStep and SurvivorUI_RebornPaneTextStep() or 0
+		end,
+		function(value)
+			if SurvivorUI_SetRebornPaneTextStep then
+				SurvivorUI_SetRebornPaneTextStep(value)
+			end
+		end,
+		"Text size")
+else
+	PanelHead(page, FeatureOn("characterPane"), FeatureToggle("characterPane"),
+		"character", "Character pane", true, nil, { font = false })
+
+	Subheader(page, "In the pane")
+	Check(page, "The stats beside the hero", function()
+		return not SurvivorUI_StatsInPane or SurvivorUI_StatsInPane()
+	end,
 	function()
 		if SurvivorUI_SetStatsInPane and SurvivorUI_StatsInPane then
 			SurvivorUI_SetStatsInPane(not SurvivorUI_StatsInPane())
 		end
 	end, "off: the hero and the slots alone")
-TextSize(page, nil, function() return SurvivorUI_PaneStatsStep and SurvivorUI_PaneStatsStep() or 0 end,
-	function(value) if SurvivorUI_SetPaneStatsStep then SurvivorUI_SetPaneStatsStep(value) end end, "Stats text size")
-Note(page, "The same numbers on the screen all the time are a panel of their own: the Stats panel tab. The Jewelry Collection can open beside the pane: the Jewelry tab.")
+
+	TextSize(page, nil,
+		function()
+			return SurvivorUI_PaneStatsStep and SurvivorUI_PaneStatsStep() or 0
+		end,
+		function(value)
+			if SurvivorUI_SetPaneStatsStep then
+				SurvivorUI_SetPaneStatsStep(value)
+			end
+		end,
+		"Stats text size")
+end
+Note(page, "The Jewelry Collection can open beside the character pane: the Jewelry tab.")
 
 ------------------------------------------------------------------------------
 -- Stats panel: the run's numbers as a panel of their own on the screen, apart
@@ -7569,6 +7684,7 @@ local forget = Button(page, "Forget the collection", 170, 0, function()
 end, { 0.95, 0.40, 0.35 })
 local forgetNote = Text(page, 9, MUTED)
 forgetNote:SetPoint("LEFT", forget, "RIGHT", 12, 0)
+forgetNote:SetWidth(PAGE_WIDTH - 182)
 forgetNote:SetText("Every piece, for every class and account on this game: the word forget typed first.")
 page.y = page.y - 30
 
@@ -8349,16 +8465,18 @@ do
 		return Needs.Pins()
 	end
 	function Needs.Lairs()
-		return Needs.Pins() and DB().pinLairs ~= false
+		-- Reborn always uses current guardian-lair anchors; its saved pinLairs
+		-- value is retained for Original and cannot disable those live pins.
+		return Needs.Pins() and (IsReborn() or DB().pinLairs ~= false)
 	end
-	-- A timer sits under an empty lair's pin: none while they are hidden.
+	-- Reborn exposes no supported future-lair timer; old saved values stay inert.
 	function Needs.Timers()
-		return Needs.Lairs() and DB().pinEmpty ~= "hide"
+		return not IsReborn() and Needs.Lairs() and DB().pinEmpty ~= "hide"
 	end
 	-- The lairs' size is the bosses' and the elites' too.
 	function Needs.Skulls()
 		local db = DB()
-		return Needs.Pins() and (db.pinLairs ~= false or db.pinBosses ~= false or db.pinElites == true)
+		return Needs.Pins() and (IsReborn() or db.pinLairs ~= false or db.pinBosses ~= false or db.pinElites == true)
 	end
 	function Needs.Caches()
 		return Needs.Pins() and DB().pinCaches ~= false
@@ -8389,7 +8507,7 @@ do
 			return "Caches are off."
 		elseif usable == Needs.Any then
 			return "Every kind of pin is off."
-		elseif DB().pinLairs == false then
+		elseif not IsReborn() and DB().pinLairs == false then
 			return "Lairs are off."
 		end
 		return "Empty lairs are hidden: no pin to put the timer under."
@@ -8654,7 +8772,8 @@ do
 				end
 			end
 		end
-		if db.pinLairs == false then
+		local reborn = IsReborn()
+		if not reborn and db.pinLairs == false then
 			-- The game's flag stays with the lairs' pins off: it is the game's.
 			if flag == "game" then
 				Needs.GameFlag()
@@ -8664,21 +8783,25 @@ do
 		for index = 1, table.getn(Paint.MAP_LAIRS) do
 			local spot = Paint.MAP_LAIRS[index]
 			local empty = spot[4] == "empty"
-			local x, y, size, alpha = spot[2], spot[3]
-			if spot[4] == "awake" and db.pinFollow ~= false then
-				x, y = spot[6], spot[7]
-			end
-			x, y, size, alpha = Reach(x, y, lair)
-			if x and not (empty and db.pinEmpty == "hide") then
-				x, y, size = x * ZOOM, y * ZOOM, size * ZOOM
-				local pin = Lair(empty, size, x, y, alpha)
-				if spot[5] and flag == "ours" then
-					Glow(size * 2.4, 1, 0.82, 0.2, 0.75, x, y)
-				elseif spot[5] and flag == "game" then
-					Flag(x, y, size)
+			-- Reborn only has live lair anchors: omit empty sample lairs and
+			-- their timers, and ignore the old Original-only visibility switches.
+			if not (reborn and empty) then
+				local x, y, size, alpha = spot[2], spot[3]
+				if spot[4] == "awake" and db.pinFollow ~= false then
+					x, y = spot[6], spot[7]
 				end
-				if empty and db.pinTimers then
-					canvas:Word(SurvivorUI_FONT, (9 + FONT_BUMP) * ZOOM, "OUTLINE", 1, 1, 1, "1:30"):SetPoint("TOP", pin, "BOTTOM", 0, -ZOOM)
+				x, y, size, alpha = Reach(x, y, lair)
+				if x and (reborn or not (empty and db.pinEmpty == "hide")) then
+					x, y, size = x * ZOOM, y * ZOOM, size * ZOOM
+					local pin = Lair(empty, size, x, y, alpha)
+					if not reborn and spot[5] and flag == "ours" then
+						Glow(size * 2.4, 1, 0.82, 0.2, 0.75, x, y)
+					elseif not reborn and spot[5] and flag == "game" then
+						Flag(x, y, size)
+					end
+					if not reborn and empty and db.pinTimers then
+						canvas:Word(SurvivorUI_FONT, (9 + FONT_BUMP) * ZOOM, "OUTLINE", 1, 1, 1, "1:30"):SetPoint("TOP", pin, "BOTTOM", 0, -ZOOM)
+					end
 				end
 			end
 		end
@@ -8698,7 +8821,14 @@ do
 	local function Keys(self, db)
 		local x, y
 		local flag = SurvivorUI_GameFlag and SurvivorUI_GameFlag()
-		if db.pinLairs == false then
+		if IsReborn() then
+			-- Reborn's only lair pins are live guardian anchors; there are no
+			-- empty-lair pins or countdowns to show in this preview.
+			x, y = Key(self, 1, 1, 2, "Guardian's lair", true)
+			Lair(false, 12, x, y)
+			x, y = Key(self, 1, 2, 2, db.pinFollow ~= false and "Awake: where it goes" or "Awake: at its lair", true)
+			Lair(false, 12, x, y)
+		elseif db.pinLairs == false then
 			-- Off, but the game's own flag (when chosen) still on the flagged one.
 			Key(self, 1, 1, 2, "Lairs: off", false)
 			x, y = Key(self, 1, 2, 2, flag == "game" and "Flagged: the game's flag" or "Flagged: no mark", flag == "game")
@@ -8823,29 +8953,46 @@ do
 	Kit.Preview(tab, SIDE + 20, Paint.Minimap)
 
 	Kit.Section(tab, "Pins", "What a run puts on the minimap; hover one for what it is. A pin's tooltip, in the game, says what it is and how far.")
-	Kit.Chips(tab, {
+	local reborn = IsReborn()
+	local pinOptions = {
 		{ "Pins on the minimap", FeatureOn("mapPins"), FeatureToggle("mapPins", true),
 			"All of them at once: the same as Minimap pins in Modules. Off, the game's flag is back, unless The game's is unticked there." },
-		{ "Lairs", OnUnlessOff("pinLairs"), Flip("pinLairs"), "A horned skull on each guardian's lair, bright while it holds it, dimmed once empty.",
-			usable = Needs.Pins },
-		{ "Lair timers", OnlyIfOn("pinTimers"), function() DB().pinTimers = not DB().pinTimers end,
-			"Under an empty lair's pin, how long till its guardian is back.", usable = Needs.Timers },
-		{ "Lairs follow their guardian", OnUnlessOff("pinFollow"), Flip("pinFollow"),
-			"An awake guardian's pin goes where it goes, back to the lair once slain (the game's 0.139.2 on).", usable = Needs.Lairs },
-		{ "Bosses", OnUnlessOff("pinBosses"), Flip("pinBosses"),
-			"A horned skull on each boss, where it is, 4 px larger than a lair's; the final boss in an orange glow (the game's 0.139.2 on).",
-			usable = Needs.Pins },
-		{ "Elites", OnlyIfOn("pinElites"), function() DB().pinElites = not DB().pinElites end,
-			"A bone skull on each elite, where it is, 2 px smaller than a lair's.", usable = Needs.Pins },
-		{ "Caches", OnUnlessOff("pinCaches"), Flip("pinCaches"), "A chest for each one on the field.", usable = Needs.Pins },
-	})
-	Needs.Chips(7)
+	}
+	if not reborn then
+		-- These saved switches remain available to Original exactly as before.
+		table.insert(pinOptions, { "Lairs", OnUnlessOff("pinLairs"), Flip("pinLairs"),
+			"A horned skull on each guardian's lair, bright while it holds it, dimmed once empty.", usable = Needs.Pins })
+		table.insert(pinOptions, { "Lair timers", OnlyIfOn("pinTimers"), function() DB().pinTimers = not DB().pinTimers end,
+			"Under an empty lair's pin, how long till its guardian is back.", usable = Needs.Timers })
+	end
+	table.insert(pinOptions, { "Lairs follow their guardian", OnUnlessOff("pinFollow"), Flip("pinFollow"),
+		"An awake guardian's pin goes where it goes, back to the lair once slain (the game's 0.139.2 on).", usable = Needs.Lairs })
+	table.insert(pinOptions, { "Bosses", OnUnlessOff("pinBosses"), Flip("pinBosses"),
+		"A horned skull on each boss, where it is, 4 px larger than a lair's; the final boss in an orange glow (the game's 0.139.2 on).", usable = Needs.Pins })
+	table.insert(pinOptions, { "Elites", OnlyIfOn("pinElites"), function() DB().pinElites = not DB().pinElites end,
+		"A bone skull on each elite, where it is, 2 px smaller than a lair's.", usable = Needs.Pins })
+	table.insert(pinOptions, { "Caches", OnUnlessOff("pinCaches"), Flip("pinCaches"), "A chest for each one on the field.", usable = Needs.Pins })
+	Kit.Chips(tab, pinOptions)
+	Needs.Chips(reborn and 5 or 7)
 
 	Kit.Split(tab)
-	Kit.Section(tab, "Empty lair", "A lair whose guardian is slain, until it is back: its pin dimmed, or hidden.")
-	Needs.Row(Kit.Segments(tab, { { "dim", "Dimmed" }, { "hide", "Hidden" } },
-		function() return DB().pinEmpty == "hide" and "hide" or "dim" end,
-		function(value) DB().pinEmpty = value == "hide" and "hide" or nil end, Needs.Lairs), "Empty lair")
+	if reborn then
+		-- Reborn has no Empty lair control, so use its former space for Red flag.
+		Kit.Section(tab, "Red flag", "The game's flag on the lair to head for. Our glow: its skull glows gold on the minimap. The game's: its red flag. Off: neither. With the pins off (Modules), the game's flag is back, unless unticked there.")
+		-- Our glow is on the lair's skull: still with the lairs' pins off.
+		Needs.Row(Kit.Segments(tab, { { "ours", "Our glow" }, { "game", "The game's" }, { "none", "Off" } },
+			function() return SurvivorUI_GameFlag and SurvivorUI_GameFlag() or "game" end,
+			function(value)
+				if SurvivorUI_SetGameFlag and (value ~= "ours" or Needs.Lairs()) then
+					SurvivorUI_SetGameFlag(value)
+				end
+			end, Needs.Flag), "Red flag", "ours", Needs.Lairs, "Lairs are off: no skull to glow.")
+	else
+		Kit.Section(tab, "Empty lair", "A lair whose guardian is slain, until it is back: its pin dimmed, or hidden.")
+		Needs.Row(Kit.Segments(tab, { { "dim", "Dimmed" }, { "hide", "Hidden" } },
+			function() return DB().pinEmpty == "hide" and "hide" or "dim" end,
+			function(value) DB().pinEmpty = value == "hide" and "hide" or nil end, Needs.Lairs), "Empty lair")
+	end
 	Kit.Right(tab)
 	Kit.Section(tab, "Out of reach", "On the edge: a pin past the minimap's reach sits on its edge, toward it, smaller and fainter. Hidden: only what it reaches.")
 	Needs.Row(Kit.Segments(tab, { { "edge", "On the edge" }, { "hide", "Hidden" } },
@@ -8854,16 +9001,21 @@ do
 	Kit.Join(tab)
 
 	Kit.Split(tab)
-	Kit.Section(tab, "Red flag", "The game's flag on the lair to head for. Our glow: its skull glows gold on the minimap. The game's: its red flag. Off: neither. With the pins off (Modules), the game's flag is back, unless unticked there.")
-	-- Our glow is on the lair's skull: still with the lairs' pins off.
-	Needs.Row(Kit.Segments(tab, { { "ours", "Our glow" }, { "game", "The game's" }, { "none", "Off" } },
-		function() return SurvivorUI_GameFlag and SurvivorUI_GameFlag() or "game" end,
-		function(value)
-			if SurvivorUI_SetGameFlag and (value ~= "ours" or Needs.Lairs()) then
-				SurvivorUI_SetGameFlag(value)
-			end
-		end, Needs.Flag), "Red flag", "ours", Needs.Lairs, "Lairs are off: no skull to glow.")
-	Kit.Right(tab)
+	if not reborn then
+		-- Original keeps Red flag in its established position.
+		Kit.Section(tab, "Red flag", "The game's flag on the lair to head for. Our glow: its skull glows gold on the minimap. The game's: its red flag. Off: neither. With the pins off (Modules), the game's flag is back, unless unticked there.")
+		Needs.Row(Kit.Segments(tab, { { "ours", "Our glow" }, { "game", "The game's" }, { "none", "Off" } },
+			function() return SurvivorUI_GameFlag and SurvivorUI_GameFlag() or "game" end,
+			function(value)
+				if SurvivorUI_SetGameFlag and (value ~= "ours" or Needs.Lairs()) then
+					SurvivorUI_SetGameFlag(value)
+				end
+			end, Needs.Flag), "Red flag", "ours", Needs.Lairs, "Lairs are off: no skull to glow.")
+	end
+	if not reborn then
+		-- Original keeps Clock and FPS in the right-hand column.
+		Kit.Right(tab)
+	end
 	Kit.Section(tab, "Clock and FPS", "Along the square minimap's bottom: your time (a click on it sets the time zone) and the frames a second. It puts the game's own clock away. The round minimap has none.")
 	Needs.Row(Kit.Segments(tab, { { "24", "24 hours" }, { "12", "12 hours" }, { "off", "Off" } },
 		function()
@@ -8888,8 +9040,8 @@ do
 	-- You on the minimap (MapPins.lua): the game's arrow, or ours in its
 	-- place, across the page; on the section's line its color (one of the
 	-- range ring's) and its size (S M L, as Kit.Size has them). Color and size
-	-- faded and still while the game's arrow is chosen; all of it on a game
-	-- without Minimap:SetPlayerModel.
+	-- faded and still while the game's arrow is chosen. MapPins.lua handles
+	-- hiding and restoring the native marker with the APIs this client has.
 	do
 		local function Ours()
 			return SurvivorUI_HeroMarker and SurvivorUI_HeroMarker() ~= "game"
@@ -8914,7 +9066,7 @@ do
 			button.text = Text(button, 9, TEXT)
 			button.text:SetPoint("CENTER", button, "CENTER", 0, 0)
 			button.text:SetText(({ "S", "M", "L" })[index])
-			button.value = ({ 0.75, 1, 1.35 })[index]
+			button.value = ({ 1.0, 1.7, 2.4 })[index]
 			button:SetScript("OnClick", function()
 				if Ours() then
 					SurvivorUI_SetHeroMarker("size", this.value)
@@ -9045,11 +9197,19 @@ do
 	Kit.Join(tab)
 
 	Kit.Foot(tab, { reset = Asked("Minimap back to default?",
-		"Every pin on but the elites and the lair timers, an empty lair dimmed, pins out of reach on the edge, our glow on the flagged lair, the clock in 24 hours, the game's arrow in the middle, the first sizes. The square minimap and Pins on the minimap stay, and where it stands: Back to its place for that.", "Back to default",
+		reborn and "Every live guardian pin on, following its guardian, elites off, pins out of reach on the edge, the game's arrow in the middle, the first sizes. The square minimap and Pins on the minimap stay, and where it stands: Back to its place for that."
+			or "Every pin on but the elites and the lair timers, an empty lair dimmed, pins out of reach on the edge, our glow on the flagged lair, the clock in 24 hours, the game's arrow in the middle, the first sizes. The square minimap and Pins on the minimap stay, and where it stands: Back to its place for that.", "Back to default",
 		function()
 			local db = DB()
-			local keys = { "pinLairs", "pinEmpty", "pinTimers", "pinFollow", "pinBosses", "pinElites", "pinCaches", "pinEdge", "minimapClock", "clock12",
+			-- These three switches belong to Original. Keep their saved values
+			-- when resetting this page in Reborn so switching back is lossless.
+			local keys = { "pinFollow", "pinBosses", "pinElites", "pinCaches", "pinEdge", "minimapClock", "clock12",
 				"heroMarkerSize", "heroMarkerColor" }
+			if not IsReborn() then
+				table.insert(keys, 1, "pinLairs")
+				table.insert(keys, 2, "pinEmpty")
+				table.insert(keys, 3, "pinTimers")
+			end
 			for index = 1, table.getn(keys) do
 				db[keys[index]] = nil
 			end
@@ -9642,7 +9802,6 @@ end
 -- Banners.
 -- This page is separate from Chat: chatFilterBanners remains a chat filter.
 -- Controls SurvivorUI's replacement for the game's default banners.
--- added by jiminee
 page = pages.banners
 
 -- Banner-specific option translations live in Locale_zh_Options.lua.
@@ -9704,7 +9863,7 @@ function Paint.Banners(self)
 	-- Keep the preview's sample messages aligned with the enabled categories.
 	local samples = {}
 	-- Select preview samples from only the active game's own saved categories.
-	local reborn = type(AZS) == "table" and type(AZS.On) == "function"
+	local reborn = IsReborn()
 	if reborn then
 		-- Keep these preview RGB values in sync with Banners.lua's BannerColor palette.
 		local rebornSamples = {
@@ -9881,7 +10040,7 @@ Kit.Stepper(page, "Hold time", 2, 15, 1,
 Kit.Section(page, "Banner categories", "Choose which kinds of banners to display.")
 
 -- Reborn's categories have their own saved keys and do not share original-game switches.
-if type(AZS) == "table" and type(AZS.On) == "function" then
+if IsReborn() then
 	local function RebornChip(label, key, hint)
 		-- Keep each chip's toggle behavior consistent with the existing options.
 		return { label, OnUnlessOff(key), function()
@@ -9945,10 +10104,6 @@ else
 			"Party downed, friend downed and revived banners." },
 	})
 end
-
--- end of custom; added by jiminee
-------------------------------------------------------------------------------
-
 
 ------------------------------------------------------------------------------
 -- Experimental (a group of its own, Lucas, 2026-11-04): what is tried out
@@ -11361,7 +11516,7 @@ do
 					SurvivorPlatesDB.ccMark = SurvivorPlatesDB.ccMark == false
 				end, "\"CC\" right of the bar while an enemy is stunned, rooted, slowed or feared, when Vs Controlled and the PvP set hit it harder. The game tells it for your target, the enemy under the mouse, guardians and bosses." },
 		}
-		if SurvivorPlates_LayoutThere and SurvivorPlates_LayoutThere() then
+		if SurvivorPlates_OverlapSettingThere and SurvivorPlates_OverlapSettingThere() then
 			table.insert(looks, { "Overlapping", function() return SurvivorPlates_Overlapping() end,
 				function() Plates("overlap") end, "Each plate stays right over its enemy, on top of each other in a crowd. Off: they move apart (the game's Nameplate Layout)." })
 		end
@@ -11546,7 +11701,10 @@ do
 	Subheader(page, "The map")
 	WorldCheck("Caches", "worldCaches", "a chest over each cache still there, and how far")
 	WorldCheck("Light beams over caches", "worldBeams", "a column of gold light over each cache, its chest floating near the top; drawn over the world, it fades where you stand in front of it")
-	WorldCheck("Lairs", "worldLairs", "the guardian's name over its lair while it sleeps, grey; awake, over the guardian itself, orange, following it; slain, back over the lair with the time until it comes back")
+	local lairNote = IsReborn()
+		and "the guardian's name over its lair while it sleeps, grey; awake, over the guardian itself, orange, following it"
+		or "the guardian's name over its lair while it sleeps, grey; awake, over the guardian itself, orange, following it; slain, back over the lair with the time until it comes back"
+	WorldCheck("Lairs", "worldLairs", lairNote)
 	WorldCheck("Arrows", "worldArrows", "for friends down, caches and lairs out of sight: an arrow on a ring round you toward the nearest few, with how far")
 	-- The guardians' rings (WorldMarks.lua on the ground, MapPins.lua on the
 	-- minimap), by the game's rule as its 0.139.2 has it: set in Range ring.
@@ -11581,15 +11739,19 @@ end
 
 do
 	local tab = pages.range
+	-- Reborn's guardian reset behavior is not verified. Hide the Original
+	-- game's lair-based reset indicator and its options in Reborn.
+	local REBORN = IsReborn()
 	-- The page's own, in one table (the file is near Lua 5.0's 200 locals):
 	-- the ring picked, the preview's pen and scale, each ring's sizes.
 	local RG = {
 		editing = "World",
 		LINES = {},
 		pen = {},
-		-- Each ring: its look's name, its name here, its switch.
+		-- Reborn keeps the character, minimap and guardian aggro rings.
+		-- Original also retains its Guardian Reset ring.
 		RINGS = { { "World", "Character", "rangeWorld" }, { "Map", "Minimap", "rangeMinimap" },
-			{ "Wake", "Guardian aggro", "leashWake" }, { "Leash", "Guardian reset", "leashReset" } },
+			{ "Wake", "Guardian aggro", "leashWake" } },
 		KEYS = { World = "rangeWorld", Map = "rangeMinimap", Wake = "leashWake", Leash = "leashReset" },
 		TYPES = { { "dots", "Dots" }, { "dashes", "Dashes" }, { "line", "Line" } },
 		-- Dots' size: low, high, S M L, first; gap: low, high, first.
@@ -11606,6 +11768,10 @@ do
 		WAKE = 20, LEASH = 97.5, RED = { 1.00, 0.28, 0.22 },
 		BOX = 32,                      -- a ring's row of switch and extras, over its look
 	}
+	-- The reset ring remains available in Original, but not in Reborn.
+	if not REBORN then
+		table.insert(RG.RINGS, { "Leash", "Guardian reset", "leashReset" })
+	end
 	Kit.Head(tab, { line = "How far your spells reach, and where a guardian wakes and gives up.", advanced = true })
 
 	function RG.Look(which, field, fallback)
@@ -12142,52 +12308,35 @@ end
 do
 	local tab = pages.rangespell
 	local SP = {
-		-- Each class's spells as the game's 0.140 offers them, in its order (read
-		-- in its exe: the classes' lists, and each spell's range, radius or cone
-		-- as its tooltip shows it at its first rank): key in AZS_SPELLS, name,
-		-- yards, and "radius" or "cone" for one with no range. Left out as
-		-- BuildList.lua leaves them out: heals, shields, lasting buffs. Rockbiter
-		-- Weapon is a Shaman's first spell with a talent.
-		SPELLS = {
-			WARRIOR = { { "cleave", "Cleave", 7 }, { "whirlwind", "Whirlwind", 8, "radius" }, { "thunder_clap", "Thunder Clap", 10, "radius" },
-				{ "mortal_strike", "Mortal Strike", 7 }, { "execute", "Execute", 10 }, { "demo_shout", "Demoralizing Shout", 14, "radius" },
-				{ "bloodthirst", "Bloodthirst", 7 }, { "rend", "Rend", 8 }, { "shield_slam", "Shield Slam", 7 }, { "bloodrage", "Bloodrage", 9, "radius" } },
-			PALADIN = { { "consecration", "Consecration", 8, "radius" }, { "exorcism", "Exorcism", 25 }, { "hammer_of_wrath", "Hammer of Wrath", 28 },
-				{ "holy_shock", "Holy Shock", 22 }, { "holy_wrath", "Holy Wrath", 12, "radius" }, { "judgement", "Judgement", 12 },
-				{ "hammer_of_justice", "Hammer of Justice", 12 }, { "redemption", "Redemption", 8, "radius" } },
-			HUNTER = { { "auto_shot", "Auto Shot", 32 }, { "arcane_shot", "Arcane Shot", 32 }, { "multi_shot", "Multi-Shot", 30 },
-				{ "serpent_sting", "Serpent Sting", 30 }, { "volley", "Volley", 28 }, { "kill_command", "Kill Command", 35 },
-				{ "concussive_shot", "Concussive Shot", 30 }, { "aimed_shot", "Aimed Shot", 35 }, { "immolation_trap", "Immolation Trap", 7, "radius" },
-				{ "frost_trap", "Frost Trap", 10, "radius" }, { "hunters_mark", "Hunter's Mark", 8, "radius" } },
-			ROGUE = { { "sinister_strike", "Sinister Strike", 8 }, { "eviscerate", "Eviscerate", 8 }, { "blade_flurry", "Blade Flurry", 7, "radius" },
-				{ "rupture", "Rupture", 8 }, { "kidney_shot", "Kidney Shot", 8 }, { "gouge", "Gouge", 8 }, { "ghostly_strike", "Ghostly Strike", 8 },
-				{ "backstab", "Backstab", 8 }, { "seal_fate", "Seal Fate", 8 } },
-			PRIEST = { { "smite", "Smite", 28 }, { "sw_pain", "Shadow Word: Pain", 28 }, { "mind_blast", "Mind Blast", 28 },
-				{ "holy_nova", "Holy Nova", 10, "radius" }, { "holy_fire", "Holy Fire", 28 }, { "mind_flay", "Mind Flay", 16, "cone" },
-				{ "psychic_scream", "Psychic Scream", 10, "radius" }, { "devouring_plague", "Devouring Plague", 28 }, { "lightwell", "Lightwell", 25 } },
-			SHAMAN = { { "lightning_bolt", "Lightning Bolt", 30 }, { "chain_lightning", "Chain Lightning", 28 }, { "earth_shock", "Earth Shock", 20 },
-				{ "flame_shock", "Flame Shock", 20 }, { "frost_shock", "Frost Shock", 20 }, { "magma_totem", "Magma Totem", 10, "radius" },
-				{ "searing_totem", "Searing Totem", 22 }, { "fire_nova", "Fire Nova", 12, "radius" }, { "stormstrike", "Stormstrike", 10 },
-				{ "rockbiter", "Rockbiter Weapon", 10 } },
-			MAGE = { { "fireball", "Fireball", 30 }, { "frostbolt", "Frostbolt", 30 }, { "arcane_missiles", "Arcane Missiles", 28 },
-				{ "frost_nova", "Frost Nova", 10, "radius" }, { "arcane_explosion", "Arcane Explosion", 9, "radius" }, { "blizzard", "Blizzard", 30 },
-				{ "flamestrike", "Flamestrike", 30 }, { "fire_blast", "Fire Blast", 22 }, { "cone_of_cold", "Cone of Cold", 12, "cone" },
-				{ "blast_wave", "Blast Wave", 10, "radius" }, { "pyroblast", "Pyroblast", 35 }, { "polymorph", "Polymorph", 7, "radius" } },
-			WARLOCK = { { "shadow_bolt", "Shadow Bolt", 30 }, { "corruption", "Corruption", 30 }, { "immolate", "Immolate", 30 },
-				{ "curse_of_agony", "Curse of Agony", 30 }, { "rain_of_fire", "Rain of Fire", 30 }, { "hellfire", "Hellfire", 7, "radius" },
-				{ "death_coil", "Death Coil", 25 }, { "searing_pain", "Searing Pain", 26 }, { "drain_life", "Drain Life", 22 }, { "fear", "Fear", 20 },
-				{ "soul_fire", "Soulfire", 35 } },
-			DRUID = { { "wrath", "Wrath", 30 }, { "moonfire", "Moonfire", 30 }, { "starfire", "Starfire", 32 }, { "hurricane", "Hurricane", 28 },
-				{ "insect_swarm", "Insect Swarm", 28 }, { "entangling_roots", "Entangling Roots", 25 }, { "swipe", "Swipe", 7, "radius" },
-				{ "faerie_fire", "Faerie Fire", 8, "radius" }, { "shred", "Shred", 7 } },
-		},
+		-- Select the spell catalog for the active game mode.
+		SPELLS = IsReborn() and (SURVIVORUI_REBORN_SPELLS or {})
+			or (SURVIVORUI_ORIGINAL_SPELLS or {}),
+		-- Keep this page's class list separate from the shared Options list.
+		-- Reborn includes the three additional playable classes.
+		CLASSES = IsReborn() and {
+			{ "WARRIOR", "Warrior" },
+			{ "PALADIN", "Paladin" },
+			{ "HUNTER", "Hunter" },
+			{ "ROGUE", "Rogue" },
+			{ "PRIEST", "Priest" },
+			{ "SHAMAN", "Shaman" },
+			{ "MAGE", "Mage" },
+			{ "WARLOCK", "Warlock" },
+			{ "DRUID", "Druid" },
+			{ "DEATHKNIGHT", "Death Knight" },
+			{ "MONK", "Monk" },
+			{ "DEMONHUNTER", "Demon Hunter" },
+		} or CLASSES,
 		-- A pill's tooltip: its yards, by the kind of its reach.
 		REACH = { range = "{1} yd range at its first rank, before bonuses.",
 			radius = "{1} yd radius at its first rank, before bonuses.", cone = "{1} yd cone at its first rank, before bonuses." },
 		PILL = 16, STEP = 19,          -- a pill's height, and from one line of them to the next
 		NAME = 82,                     -- the class's icon and name, left of its pills
 		GAP = 4,                       -- between two classes
-		LOW = -(HEIGHT - 70) + 46,     -- the lowest the rows may reach, over the page's foot
+        -- Reserve room for the page footer and the scrollbar.
+        SCROLL_WIDTH = 12,
+        SCROLL_BOTTOM = 42,
+        SCROLL_STEP = 48,
 		rows = {},
 	}
 	Kit.Head(tab, { line = "Which spell's reach the range indicator shows: one choice a class, kept for every hero of it." })
@@ -12195,9 +12344,9 @@ do
 	-- The hero's class ("WARRIOR") and its name, nil out of one.
 	function SP.Hero()
 		local class = HeroClass()
-		for index = 1, table.getn(CLASSES) do
-			if CLASSES[index][1] == class then
-				return class, CLASSES[index][2]
+		for index = 1, table.getn(SP.CLASSES) do
+			if SP.CLASSES[index][1] == class then
+				return class, SP.CLASSES[index][2]
 			end
 		end
 	end
@@ -12299,8 +12448,83 @@ do
 		tab.y = tab.y - 28
 	end
 
-	Kit.Section(tab, "Each class", "Pick a spell for each class, once: every hero of that class follows it. The range indicator then reaches as far as that spell strikes while it is in your build, and as far as your longest-reaching spell till then. Longest, the default, is always the longest (heals, shields, buffs and the racial left out). Each spell's yards are its first rank's, before bonuses; a dot marks the spells in your build now.")
-	SP.top = tab.y
+    Kit.Section(tab, "Each class", "Pick a spell for each class, once: every hero of that class follows it. The range indicator then reaches as far as that spell strikes while it is in your build, and as far as your longest-reaching spell till then. Longest, the default, is always the longest (heals, shields, buffs and the racial left out). Each spell's yards are its first rank's, before bonuses; a dot marks the spells in your build now.")
+    SP.top = tab.y
+
+    -- The class list scrolls independently; the page heading and current
+    -- range summary remain visible while the player browses the classes.
+    do
+        local scroll = CreateFrame("ScrollFrame", nil, tab)
+        scroll:SetPoint("TOPLEFT", tab, "TOPLEFT", 0, SP.top - 4)
+        scroll:SetPoint("BOTTOMRIGHT", tab, "BOTTOMRIGHT", -SP.SCROLL_WIDTH - 4, SP.SCROLL_BOTTOM)
+        scroll:EnableMouseWheel(true)
+
+        -- The child holds every class row, including rows below the viewport.
+        local content = CreateFrame("Frame", nil, scroll)
+        content:SetWidth(PAGE_WIDTH - SP.SCROLL_WIDTH - 4)
+        content:SetHeight(1)
+        scroll:SetScrollChild(content)
+
+        -- A narrow vertical slider matching the Options window's subdued
+        -- controls. Its value is the number of pixels scrolled from the top.
+        local bar = CreateFrame("Slider", nil, tab)
+        bar:SetOrientation("VERTICAL")
+        bar:SetWidth(SP.SCROLL_WIDTH)
+        bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 2, 0)
+        bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 2, 0)
+        bar:SetMinMaxValues(0, 0)
+        bar:SetValue(0)
+        bar:EnableMouseWheel(true)
+
+		-- Draw a full-height track so the scrollbar remains visible.
+		bar.track = bar:CreateTexture(nil, "BACKGROUND")
+		bar.track:SetTexture(FLAT)
+		bar.track:SetVertexColor(0.14, 0.14, 0.18, 1)
+		bar.track:SetWidth(3)
+		bar.track:SetPoint("TOP", bar, "TOP", 0, -2)
+		bar.track:SetPoint("BOTTOM", bar, "BOTTOM", 0, 2)
+
+		-- Use the standard scrollbar knob texture for the movable thumb.
+		bar:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+
+		-- Style the thumb after assigning its texture.
+		local thumb = bar:GetThumbTexture()
+		if thumb then
+			thumb:SetVertexColor(0.75, 0.75, 0.80, 1)
+			thumb:SetWidth(8)
+			thumb:SetHeight(28)
+		end
+
+        -- Moving the thumb moves the scroll frame; the slider's range is
+        -- updated whenever the spell rows are laid out again.
+        bar:SetScript("OnValueChanged", function()
+            scroll:SetVerticalScroll(this:GetValue())
+        end)
+
+		-- Mouse-wheel scrolling works over both the list and its scrollbar.
+		local function Wheel(delta)
+			-- Read the scrollbar's minimum and maximum values.
+			local minimum, maximum = bar:GetMinMaxValues()
+
+			-- Clamp the new value to the valid scrolling range.
+			maximum = maximum or 0
+			minimum = minimum or 0
+
+			bar:SetValue(math.max(minimum, math.min(maximum,
+				bar:GetValue() - delta * SP.SCROLL_STEP)))
+		end
+        scroll:SetScript("OnMouseWheel", function()
+            Wheel(arg1)
+        end)
+        bar:SetScript("OnMouseWheel", function()
+            Wheel(arg1)
+        end)
+
+        -- Keep references for the layout and refresh functions below.
+        SP.scroll = scroll
+        SP.content = content
+        SP.bar = bar
+    end
 
 	-- A choice of a class's: a pill with its name and its yards, filled in the
 	-- class's color while chosen. spell: { key, name, yards, kind }, or none
@@ -12337,7 +12561,7 @@ do
 		pill.label:SetPoint("LEFT", pill, "LEFT", 6, 0)
 		pill.label:SetText(spell and SP.Native(spell[2]) or "Longest")
 		pill.reach = Text(pill, 8, MUTED)
-		pill.reach:SetPoint("LEFT", pill.label, "RIGHT", 3, 0)
+		pill.reach:SetPoint("LEFT", pill.label, "RIGHT", 5, 0)
 		pill.reach:SetText(spell and tostring(spell[3]) or "")
 		pill.dot = pill:CreateTexture(nil, "OVERLAY")
 		pill.dot:SetTexture(ART.."PaceDot")
@@ -12395,8 +12619,9 @@ do
 	-- A class's row: refreshed before its pills, so they know whether it is
 	-- the hero's and what its build holds.
 	function SP.Row(class, className)
-		local row = CreateFrame("Frame", nil, tab)
-		row:SetWidth(PAGE_WIDTH)
+        -- Rows belong to the scroll child so the viewport clips them.
+        local row = CreateFrame("Frame", nil, SP.content)
+        row:SetWidth(SP.content:GetWidth())
 		row.class, row.pills = class, {}
 		row.tint = { 1, 0.82, 0 }
 		if SurvivorUI_ClassColor then
@@ -12418,8 +12643,15 @@ do
 			row.icon:SetTexture(texture)
 			row.icon:SetTexCoord(coords[1], coords[2], coords[3], coords[4])
 		end
+		-- Keep the class-name column at its existing width.
+		-- Longer names wrap onto a second line instead of pushing the spell pills.
 		row.name = Text(row, 10, c)
-		row.name:SetPoint("LEFT", row.icon, "RIGHT", 5, 0)
+		row.name:SetWidth(SP.NAME - 25)
+		row.name:SetHeight(24)
+		if row.name.SetWordWrap then row.name:SetWordWrap(true) end
+		row.name:SetJustifyH("LEFT")
+		row.name:SetJustifyV("TOP")
+		row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 5, -1)
 		row.name:SetText(className)
 		row.you = Text(row, 8, MUTED)
 		row.you:SetPoint("TOPLEFT", row.icon, "BOTTOMLEFT", 0, -3)
@@ -12479,15 +12711,16 @@ do
 		table.insert(widgets, names)
 	end
 
-	for index = 1, table.getn(CLASSES) do
-		SP.Row(CLASSES[index][1], CLASSES[index][2])
+	-- Create a row for each class supported by the active spell catalog.
+	for index = 1, table.getn(SP.CLASSES) do
+		SP.Row(SP.CLASSES[index][1], SP.CLASSES[index][2])
 	end
 
 	-- The rows down the page, each class's pills wrapping in its room, the
 	-- yards on them or not; where the last ends.
 	function SP.Lay(yards)
-		local y = SP.top
-		local room = PAGE_WIDTH - SP.NAME
+		local y = 0
+		local room = SP.content:GetWidth() - SP.NAME
 		for index = 1, table.getn(SP.rows) do
 			local row = SP.rows[index]
 			local x, line = 0, 0
@@ -12495,7 +12728,8 @@ do
 				local pill = row.pills[each]
 				local width = 6 + math.ceil(pill.label:GetStringWidth()) + 6
 				if yards and pill.spell then
-					width = width + 3 + math.ceil(pill.reach:GetStringWidth())
+					width = width + 5 + math.ceil(pill.reach:GetStringWidth()) + 3
+					if not IsReborn() then width = width - math.ceil(math.ceil(pill.label:GetStringWidth()) * 0.2)  end
 					pill.reach:Show()
 				else
 					pill.reach:Hide()
@@ -12510,33 +12744,54 @@ do
 			end
 			local height = math.max((line + 1) * SP.STEP - 3, 34)
 			row:ClearAllPoints()
-			row:SetPoint("TOPLEFT", tab, "TOPLEFT", 0, y)
+            -- Position each class relative to the scrollable content top.
+            row:SetPoint("TOPLEFT", SP.content, "TOPLEFT", 0, y)
 			row:SetHeight(height)
 			row.y, row.height = y, height
 			y = y - height - SP.GAP
 		end
 		return y
 	end
-	-- The yards on them while the page holds them (both depths kept for the
-	-- tests); the link to the rings under the last row, if there is room.
-	function SP.Place()
-		local y = SP.Lay(true)
-		tab.lows = { y }
-		if y < SP.LOW then
-			y = SP.Lay(false)
-			tab.lows[2] = y
-		end
-		if SP.link then
-			SP.link:ClearAllPoints()
-			SP.link:SetPoint("TOPLEFT", tab, "TOPLEFT", 0, y)
-			if y - 20 >= SP.LOW then
-				SP.link:Show()
-			else
-				SP.link:Hide()
-			end
-		end
-		return y
-	end
+    -- Lay out the rows, size the scroll child to their full height, and
+    -- update the scrollbar's range after every layout or translation change.
+    function SP.Place()
+        local y = SP.Lay(true)
+
+        -- Include a little space after the last row so it is not pressed
+        -- against the bottom edge when the player reaches the end.
+        -- Account for the link below the final class row, too.
+        local contentBottom = SP.link and (y - 20) or y
+		-- Rows start at zero, so the content height is the distance from
+		-- the final row/link position back to the top of the scroll child.
+		local contentHeight = math.max(SP.scroll:GetHeight(),
+			-contentBottom + 12)
+        SP.content:SetHeight(contentHeight)
+
+        -- The scrollbar's maximum is exactly the part of the content that
+        -- extends below the visible viewport.
+        local maximum = math.max(0, contentHeight - SP.scroll:GetHeight())
+        local current = math.min(SP.bar:GetValue(), maximum)
+        SP.bar:SetMinMaxValues(0, maximum)
+        SP.bar:SetValue(current)
+
+        -- Hide the thumb and track when every row fits without scrolling.
+        if maximum > 0 then
+            SP.bar:Show()
+        else
+            SP.bar:Hide()
+            SP.scroll:SetVerticalScroll(0)
+        end
+
+        -- Keep the range page's search index based on the rows' actual
+        -- positions, even though those rows now live in the scroll child.
+        tab.lows = { y }
+        if SP.link then
+            SP.link:ClearAllPoints()
+            SP.link:SetPoint("TOPLEFT", SP.content, "TOPLEFT", 0, y)
+        end
+
+        return y
+    end
 	tab.y = SP.Place()
 	for index = 1, table.getn(SP.rows) do
 		local row = SP.rows[index]
@@ -12546,7 +12801,12 @@ do
 		end
 		side.Index(tab, row.name:GetText(), "longest "..table.concat(names, " "), row.y, row.height)
 	end
-	SP.link = Kit.Link(tab, "The rings, their look and their key, in", "range")
+    -- The link follows the class rows and can be reached at the bottom
+    -- of the scrollable list.
+    SP.content.key = tab.key
+    SP.content.label = tab.label
+    SP.content.y = tab.y
+    SP.link = Kit.Link(SP.content, "The rings, their look and their key, in", "range")
 	SP.Place()
 	-- In another language, the pills as wide as their names in it.
 	table.insert(side.fits, SP.Place)

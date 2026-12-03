@@ -1,0 +1,114 @@
+{
+  "source": "Options.lua — Spell per class (Lucas, 2026-11-04)",
+  "game_version": "0.140",
+  "description": "Original spell range catalog. Values are preserved from Options.lua.",
+  "classes": {
+    "WARRIOR": [
+      {"key": "cleave", "name": "Cleave", "yards": 7},
+      {"key": "whirlwind", "name": "Whirlwind", "yards": 8, "kind": "radius"},
+      {"key": "thunder_clap", "name": "Thunder Clap", "yards": 10, "kind": "radius"},
+      {"key": "mortal_strike", "name": "Mortal Strike", "yards": 7},
+      {"key": "execute", "name": "Execute", "yards": 10},
+      {"key": "demo_shout", "name": "Demoralizing Shout", "yards": 14, "kind": "radius"},
+      {"key": "bloodthirst", "name": "Bloodthirst", "yards": 7},
+      {"key": "rend", "name": "Rend", "yards": 8},
+      {"key": "shield_slam", "name": "Shield Slam", "yards": 7},
+      {"key": "bloodrage", "name": "Bloodrage", "yards": 9, "kind": "radius"}
+    ],
+    "PALADIN": [
+      {"key": "consecration", "name": "Consecration", "yards": 8, "kind": "radius"},
+      {"key": "exorcism", "name": "Exorcism", "yards": 25},
+      {"key": "hammer_of_wrath", "name": "Hammer of Wrath", "yards": 28},
+      {"key": "holy_shock", "name": "Holy Shock", "yards": 22},
+      {"key": "holy_wrath", "name": "Holy Wrath", "yards": 12, "kind": "radius"},
+      {"key": "judgement", "name": "Judgement", "yards": 12},
+      {"key": "hammer_of_justice", "name": "Hammer of Justice", "yards": 12},
+      {"key": "redemption", "name": "Redemption", "yards": 8, "kind": "radius"}
+    ],
+    "HUNTER": [
+      {"key": "auto_shot", "name": "Auto Shot", "yards": 32},
+      {"key": "arcane_shot", "name": "Arcane Shot", "yards": 32},
+      {"key": "multi_shot", "name": "Multi-Shot", "yards": 30},
+      {"key": "serpent_sting", "name": "Serpent Sting", "yards": 30},
+      {"key": "volley", "name": "Volley", "yards": 28},
+      {"key": "kill_command", "name": "Kill Command", "yards": 35},
+      {"key": "concussive_shot", "name": "Concussive Shot", "yards": 30},
+      {"key": "aimed_shot", "name": "Aimed Shot", "yards": 35},
+      {"key": "immolation_trap", "name": "Immolation Trap", "yards": 7, "kind": "radius"},
+      {"key": "frost_trap", "name": "Frost Trap", "yards": 10, "kind": "radius"},
+      {"key": "hunters_mark", "name": "Hunter's Mark", "yards": 8, "kind": "radius"}
+    ],
+    "ROGUE": [
+      {"key": "sinister_strike", "name": "Sinister Strike", "yards": 8},
+      {"key": "eviscerate", "name": "Eviscerate", "yards": 8},
+      {"key": "blade_flurry", "name": "Blade Flurry", "yards": 7, "kind": "radius"},
+      {"key": "rupture", "name": "Rupture", "yards": 8},
+      {"key": "kidney_shot", "name": "Kidney Shot", "yards": 8},
+      {"key": "gouge", "name": "Gouge", "yards": 8},
+      {"key": "ghostly_strike", "name": "Ghostly Strike", "yards": 8},
+      {"key": "backstab", "name": "Backstab", "yards": 8},
+      {"key": "seal_fate", "name": "Seal Fate", "yards": 8}
+    ],
+    "PRIEST": [
+      {"key": "smite", "name": "Smite", "yards": 28},
+      {"key": "sw_pain", "name": "Shadow Word: Pain", "yards": 28},
+      {"key": "mind_blast", "name": "Mind Blast", "yards": 28},
+      {"key": "holy_nova", "name": "Holy Nova", "yards": 10, "kind": "radius"},
+      {"key": "holy_fire", "name": "Holy Fire", "yards": 28},
+      {"key": "mind_flay", "name": "Mind Flay", "yards": 16, "kind": "cone"},
+      {"key": "psychic_scream", "name": "Psychic Scream", "yards": 10, "kind": "radius"},
+      {"key": "devouring_plague", "name": "Devouring Plague", "yards": 28},
+      {"key": "lightwell", "name": "Lightwell", "yards": 25}
+    ],
+    "SHAMAN": [
+      {"key": "lightning_bolt", "name": "Lightning Bolt", "yards": 30},
+      {"key": "chain_lightning", "name": "Chain Lightning", "yards": 28},
+      {"key": "earth_shock", "name": "Earth Shock", "yards": 20},
+      {"key": "flame_shock", "name": "Flame Shock", "yards": 20},
+      {"key": "frost_shock", "name": "Frost Shock", "yards": 20},
+      {"key": "magma_totem", "name": "Magma Totem", "yards": 10, "kind": "radius"},
+      {"key": "searing_totem", "name": "Searing Totem", "yards": 22},
+      {"key": "fire_nova", "name": "Fire Nova", "yards": 12, "kind": "radius"},
+      {"key": "stormstrike", "name": "Stormstrike", "yards": 10},
+      {"key": "rockbiter", "name": "Rockbiter Weapon", "yards": 10}
+    ],
+    "MAGE": [
+      {"key": "fireball", "name": "Fireball", "yards": 30},
+      {"key": "frostbolt", "name": "Frostbolt", "yards": 30},
+      {"key": "arcane_missiles", "name": "Arcane Missiles", "yards": 28},
+      {"key": "frost_nova", "name": "Frost Nova", "yards": 10, "kind": "radius"},
+      {"key": "arcane_explosion", "name": "Arcane Explosion", "yards": 9, "kind": "radius"},
+      {"key": "blizzard", "name": "Blizzard", "yards": 30},
+      {"key": "flamestrike", "name": "Flamestrike", "yards": 30},
+      {"key": "fire_blast", "name": "Fire Blast", "yards": 22},
+      {"key": "cone_of_cold", "name": "Cone of Cold", "yards": 12, "kind": "cone"},
+      {"key": "blast_wave", "name": "Blast Wave", "yards": 10, "kind": "radius"},
+      {"key": "pyroblast", "name": "Pyroblast", "yards": 35},
+      {"key": "polymorph", "name": "Polymorph", "yards": 7, "kind": "radius"}
+    ],
+    "WARLOCK": [
+      {"key": "shadow_bolt", "name": "Shadow Bolt", "yards": 30},
+      {"key": "corruption", "name": "Corruption", "yards": 30},
+      {"key": "immolate", "name": "Immolate", "yards": 30},
+      {"key": "curse_of_agony", "name": "Curse of Agony", "yards": 30},
+      {"key": "rain_of_fire", "name": "Rain of Fire", "yards": 30},
+      {"key": "hellfire", "name": "Hellfire", "yards": 7, "kind": "radius"},
+      {"key": "death_coil", "name": "Death Coil", "yards": 25},
+      {"key": "searing_pain", "name": "Searing Pain", "yards": 26},
+      {"key": "drain_life", "name": "Drain Life", "yards": 22},
+      {"key": "fear", "name": "Fear", "yards": 20},
+      {"key": "soul_fire", "name": "Soulfire", "yards": 35}
+    ],
+    "DRUID": [
+      {"key": "wrath", "name": "Wrath", "yards": 30},
+      {"key": "moonfire", "name": "Moonfire", "yards": 30},
+      {"key": "starfire", "name": "Starfire", "yards": 32},
+      {"key": "hurricane", "name": "Hurricane", "yards": 28},
+      {"key": "insect_swarm", "name": "Insect Swarm", "yards": 28},
+      {"key": "entangling_roots", "name": "Entangling Roots", "yards": 25},
+      {"key": "swipe", "name": "Swipe", "yards": 7, "kind": "radius"},
+      {"key": "faerie_fire", "name": "Faerie Fire", "yards": 8, "kind": "radius"},
+      {"key": "shred", "name": "Shred", "yards": 7}
+    ]
+  }
+}

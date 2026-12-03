@@ -187,6 +187,8 @@ SurvivorUI_WORDS.zh = {
 	["ECHO"] = "回响",
 	["SPD"] = "速度",
 	["REGEN"] = "回复",
+	["DOT"] = "持续伤",
+	["BUFFS"] = "增益",
 	["HP"] = "生命",
 	["PICK"] = "拾取",
 	["XP"] = "经验",
@@ -419,6 +421,7 @@ SurvivorUI_WORDS.zh = {
 	["Found {1} times, the values seen:"] = "已获得{1}次，出现过的数值：",
 	["Not found yet"] = "尚未获得",
 	["A new one, by rarity"] = "新获得时，按品质",
+	["Observed values by rarity:"] = "按品质显示的已观察数值：",
 	["{1} amulet"] = "{1}项链",
 	["{1} more to find"] = "还有{1}件待发现",
 	["Forget the collection?"] = "清除收藏？",
@@ -1331,4 +1334,6 @@ SurvivorUI_WORDS.zh = {
 	["A new event has occurred!"] = "发生了新的事件！",
 	-- Reborn-only movable Divine Steed / Dash button.
 	["Steed / Dash"] = "战马 / 冲刺",
+	-- Reborn-only Character / Friends buttons option.
+	["Hide Char / Friends buttons"] = "隐藏角色 / 好友按钮",
 }

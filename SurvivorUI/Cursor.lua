@@ -54,6 +54,8 @@ local GAUNTLET_PIXELS = { Small = 26, Medium = 32, Large = 46 }
 local CLASS_FILES = {
 	WARRIOR = "Warrior", PALADIN = "Paladin", HUNTER = "Hunter", ROGUE = "Rogue", PRIEST = "Priest",
 	SHAMAN = "Shaman", MAGE = "Mage", WARLOCK = "Warlock", DRUID = "Druid",
+	-- Reborn classes: their class-specific arrow textures.
+	DEATHKNIGHT = "DeathKnight", DEMONHUNTER = "DemonHunter", MONK = "Monk",
 }
 
 local function Settings()

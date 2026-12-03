@@ -1199,9 +1199,33 @@ local function FromGameTalents(name)
 end
 
 local function FromTalents(name)
+	-- Reborn stores talent definitions inside each class's talent trees.
+	-- Search those trees first for Reborn-only talent icons.
+	local trees = AZS_TALENT_TREES
+	if trees then
+		for _, class in pairs(trees) do
+			if type(class) == "table" then
+				for _, tree in pairs(class) do
+					if type(tree) == "table" then
+						for _, talent in pairs(tree) do
+							if type(talent) == "table"
+								and (talent.name == name or talent.key == name)
+								and talent.icon then
+								-- Convert the talent icon name into a texture path.
+								return "Interface\\Icons\\" .. talent.icon
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Preserve the original native talent lookup for compatibility.
 	if not (GetNumTalentTabs and GetNumTalents and GetTalentInfo) then
 		return nil
 	end
+
 	for tab = 1, GetNumTalentTabs() do
 		for index = 1, GetNumTalents(tab) do
 			local talent, texture = GetTalentInfo(tab, index)
@@ -1212,20 +1236,44 @@ local function FromTalents(name)
 	end
 end
 
--- A worn piece whose name the source's starts with ("Eye of the Splitting Sky:
--- Exorcism" is the amulet's) or is.
+
+-- A worn piece whose name the source starts with, or whose name the source
+-- contains. For example, "Eye of the Splitting Sky" matches the amulet
+-- "Eye of the Splitting Sky: Aimed Shot".
 local function FromItems(name)
-	if not (GetInventoryItemLink and GetInventoryItemTexture) then
-		return nil
-	end
 	local lower = string.lower(name)
-	for slot = 1, 19 do
-		local link = GetInventoryItemLink("player", slot)
-		local _, _, item = string.find(link or "", "%[(.-)%]")
-		if item and item ~= "" then
-			local itemLower = string.lower(item)
-			if lower == itemLower or string.find(lower, itemLower, 1, true) == 1 or string.find(itemLower, lower, 1, true) then
-				return GetInventoryItemTexture("player", slot)
+
+	-- Reborn exposes equipped jewelry through AZS_GEAR, including its icon.
+	-- Match the meter's shorter source name against the full equipped item name.
+	if type(AZS_GEAR) == "table" then
+		for _, gear in ipairs(AZS_GEAR) do
+			if type(gear) == "table" and type(gear.name) == "string" and gear.name ~= ""
+				and type(gear.icon) == "string" and gear.icon ~= "" then
+				local itemLower = string.lower(gear.name)
+
+				if lower == itemLower
+					or string.find(lower, itemLower, 1, true) == 1
+					or string.find(itemLower, lower, 1, true) then
+					return "Interface\\Icons\\" .. gear.icon
+				end
+			end
+		end
+	end
+
+	-- Original uses the player's inventory links and inventory textures.
+	if GetInventoryItemLink and GetInventoryItemTexture then
+		for slot = 1, 19 do
+			local link = GetInventoryItemLink("player", slot)
+			local _, _, item = string.find(link or "", "%[(.-)%]")
+
+			if item and item ~= "" then
+				local itemLower = string.lower(item)
+
+				if lower == itemLower
+					or string.find(lower, itemLower, 1, true) == 1
+					or string.find(itemLower, lower, 1, true) then
+					return GetInventoryItemTexture("player", slot)
+				end
 			end
 		end
 	end

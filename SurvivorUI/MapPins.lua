@@ -26,6 +26,9 @@
 
 if SurvivorUI_Standby then return end
 
+-- Reborn's guardian reset behavior is not verified. Keep its minimap
+-- free of the Original game's lair-based reset indicator.
+local REBORN = type(AZS) == "table" and type(AZS.On) == "function"
 local ART = "Interface\\AddOns\\SurvivorUI\\Art\\"
 local FONT_BUMP = SurvivorUI_FONT_BUMP or 0
 local PIN_SIZE = 16                -- a pin's size untouched; on the edge, 11 of each 16
@@ -39,6 +42,13 @@ local INSIDE_YARDS = { [0] = 300, [1] = 240, [2] = 180, [3] = 120, [4] = 80, [5]
 
 local function Enabled()
 	return not SurvivorUI_Feature or SurvivorUI_Feature("mapPins")
+end
+
+-- Reborn exposes current guardian-lair anchors through its AZS API. Use those
+-- live anchors instead of the saved lair coordinates, which may be stale after
+-- randomized placement. Original continues to use its established lair data.
+local function IsReborn()
+	return type(AZS) == "table" and type(AZS.On) == "function"
 end
 
 local function Playing()
@@ -541,7 +551,7 @@ do
 				local lx, ly = tonumber(lair.x), tonumber(lair.y)
 				local east, south = WorldWay(px, py, lx, ly)
 				local yards = math.sqrt(east * east + south * south)
-				if lair.state == "awake" and On("leashReset") then
+				if not REBORN and lair.state == "awake" and On("leashReset") then
 					local r, g, b = Color("Leash")
 					local a = Alpha("Leash")
 					local left = LEASH - yards
@@ -617,43 +627,88 @@ local function Update()
 					Place(pin, east, south, yardsAcross, cacheSize)
 				end
 			end
-			local lairs = settings.pinLairs ~= false and AZS_GetLairs and AZS_GetLairs() or {}
+			local reborn = IsReborn()
 			local lairSize = SurvivorUI_PinSize("lair")
-			-- The game's seconds left are from its last word; while it plays they
-			-- run on from there (Guardians.lua).
-			local since = AZS_LAIRS_UPDATED and AZS_GetPhase() == "playing" and GetTime() - AZS_LAIRS_UPDATED or 0
-			local away, units, rings = Moving()
-			LeashMap(rings, px, py, yardsAcross)
+			-- Original's lair timers count down from the last shared game update.
+			-- Reborn has no supported timer for a future randomized lair location.
+			local since = 0
+			if not reborn and AZS_LAIRS_UPDATED and AZS_GetPhase() == "playing" then
+				since = GetTime() - AZS_LAIRS_UPDATED
+			end
+			local away, units, liveLairs = Moving()
+			LeashMap(liveLairs, px, py, yardsAcross)
 			ringed = true
-			if settings.pinFollow == false or not px then
+
+			-- Reborn only draws lairs that have a current guardianLair anchor.
+			-- This prevents old randomized coordinates from producing stale pins.
+			local lairs
+			if reborn then
+				lairs = liveLairs
+			else
+				lairs = settings.pinLairs ~= false and AZS_GetLairs and AZS_GetLairs() or {}
+			end
+
+			-- Original can disable following or fall back to its lair position.
+			-- Reborn always uses its current anchor as the fallback position.
+			if not reborn and (settings.pinFollow == false or not px) then
 				away = {}
 			end
+
 			for index = 1, table.getn(lairs) do
-				local lair = lairs[index]
-				-- Awake and out to fight: where its guardian is.
-				local guardian = lair.active and away[tonumber(lair.index) or index]
+				local record = lairs[index]
+				local lair = record
+				local active, guardian
+				if reborn then
+					-- Only awake/asleep anchors represent a current guardian lair.
+					lair = record.lair
+					active = lair.state == "awake" or lair.state == "asleep"
+					if settings.pinFollow ~= false and px then
+						guardian = record.guardian
+					end
+				else
+					active = lair.active
+					guardian = active and away[tonumber(lair.index) or index]
+				end
+
+				-- Empty Reborn anchors are omitted; Original keeps its dim/hidden
+				-- empty-lair behavior and its saved visibility preference.
+				local showLair = active
+				if not reborn and not active and settings.pinEmpty ~= "hide" then
+					showLair = true
+				end
 				local east, south = WayTo(guardian or lair, px, py, heroX, heroY, span)
-				if east and (lair.active or settings.pinEmpty ~= "hide") then
+				if east and showLair then
 					shown = shown + 1
 					local pin = Pin(shown)
-					-- The skull, dimmed while the lair is empty.
+					-- The skull is bright for a current guardian and dim for an empty Original lair.
 					pin.art:SetTexture(ART.."PinLair")
 					pin.art:SetTexCoord(0, 1, 0, 1)
-					if lair.active then
+					if active then
 						pin.art:SetVertexColor(1, 1, 1)
 					else
 						pin.art:SetVertexColor(0.45, 0.45, 0.45)
 					end
 					if guardian then
 						pin.note = SurvivorUI_TF("Awake: {1}, on the move", guardian.name or lair.name or "?")
-					elseif lair.active then
+					elseif active then
 						pin.note = "Guardian's lair: "..(lair.name and lair.name ~= "" and lair.name or "a guardian holds it")
 					else
 						pin.note = "Empty lair"
 					end
 					pin.title = SurvivorUI_T("Lair")
-					pin.flagged = tonumber(lair.flag) == 1 or nil
-					local left = settings.pinTimers and not lair.active and (tonumber(lair.left) or -1) - since
+
+					-- Reborn anchors do not provide the Original red-flag marker.
+					if not reborn and tonumber(lair.flag) == 1 then
+						pin.flagged = true
+					else
+						pin.flagged = nil
+					end
+
+					-- The old saved timer switch is deliberately ignored in Reborn.
+					local left
+					if not reborn and settings.pinTimers and not active then
+						left = (tonumber(lair.left) or -1) - since
+					end
 					if left and left > 0 then
 						pin.timer:SetText(Clock(left))
 						pin.timer:Show()
@@ -846,9 +901,12 @@ function SurvivorUI_HeroMarker()
 	return settings.heroMarker or "game", tonumber(settings.heroMarkerSize) or 1, settings.heroMarkerColor or "class"
 end
 
--- Whether this game lets the arrow go (Minimap:SetPlayerModel).
+-- Whether this client can hide and restore the native player marker.
 function SurvivorUI_HeroMarkerUsable()
-	return Minimap and Minimap.SetPlayerModel and true or false
+	return Minimap and (
+		(Minimap.SetPlayerTextureWidth and Minimap.SetPlayerTextureHeight)
+		or Minimap.SetPlayerModel
+	) and true or false
 end
 
 function SurvivorUI_HeroMarkerColor(key)
@@ -988,6 +1046,14 @@ local function MarkerUpdate()
 	end
 end
 
+-- Change the native marker's size on clients that expose the texture setters.
+-- The tested Reborn client accepts zero to hide it and 32 to restore it.
+local function SetNativeMarkerSize(size)
+	local widthOK = pcall(Minimap.SetPlayerTextureWidth, Minimap, size)
+	local heightOK = pcall(Minimap.SetPlayerTextureHeight, Minimap, size)
+	return widthOK and heightOK
+end
+
 -- The game's arrow away while ours shows, back once the game's is chosen.
 local function ApplyMarker()
 	if not SurvivorUI_HeroMarkerUsable() then
@@ -1004,14 +1070,23 @@ local function ApplyMarker()
 		end
 		markerLook.choice = nil
 		marker:Show()
-		pcall(Minimap.SetPlayerModel, Minimap, "")
+		if Minimap.SetPlayerTextureWidth and Minimap.SetPlayerTextureHeight then
+			SetNativeMarkerSize(0)
+		elseif Minimap.SetPlayerModel then
+			pcall(Minimap.SetPlayerModel, Minimap, "")
+		end
 		arrowAway = true
 	else
 		if marker then
 			marker:Hide()
 		end
 		if arrowAway then
-			pcall(Minimap.SetPlayerModel, Minimap, GAME_ARROW)
+			if Minimap.SetPlayerTextureWidth and Minimap.SetPlayerTextureHeight then
+				-- native model is roughly 42 by 42
+				SetNativeMarkerSize(42)
+			elseif Minimap.SetPlayerModel then
+				pcall(Minimap.SetPlayerModel, Minimap, GAME_ARROW)
+			end
 			arrowAway = nil
 		end
 	end

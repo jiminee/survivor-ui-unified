@@ -3991,10 +3991,22 @@ local RANGED = { ["Auto Shot"] = true, ["Shoot"] = true, ["Shot"] = true, ["Auto
 local iconCache, iconCacheAt = {}, 0
 
 local function SourceIcon(source)
+	-- Melee hits use the weapon currently equipped in the main hand.
 	if source == "Melee" then
 		return GetInventoryItemTexture("player", 16) or OWN_ICON, false
 	elseif RANGED[source] then
-		return GetInventoryItemTexture("player", 18) or GetInventoryItemTexture("player", 16) or OWN_ICON, false
+		-- Prefer the equipped ranged weapon when its texture is available.
+		local weapon = GetInventoryItemTexture("player", 18)
+			or GetInventoryItemTexture("player", 16)
+
+		if weapon then return weapon, false end
+
+		-- If the weapon lookup fails, try the meter's complete spell,
+		-- talent and item icon resolver before using our fallback.
+		local icon = SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(source)
+		if icon then return icon, false end
+
+		return OWN_ICON, true
 	end
 	-- The meter's lookup goes through the spellbook, the talents and the
 	-- items: kept a while, so a fight of many hits asks once per source.
@@ -4004,9 +4016,10 @@ local function SourceIcon(source)
 	if iconCache[source] == nil then
 		iconCache[source] = (SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(source)) or false
 	end
-	if iconCache[source] then
-		return iconCache[source], false
-	end
+	-- Use the resolved icon when available.
+	if iconCache[source] then return iconCache[source], false end
+
+	-- Show the SurvivorUI icon only when no source icon can be found.
 	return OWN_ICON, true
 end
 
