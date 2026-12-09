@@ -1,4 +1,4 @@
-# SurvivorUI – Azeroth Survivors Interface
+# SurvivorUI Unified – Azeroth Survivors and Azeroth Survivors: Reborn Interface
 
 [![Latest Release](https://img.shields.io/github/v/release/jiminee/survivor-ui-unified?label=Latest%20Release&color=2ea44f)](https://github.com/jiminee/survivor-ui-unified/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
