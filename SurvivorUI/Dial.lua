@@ -816,6 +816,7 @@ end)
 local M = {}
 
 -- The boss alive under this name, for its kind (the final boss's).
+-- Reborn's Rift boss is reported separately as kind "rift".
 local function LiveBoss(name)
 	local units = SurvivorUI_Units and SurvivorUI_Units() or {}
 	for index = 1, table.getn(units) do
@@ -827,38 +828,160 @@ local function LiveBoss(name)
 	end
 end
 
+local function LiveRiftBoss()
+	local units = SurvivorUI_Units and SurvivorUI_Units() or {}
+	for index = 1, table.getn(units) do
+		local unit = units[index]
+		if Field(unit, "kind", 1) == "rift" then
+			return unit
+		end
+	end
+end
+
+-- Endless schedule entries are treated as spent, so find its active boss
+-- from the live units instead of relying on a schedule entry marked "up".
+local function LiveEncounterBoss()
+	local units = SurvivorUI_Units and SurvivorUI_Units() or {}
+	for index = 1, table.getn(units) do
+		local unit = units[index]
+		local kind = Field(unit, "kind", 1)
+		if kind == "boss" or kind == "final" then
+			return unit
+		end
+	end
+end
+
 local function Read(game, phase)
 	local zone = AZS_ZONE or {}
 	M.phase = phase
 	M.seconds = (AZS_GetRunTime and AZS_GetRunTime()) or Num(game.t)
-	local length = Num(zone.len)
-	if length <= 0 and AZS_GetRunLength then
-		length = Num(AZS_GetRunLength())
+
+	M.length = Num(zone.len)
+	if M.length <= 0 and AZS_GetRunLength then
+		M.length = Num(AZS_GetRunLength())
 	end
-	if length <= 0 then
-		length = Num(game.fin)
+	if M.length <= 0 then
+		M.length = Num(game.fin)
 	end
-	M.length, M.endless = length, Num(game.endl) == 1
+
+	M.endless = Num(game.endl) == 1
+	M.reborn = game.nbm ~= nil or game.nbs ~= nil
+	M.riftBased = M.reborn and game.nbm == "rift" and not M.endless
+	M.rift = math.max(0, math.min(100, Num(game.rift)))
+
 	M.heroic = zone.heroic
 	M.hyper = SurvivorUI_IsHyper and SurvivorUI_IsHyper(zone) or nil
-	-- The bosses: the next to come, the one alive, the second the last came.
+
 	local schedule = AZS_SCHEDULE or {}
 	M.schedule, M.next, M.up, M.prevAt = schedule, nil, nil, 0
+
+	-- Reborn may not provide a run length. Use the last scheduled boss time
+	-- so the fixed boss pips can still be positioned around the outer ring.
+	if M.reborn and M.length <= 0 then
+		for index = 1, table.getn(schedule) do
+			M.length = math.max(M.length, Num(Field(schedule[index], "at", 2)))
+		end
+	end
+
 	for index = 1, table.getn(schedule) do
 		local entry = schedule[index]
 		local state = M.endless and "dead" or Field(entry, "state", 5) or "due"
+
 		if state == "up" and not M.up then
 			M.up = index
 		elseif state == "due" and not M.next then
 			M.next = index
 		end
+
 		if not M.next and state ~= "due" then
 			M.prevAt = Num(Field(entry, "at", 2))
 		end
 	end
-	M.unit = M.up and LiveBoss(Field(schedule[M.up], "name", 3))
-	M.final = M.up and (Num(Field(schedule[M.up], "final", 4)) == 1 or (M.unit and Field(M.unit, "kind", 1) == "final")) or nil
+
+	-- During a campaign boss encounter, the next boss must be selected
+	-- after the active boss, never from an earlier schedule entry.
+	if M.up and not M.endless then
+		M.next = nil
+		for index = M.up + 1, table.getn(schedule) do
+			local entry = schedule[index]
+			local state = Field(entry, "state", 5) or "due"
+			if state == "due" then
+				M.next = index
+				break
+			end
+		end
+	end
+
+	-- Keep the second upcoming Campaign boss as well. Before an encounter,
+	-- this is the boss after M.next; during an encounter, it is the boss
+	-- after the one already selected for M.next.
+	M.afterNext = nil
+	if not M.endless then
+		local start = M.up or 0
+		local found = 0
+		for index = start + 1, table.getn(schedule) do
+			local entry = schedule[index]
+			local state = Field(entry, "state", 5) or "due"
+			if state == "due" then
+				found = found + 1
+				if found == 2 then
+					M.afterNext = index
+					break
+				end
+			end
+		end
+	end
+
+	if M.riftBased then
+		M.unit = LiveRiftBoss()
+		if not M.unit and M.up then
+			M.unit = LiveBoss(Field(schedule[M.up], "name", 3))
+		end
+
+		-- Keep a completed Rift at 100% throughout its boss encounter.
+		-- Once that boss is marked dead, wait for the next Rift to begin
+		-- before accepting another 100% reading.
+		if S.riftBossIndex then
+			local oldState = Field(schedule[S.riftBossIndex] or {}, "state", 5)
+			if oldState == "dead" then
+				S.riftComplete = false
+				S.riftBossIndex = nil
+				S.riftAwaitReset = true
+			end
+		end
+
+		if S.riftAwaitReset and M.rift < 100 then
+			S.riftAwaitReset = nil
+		end
+
+		if M.up then
+			S.riftComplete = true
+			S.riftBossIndex = M.up
+			S.riftAwaitReset = nil
+		elseif M.unit then
+			S.riftComplete = true
+		elseif M.rift >= 100 and not S.riftAwaitReset then
+			S.riftComplete = true
+		end
+
+		if S.riftComplete then
+			M.rift = 100
+		end
+	else
+		M.unit = M.up and LiveBoss(Field(schedule[M.up], "name", 3))
+			or (M.endless and LiveEncounterBoss() or nil)
+	end
+
+	M.final = M.up and (
+		Num(Field(schedule[M.up], "final", 4)) == 1
+		or (M.unit and Field(M.unit, "kind", 1) == "final")
+	) or (M.endless and M.unit and Field(M.unit, "kind", 1) == "final") or nil
+
 	M.nb = tonumber(game.nb) or -1
+	M.nextName = game.nbn
+	if not M.nextName and M.next then
+		M.nextName = Field(schedule[M.next], "name", 3)
+	end
 end
 
 -- The ring's color: green, or the class's (the Dial's Ring); purple in
@@ -880,15 +1003,65 @@ local function RingColor()
 	return C.green
 end
 
--- The rings and the disc: the run, then the next boss's countdown, a boss
--- alive or not (the dial is for the run's time and its spawns); the disc a
--- shade of violet while a boss is alive.
+-- The Reborn Campaign's outer-ring position, shared by its fill and marker.
+-- While a boss is alive, hold at that boss's fixed scheduled pip. Otherwise,
+-- advance through the section leading to the next boss as Rift progress fills.
+local function RiftMarkerAt()
+	if not M.riftBased or M.endless or M.length <= 0 then
+		return nil
+	end
+	if M.up then
+		local active = M.schedule[M.up]
+		if active then
+			return Num(Field(active, "at", 2))
+		end
+	end
+	if M.next then
+		local upcoming = M.schedule[M.next]
+		if upcoming then
+			local at = Num(Field(upcoming, "at", 2))
+			local sectionStart = M.prevAt
+			local sectionLength = math.max(0, at - sectionStart)
+			return sectionStart + sectionLength * (M.rift / 100)
+		end
+	end
+	return nil
+end
+
+-- The rings and the disc.
+-- Original keeps its run-time and next-boss countdown behavior.
+-- Reborn Campaign fills the outer ring with the moving Rift marker;
+-- its inner ring follows Rift progress in purple.
 local function Rings()
-	local boss = M.up ~= nil
+	local boss = M.up ~= nil or (M.riftBased and M.unit ~= nil)
 	local disc, edge = boss and C.discBoss or C.disc, boss and C.discBossEdge or C.discEdge
+
 	S.disc:SetVertexColor(disc[1], disc[2], disc[3], 0.93)
 	Track(S.rim, edge)
+
+	if M.reborn then
+		if M.endless then
+			-- Keep the existing Endless outer-ring color and full fill.
+			PaintRing(S.out, 1, RingColor(), C.track)
+			PaintRing(S.thin, 1, C.endless, C.track)
+		else
+			-- The outer ring follows the Rift marker. During a boss
+			-- encounter, the marker and fill hold at that boss's pip.
+			local markerAt = RiftMarkerAt()
+			local outerShare = markerAt and
+				math.max(0, math.min(1, markerAt / M.length)) or 0
+
+			PaintRing(S.out, outerShare, RingColor(), C.track)
+
+			-- Campaign's inner ring follows Rift progress in purple.
+			PaintRing(S.thin, M.rift / 100, C.endless, C.track)
+		end
+		return
+	end
+
+	-- Original: unchanged time-based rings.
 	PaintRing(S.out, M.endless and 1 or (M.length > 0 and M.seconds / M.length or 0), RingColor(), C.track)
+
 	-- The time left to the next boss, of the stretch since the last one came
 	-- (in endless mode, of the longest wait seen since one came).
 	local share
@@ -899,38 +1072,39 @@ local function Rings()
 		S.nbLast = M.nb
 		S.nbMost = math.max(S.nbMost, M.nb)
 		share = S.nbMost > 0 and M.nb / S.nbMost or 0
-	elseif M.next then
-		local at = Num(Field(M.schedule[M.next], "at", 2))
-		local span = at - M.prevAt
-		share = span > 0 and (at - M.seconds) / span or 0
-	end
-	if share and M.phase ~= "victory" and M.phase ~= "dead" then
-		PaintRing(S.thin, share, C.orange, C.orangeTrack)
 	else
-		HideRing(S.thin)
+		local at = M.next and Num(Field(M.schedule[M.next], "at", 2)) or M.length
+		local span = math.max(0, at - M.prevAt)
+		share = span > 0 and math.max(0, math.min(1, (at - M.seconds) / span)) or 0
 	end
+	PaintRing(S.thin, share, M.endless and C.endless or C.green, C.track)
 end
 
--- Each boss's mark at its second, one alive in violet (orange the final
--- boss); the next lit, a boss alive or not, its second by it.
+-- Each boss has its own section of the outer ring.
+-- In Reborn Campaign, the upcoming boss marker advances through the section
+-- between the previous boss and its own scheduled position as the Rift fills.
 local function Marks()
 	local count = table.getn(M.schedule)
 	S.label:Hide()
+
 	for index = 1, count do
 		local entry = M.schedule[index]
 		local mark = Mark(index)
+
 		if M.length > 0 then
 			local at = Num(Field(entry, "at", 2))
-			local turn = 2 * math.pi * math.min(1, at / M.length)
 			local final = Num(Field(entry, "final", 4)) == 1
 			local state = M.endless and "dead" or Field(entry, "state", 5) or "due"
-			if index == M.next then
-				state = "next"
-			end
-			local x, y = math.floor(D.OUT * math.sin(turn) * 10 + 0.5) / 10, math.floor(D.OUT * math.cos(turn) * 10 + 0.5) / 10
-			PaintMark(mark, state, final, x, y, (final or (index == M.up and M.final)) and C.orange or C.violet)
-			-- Its second outside the disc, where the compass leaves room.
-			if state == "next" and math.cos(turn) > -0.75 then
+			if index == M.next then state = "next" end
+			local turn = 2 * math.pi * math.min(1, at / M.length)
+			local x = math.floor(D.OUT * math.sin(turn) * 10 + 0.5) / 10
+			local y = math.floor(D.OUT * math.cos(turn) * 10 + 0.5) / 10
+
+			PaintMark(mark, state, final, x, y,
+				(final or (index == M.up and M.final)) and C.orange or C.violet)
+
+			-- Original keeps the scheduled-time label beside the next mark.
+			if not M.reborn and state == "next" and math.cos(turn) > -0.75 then
 				local side = math.sin(turn)
 				S.label:SetText(Clock(at))
 				S.label:ClearAllPoints()
@@ -942,7 +1116,21 @@ local function Marks()
 			HideMark(mark)
 		end
 	end
-	for index = count + 1, table.getn(S.marks) do
+
+	-- Reborn Campaign: a separate moving marker for the current Rift.
+	-- The scheduled boss pips above remain fixed in their own positions.
+	local moving = Mark(count + 1)
+	local markerAt = RiftMarkerAt()
+	if markerAt then
+		local turn = 2 * math.pi * math.min(1, markerAt / M.length)
+		local x = math.floor(D.OUT * math.sin(turn) * 10 + 0.5) / 10
+		local y = math.floor(D.OUT * math.cos(turn) * 10 + 0.5) / 10
+		PaintMark(moving, "up", false, x, y, C.violet)
+	else
+		HideMark(moving)
+	end
+
+	for index = count + 2, table.getn(S.marks) do
 		HideMark(S.marks[index])
 	end
 end
@@ -977,12 +1165,130 @@ local function Health()
 	return " "..math.floor(Num(Field(M.unit, "hp", 4)) / hpm * 100 + 0.5).."%"
 end
 
--- The middle: the clock, "of 16:00", under them the run's end, a boss alive's
--- name and health, or the next boss with the time until it comes.
+-- The middle:
+-- Original keeps its clock, run length, and existing boss information.
+-- Reborn shows Rift progress or the Endless boss countdown, with run time
+-- and mode beneath it.
 local function Middle()
 	local still = M.phase == "paused" or M.phase == "choosing"
-	S.clock:SetText(Clock(M.seconds))
 	local grey = still and 0.6 or 1
+
+	if M.reborn then
+		-- Raise the entire Reborn middle group without changing row spacing.
+		local lift = 8
+		local main, secondary, color
+		if M.endless then
+			main = M.nb >= 0 and Clock(M.nb) or "--:--"
+			color = C.endless
+			secondary = Clock(M.seconds).."  ENDLESS"
+		else
+			main = tostring(math.floor(M.rift + 0.5)).."%"
+			color = C.green
+			secondary = Clock(M.seconds)
+		end
+		S.clock:SetText(main)
+		S.clock:SetTextColor(color[1] * grey, color[2] * grey, color[3] * grey)
+		Put(S.clock, 8 + lift)
+		S.of:SetText(secondary)
+		local room = Room(D.THIN_INNER, -14 + lift, 10)
+		if S.of:GetStringWidth() > room and M.endless then
+			S.of:SetText(Clock(M.seconds).."  E")
+		end
+		if S.of:GetStringWidth() > room then
+			S.of:SetText(Clock(M.seconds))
+		end
+		S.of:SetTextColor(
+			(still and C.muted or C.text)[1],
+			(still and C.muted or C.text)[2],
+			(still and C.muted or C.text)[3])
+		-- Center the coin, run-time and mode label as one combined group.
+		local coin = head.coin
+		local hasCoin = coin and coin:IsShown()
+		local coinSize = 10
+		local gap = 4
+		local textWidth = S.of:GetStringWidth()
+		local totalWidth = textWidth
+		S.of:ClearAllPoints()
+		S.of:SetJustifyH("LEFT")
+		if hasCoin then
+			totalWidth = coinSize + gap + textWidth
+			coin:ClearAllPoints()
+			coin:SetPoint("CENTER", hub, "CENTER",
+				-totalWidth / 2 + coinSize / 2, -14 + lift)
+			S.of:SetPoint("LEFT", hub, "CENTER",
+				-totalWidth / 2 + coinSize + gap, -14 + lift)
+		else
+			S.of:SetPoint("LEFT", hub, "CENTER", -textWidth / 2, -14 + lift)
+		end
+		S.of:Show()
+		S.next2:Hide()
+		HideSet(S.next1)
+		if M.phase == "victory" then
+			FitIn(S.next1, SurvivorUI_T("Victory"), -32 + lift, D.THIN_INNER, C.victory)
+			return
+		elseif SurvivorUI_IsDown and SurvivorUI_IsDown() then
+			FitIn(S.next1, SurvivorUI_T("Down"), -32 + lift, D.THIN_INNER, C.fallen)
+			return
+		elseif M.phase == "dead" then
+			FitIn(S.next1, SurvivorUI_T("Fallen"), -32 + lift, D.THIN_INNER, C.fallen)
+			return
+		end
+		local activeName
+		if M.up then
+			activeName = M.unit and Field(M.unit, "name", 3)
+				or Field(M.schedule[M.up], "name", 3)
+		elseif M.riftBased and M.unit then
+			activeName = Field(M.unit, "name", 3) or SurvivorUI_T("Rift boss")
+		elseif M.endless and M.unit then
+			activeName = Field(M.unit, "name", 3)
+		end
+		if activeName then
+			local activeColor = M.final and C.finalName or C.bossName
+			FitIn(S.next1, activeName, -29 + lift, D.THIN_INNER, activeColor, Health())
+
+			-- Campaign: show the first boss still due after the active boss.
+			-- Endless: use only the name supplied by the live run data.
+			local nextName
+			if M.endless then
+				nextName = M.nextName
+			elseif M.next then
+				nextName = Field(M.schedule[M.next], "name", 3)
+			end
+
+			if nextName then
+				S.next2:SetText("Next: "..nextName)
+				SurvivorUI_DialShorten(S.next2, "Next: "..nextName,
+					Room(D.THIN_INNER, -43 + lift, 10), "")
+				Put(S.next2, -43 + lift, C.orange)
+			end
+			return
+		end
+
+		-- Before a Campaign boss appears, show the next two scheduled bosses.
+		-- Endless has no reliable second name when Reborn marks it unknown.
+		local nextName
+		if M.endless then
+			nextName = M.nextName
+		elseif M.next then
+			nextName = Field(M.schedule[M.next], "name", 3)
+		end
+		if nextName then
+			FitIn(S.next1, nextName, -32 + lift, D.THIN_INNER, C.orange)
+			if not M.endless and M.afterNext then
+				local afterName = Field(M.schedule[M.afterNext], "name", 3)
+				if afterName then
+					S.next2:SetText("Next: "..afterName)
+					SurvivorUI_DialShorten(S.next2, "Next: "..afterName,
+						Room(D.THIN_INNER, -43 + lift, 10), "")
+					Put(S.next2, -43 + lift, C.orange)
+				end
+			end
+		end
+		return
+	end
+
+	-- Original: retain the existing clock, run-length and boss presentation.
+	S.clock:SetText(Clock(M.seconds))
 	S.clock:SetTextColor(C.text[1] * grey, C.text[2] * grey, C.text[3] * grey)
 	Put(S.clock, 8)
 	local said, color = OfLength()
@@ -992,6 +1298,7 @@ local function Middle()
 		said, color = SurvivorUI_T("Choosing"), C.muted
 	end
 	S.of:SetText(said)
+	S.of:SetJustifyH("CENTER")
 	Put(S.of, -14, color)
 	local line, name, color2, tail
 	if M.phase == "victory" then
@@ -1001,27 +1308,27 @@ local function Middle()
 	elseif M.phase == "dead" then
 		line, color2 = SurvivorUI_T("Fallen"), C.fallen
 	elseif M.up then
-		line, color2, tail = Field(M.schedule[M.up], "name", 3) or "?", M.final and C.finalName or C.bossName, Health()
-	elseif M.endless and M.nb >= 0 then
-		name, line, color2 = SurvivorUI_T("Next boss"), SurvivorUI_TF("in {1}", Clock(M.nb)), C.orange
+		line = M.unit and (Field(M.unit, "name", 3) or Field(M.schedule[M.up], "name", 3))
+			or Field(M.schedule[M.up], "name", 3) or "?"
+		color2 = M.final and C.finalName or C.bossName
+		tail = Health()
 	elseif M.next then
-		local entry = M.schedule[M.next]
-		name = Field(entry, "name", 3) or "?"
-		line, color2 = SurvivorUI_TF("in {1}", Clock(Num(Field(entry, "at", 2)) - M.seconds)), C.orange
+		name = Field(M.schedule[M.next], "name", 3) or "?"
+		line = SurvivorUI_TF("in {1}",
+			Clock(Num(Field(M.schedule[M.next], "at", 2)) - M.seconds))
+		color2 = C.orange
 	end
 	S.next2:Hide()
 	HideSet(S.next1)
-	if not line then
-		return
-	end
+	if not line then return end
 	if not name then
 		FitIn(S.next1, line, -32, D.THIN_INNER, color2, tail)
 		return
 	end
-	-- On one line when it fits at its size, else the name over the time.
 	local one = S.next1[1]
 	one:SetText(name.." "..line)
-	if one:GetStringWidth() <= Room(D.THIN_INNER, -32, one:GetHeight() > 0 and one:GetHeight() or 10) then
+	if one:GetStringWidth() <= Room(D.THIN_INNER, -32,
+		one:GetHeight() > 0 and one:GetHeight() or 10) then
 		Put(one, -32, color2)
 		return
 	end
@@ -1067,12 +1374,23 @@ local function Tags()
 		return
 	end
 	local db, tags, row = SurvivorUIDB or {}, S.tags, {}
+	-- Raise the tag row slightly in Reborn; Original keeps its current position.
+	S.tagRow:ClearAllPoints()
+	S.tagRow:SetPoint("CENTER", hub, "CENTER", 0, M.reborn and 42 or 34)
 	local shown = db.trackerDialDifficulty ~= false
 	local heroic = shown and tonumber(M.heroic) or nil
 	if heroic then
 		tags.difficulty.tip = SurvivorUI_HeroicName and SurvivorUI_HeroicName(heroic) or nil
-		table.insert(row, { tags.difficulty, PaintTag(tags.difficulty, SurvivorUI_HeroicShort and SurvivorUI_HeroicShort(heroic)
-			or tostring(heroic), heroic > 0 and "heroic" or "normal") })
+		if M.reborn then
+			-- Use the same short difficulty numeral as the Tracker.
+			table.insert(row, { tags.difficulty, PaintTag(tags.difficulty,
+				SurvivorUI_HeroicShort and SurvivorUI_HeroicShort(heroic)
+					or tostring(heroic), heroic > 0 and "heroic" or "normal") })
+		else
+			table.insert(row, { tags.difficulty, PaintTag(tags.difficulty,
+				SurvivorUI_HeroicShort and SurvivorUI_HeroicShort(heroic)
+					or tostring(heroic), heroic > 0 and "heroic" or "normal") })
+		end
 	else
 		tags.difficulty:Hide()
 	end
@@ -1150,11 +1468,28 @@ local function Coin(game)
 		coin.icon:SetVertexColor(1, 1, 1)
 	end
 	coin.pays = pays
+	coin.dialSize = M.reborn and 10 or nil
 	coin:Show()
-	local color = pays and C.gold or C.goldDim
-	S.price:SetText(SurvivorUI_Abbrev and SurvivorUI_Abbrev(cost) or tostring(cost))
-	S.price:SetTextColor(color[1], color[2], color[3])
-	S.price:Show()
+	if M.reborn then
+		-- Reborn uses a small coin beside the run-time; no cost text.
+		coin:SetWidth(10)
+		coin:SetHeight(10)
+		coin.icon:SetWidth(10)
+		coin.icon:SetHeight(10)
+		S.price:Hide()
+	else
+		-- Original keeps its existing coin size and cache-cost display.
+		coin:SetWidth(18)
+		coin:SetHeight(18)
+		coin.icon:SetWidth(18)
+		coin.icon:SetHeight(18)
+		coin:ClearAllPoints()
+		coin:SetPoint("CENTER", dial, "TOPLEFT", 12, -10)
+		local color = pays and C.gold or C.goldDim
+		S.price:SetText(SurvivorUI_Abbrev and SurvivorUI_Abbrev(cost) or tostring(cost))
+		S.price:SetTextColor(color[1], color[2], color[3])
+		S.price:Show()
+	end
 end
 
 -- The elites alive at the top right, as the Elites: off, or gone with none
@@ -1242,8 +1577,8 @@ function SurvivorUI_DrawDial(game, phase)
 	Rings()
 	Marks()
 	Tags()
-	Middle()
 	Coin(game)
+	Middle()
 	Elites()
 	Lives(game)
 	local foot = Compass(-(D.TOP + 2 * D.RADIUS))
@@ -1263,5 +1598,6 @@ function SurvivorUI_HideDial()
 		coin.icon:SetHeight(18)
 		coin.icon:SetVertexColor(1, 1, 1)
 		coin:SetFrameLevel(head:GetFrameLevel() + 1)
+		coin.dialSize = nil
 	end
 end

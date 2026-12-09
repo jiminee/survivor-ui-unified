@@ -49,6 +49,12 @@ local function Num(value)
 	return tonumber(value) or 0
 end
 
+-- Original and Reborn can report Endless under different field names.
+local function IsEndless(game)
+	return game and (game.endl == true or game.endless == true
+		or Num(game.endl) == 1 or Num(game.endless) == 1) or false
+end
+
 -- One mode test shared by the live snapshot and the options preview. Reborn's
 -- mode fields are supplied by the run; the API request function also lets the
 -- preview identify a Reborn install before its first run begins.
@@ -156,10 +162,16 @@ local function HeadBar(height)
 	return bar
 end
 
-head.zone = HeadText(12, nil, "LEFT")
+head.zone = HeadText(10, nil, "LEFT")
 head.zone:SetHeight(14)
 head.state = HeadText(9, nil, "RIGHT")
 head.clock = HeadText(18, "THICKOUTLINE")
+-- Separate Reborn first-row timer. The original head.clock stays in
+-- its existing middle-row position, with the cache coin anchored to it.
+head.topClock = HeadText(9, nil, "RIGHT")
+head.miniboss = HeadText(9, nil, "RIGHT")
+head.miniboss:SetHeight(14)
+head.miniboss:SetTextColor(1, 1, 1)
 -- Reborn's campaign uses Rift progress, not a clock schedule; these labels
 -- identify the next boss and show the server-reported progress percentage.
 head.riftTitle = HeadText(9, nil, "LEFT")
@@ -230,15 +242,16 @@ head.coin:SetScript("OnUpdate", function()
 		return
 	end
 	local now = GetTime()
+	local coinSize = coin.dialSize or COIN_SIZE
 	local since = now - (coin.paysSince or now)
 	local burst = since < BURST and (1 - since / BURST) or 0
 	local wave = (math.sin(now * 6.283 / SHINE_BREATH) + 1) / 2
-	local size = COIN_SIZE * (2.4 + 0.6 * wave + 2.6 * burst)
+	local size = coinSize * (2.4 + 0.6 * wave + 2.6 * burst)
 	coin.glow:SetWidth(size)
 	coin.glow:SetHeight(size)
 	coin.glow:SetAlpha(math.min(1, 0.45 + 0.45 * wave + burst))
 	coin.glow:Show()
-	local grow = COIN_SIZE * (1 + 0.4 * burst)
+	local grow = coinSize * (1 + 0.4 * burst)
 	coin.icon:SetWidth(grow)
 	coin.icon:SetHeight(grow)
 	local bright = 0.8 + 0.2 * wave
@@ -248,7 +261,7 @@ head.coin:SetScript("OnUpdate", function()
 	local twinkle = turn < 0.2 and math.sin(turn / 0.2 * 3.1416) or 0
 	twinkle = math.max(twinkle, burst)
 	if twinkle > 0.01 then
-		local spark = COIN_SIZE * (0.6 + 0.9 * twinkle)
+		local spark = coinSize * (0.6 + 0.9 * twinkle)
 		coin.spark:SetWidth(spark)
 		coin.spark:SetHeight(spark)
 		coin.spark:SetAlpha(twinkle)
@@ -573,6 +586,59 @@ local function LiveBoss(name)
 	end
 end
 
+-- Resolve Reborn's next boss name.
+-- Endless does not reveal the upcoming name, so we temporarily assume
+-- the zone's boss schedule repeats in order, using nbc as its ordinal.
+local function RebornNextBossName(game, schedule, endless)
+	if endless then
+		if game.nbs == "none" then
+			return nil
+		end
+
+		-- Once the boss appears, use its actual live name.
+		if game.nbs == "up" and SurvivorUI_Units then
+			local units = SurvivorUI_Units()
+			for index = 1, table.getn(units) do
+				local unit = units[index]
+				local kind = Field(unit, "kind", 1)
+				if kind == "boss" or kind == "final" then
+					local name = Field(unit, "name", 3)
+					if name and name ~= "" then
+						return name
+					end
+				end
+			end
+		end
+
+		-- Predicted Endless order: schedule length + encore number.
+		local ordinal = tonumber(game.nbc)
+		local count = table.getn(schedule)
+		if ordinal and ordinal > count and count > 0 then
+			local index = math.mod(ordinal - count - 1, count) + 1
+			return Field(schedule[index], "name", 3)
+		end
+
+		-- If the next boss name cannot be resolved, show its ordinal instead.
+		if ordinal and ordinal > 0 then
+			return "Boss "..tostring(ordinal)
+		end
+
+		return nil
+	end
+
+	-- Campaign: the API supplies the name; the schedule is the fallback.
+	local name = game.nbn
+	if name and name ~= "" then
+		return name
+	end
+
+	for index = 1, table.getn(schedule) do
+		if Field(schedule[index], "state", 5) == "due" then
+			return Field(schedule[index], "name", 3)
+		end
+	end
+end
+
 -- A boss line: the name on the left, the second it comes on the right.
 -- A thin white outline, shown under the mouse on what a click can target.
 local function Outline(frame)
@@ -654,7 +720,7 @@ end
 local endlessFrom                 -- the bosses slain as endless mode began
 local runSeen                     -- the run seen before endless mode
 local function EndlessSlain(game)
-	if Num(game.endl) ~= 1 then
+	if not IsEndless(game) then
 		endlessFrom, runSeen = nil, true
 		return nil
 	end
@@ -1078,13 +1144,13 @@ local function DrawTags(game, zone, y, state, side)
 	head.state:Show()
 	local x, any
 	if side == "center" then
-		x, any = SurvivorUI_TagRow(head.tags, head, zone.heroic, Num(game.endl) == 1, affixes, 0, 0, y - 1, nil, nil,
+		x, any = SurvivorUI_TagRow(head.tags, head, zone.heroic, IsEndless(game), affixes, 0, 0, y - 1, nil, nil,
 			SurvivorUI_IsHyper(zone))
 	else
 		-- Line up Left or Right (the options, Run tracker: Title): all the
 		-- tags together at that end, first to last; how the run stands after
 		-- them, or before them at the right.
-		local row, _, wide = TagList(head.tags, head, zone.heroic, Num(game.endl) == 1, affixes, nil, SurvivorUI_IsHyper(zone))
+		local row, _, wide = TagList(head.tags, head, zone.heroic, IsEndless(game), affixes, nil, SurvivorUI_IsHyper(zone))
 		local total = table.getn(row)
 		any = total > 0
 		x = side == "right" and WIDTH - wide or 0
@@ -1150,7 +1216,7 @@ end
 -- under it comes back.
 local function DrawCompact(game, zone, zoneName, y, state, side, apart)
 	local affixes = SurvivorUI_RunAffixes and SurvivorUI_RunAffixes() or nil
-	local row, _, wide = TagList(head.tags, head, zone.heroic, Num(game.endl) == 1, affixes, nil, SurvivorUI_IsHyper(zone))
+	local row, _, wide = TagList(head.tags, head, zone.heroic, IsEndless(game), affixes, nil, SurvivorUI_IsHyper(zone))
 	local total = table.getn(row)
 	local tagsWide = total > 0 and wide + 5 or 0
 	apart = apart and total > 0
@@ -1223,8 +1289,21 @@ end
 local function DrawTop(game, zone, zoneName, y, state)
 	local db = SurvivorUIDB or {}
 	local side, tagsOn = LineUp(db), db.trackerTags ~= false
+	local reborn = IsReborn(game)
+
 	if db.trackerTitle == false then
 		head.zone:Hide()
+	elseif reborn then
+		-- Reborn's zone title starts at the left of the first row.
+		-- The timer and miniboss count are positioned separately.
+		head.zone:SetText(zoneName)
+		head.zone:SetTextColor(0.45, 0.90, 0.45)
+		head.zone:SetJustifyH("LEFT")
+		head.zone:SetWidth(WIDTH)
+		head.zone:ClearAllPoints()
+		head.zone:SetPoint("TOPLEFT", head, "TOPLEFT", 0, y)
+		head.zone:Show()
+		y = y - 15
 	elseif tagsOn and db.trackerCompact == true then
 		return DrawCompact(game, zone, zoneName, y, state, side, db.trackerApart == true)
 	else
@@ -1237,9 +1316,11 @@ local function DrawTop(game, zone, zoneName, y, state)
 		head.zone:Show()
 		y = y - 15
 	end
+
 	if tagsOn then
 		return DrawTags(game, zone, y, state, side)
 	end
+
 	HideTags()
 	head.state:SetText(state)
 	head.state:ClearAllPoints()
@@ -1290,8 +1371,6 @@ local function Draw(game, phase)
 		table.insert(parts, "|cffff4040"..SurvivorUI_T("Down").."|r")
 	elseif phase == "dead" then
 		table.insert(parts, "|cffff4040"..SurvivorUI_T("Fallen").."|r")
-	elseif phase == "paused" then
-		table.insert(parts, "|cff9a9a9a"..SurvivorUI_T("Paused").."|r")
 	elseif phase == "choosing" then
 		table.insert(parts, "|cff9a9a9a"..SurvivorUI_T("Choosing").."|r")
 	end
@@ -1310,13 +1389,25 @@ local function Draw(game, phase)
 	if length <= 0 then
 		length = Num(game.fin)
 	end
-	local endless = Num(game.endl) == 1
+	local endless = IsEndless(game)
 	-- The Reborn API adds nbs/nbm; its run length is not an expected finish
 	-- time for the tracker. Show elapsed time alone in Reborn, while retaining
 	-- the original elapsed/length display for the original game.
 	local reborn = IsReborn(game)
 	local riftBased = game.nbm == "rift" and not endless
-	if reborn or endless or length <= 0 then
+	-- Reborn Compact removes the Next Boss row above the timeline.
+	local compactReborn = reborn and SurvivorUIDB and SurvivorUIDB.trackerCompact == true
+	-- Reborn: show Rift boss progress during the campaign, then the next
+	-- boss countdown in Endless. Original keeps its existing timer display.
+	if reborn then
+		if endless then
+			local remaining = math.max(0, tonumber(game.nb) or 0)
+			head.clock:SetText(SurvivorUI_TF("in {1}", Clock(remaining)))
+		else
+			local progress = math.max(0, math.min(100, tonumber(game.rift) or 0))
+			head.clock:SetText(string.format("%d%%", math.floor(progress + 0.5)))
+		end
+	elseif endless or length <= 0 then
 		head.clock:SetText(Clock(seconds))
 	else
 		head.clock:SetText(Clock(seconds).." |cff8a8a8a/|r |cffb0b0b0"..Clock(length).."|r")
@@ -1326,10 +1417,26 @@ local function Draw(game, phase)
 	else
 		head.clock:SetTextColor(1, 1, 1)
 	end
-	-- Keep the elapsed clock (and the cache coin anchored beside it) at its
-	-- original position. Original Campaign's timeline offset is applied below,
-	-- after this clock row has been placed.
+	-- Keep the original middle-row clock position. The coin remains
+	-- anchored beside this clock, exactly as in the previous layout.
+	head.clock:SetJustifyH("CENTER")
 	y = Put(head.clock, y - 1, 24)
+	-- Reborn's additional run timer occupies the first row.
+	if reborn then
+		local target = not endless and Num(game.target) or 0
+		if target > 0 then
+			head.topClock:SetText(Clock(seconds).." |cff8a8a8a/|r |cffb0b0b0"..Clock(target).."|r")
+		else
+			head.topClock:SetText(Clock(seconds))
+		end
+		head.topClock:SetJustifyH("RIGHT")
+		head.topClock:SetWidth(head.topClock:GetStringWidth() + 4)
+		head.topClock:ClearAllPoints()
+		head.topClock:SetPoint("TOPRIGHT", head, "TOPRIGHT", 0, -1)
+		head.topClock:Show()
+	else
+		head.topClock:Hide()
+	end
 	-- The cache's coin, when the game tells its price and it is chosen (off
 	-- first: the kills and gold line shows the gold): it shines (its own
 	-- OnUpdate) while the gold pays for the cache, red and still while not.
@@ -1361,6 +1468,31 @@ local function Draw(game, phase)
 		coin.pays = nil
 		coin:Hide()
 	end
+	-- Reborn's first row: zone at left, miniboss count, then run timer.
+	-- The original middle-row clock and coin are not involved here.
+	if reborn then
+		local hunted, goal = string.match(tostring(game.hunt), "^(%d+),(%d+)$")
+		if not endless and hunted and tonumber(goal) > 0 then
+			head.miniboss:SetText(hunted.."/"..goal)
+			head.miniboss:ClearAllPoints()
+			head.miniboss:SetPoint("RIGHT", head.topClock, "LEFT", 0, 0)
+			head.miniboss:Show()
+		else
+			head.miniboss:Hide()
+		end
+		-- Shorten only the zone title to make room for the new first-row values.
+		local rightRoom = head.topClock:GetStringWidth() + 8
+		if head.miniboss:IsShown() then
+			rightRoom = rightRoom + head.miniboss:GetStringWidth() + 6
+		end
+		if head.zone:IsShown() then
+			local room = math.max(0, WIDTH - rightRoom)
+			CutName(zoneName, room)
+			head.zone:SetWidth(room)
+		end
+	else
+		head.miniboss:Hide()
+	end
 	-- Keep one reusable countdown row for Endless. It now sits above the
 	-- timeline, while its former place in the boss list remains deliberately
 	-- blank so the spacing before "Endless bosses slain" does not change.
@@ -1373,15 +1505,18 @@ local function Draw(game, phase)
 		head.bosses[table.getn(head.bosses)] = nil
 	end
 	local nextIn = tonumber(game.nb) or -1
-	-- Keep the countdown row visible throughout Endless mode.
-	-- While a boss is active, show 00:00 instead of hiding the row.
-	if endless then
+	if endless and not compactReborn then
 		nextLine.name:SetText(SurvivorUI_T("Next boss"))
 		nextLine.name:SetTextColor(1, 1, 1)
-
-		local remaining = math.max(0, nextIn)
-		nextLine.time:SetText("|cffffd24d"..SurvivorUI_TF("in {1}", Clock(remaining)).."|r")
-
+		if reborn then
+			local nextName = RebornNextBossName(game, AZS_SCHEDULE or {}, true)
+			nextLine.time:SetText(nextName or "?")
+			nextLine.time:SetTextColor(1, 1, 1)
+		else
+			-- Original keeps its existing countdown display.
+			local remaining = math.max(0, nextIn)
+			nextLine.time:SetText("|cffffd24d"..SurvivorUI_TF("in {1}", Clock(remaining)).."|r")
+		end
 		y = Put(nextLine, y, 13)
 		y = y - BOSS_ROW_GAP
 	else
@@ -1401,21 +1536,21 @@ local function Draw(game, phase)
 	-- Keep the Endless countdown closer to its bar without changing campaign spacing.
 	if riftBased then
 		local schedule = AZS_SCHEDULE or {}
-		local nextName = game.nbn
-		if not nextName or nextName == "" then
-			for index = 1, table.getn(schedule) do
-				if Field(schedule[index], "state", 5) == "due" then
-					nextName = Field(schedule[index], "name", 3)
-					break
-				end
-			end
+		local nextName = RebornNextBossName(game, schedule, false)
+		if compactReborn then
+			head.riftTitle:Hide()
+			head.riftValue:Hide()
+		else
+			head.riftTitle:SetText(SurvivorUI_T("Next boss")..":")
+			head.riftTitle:ClearAllPoints()
+			head.riftTitle:SetPoint("LEFT", head, "TOPLEFT", 0, y - TIMELINE_SLOT / 2)
+			head.riftTitle:Show()
+			head.riftValue:SetText(nextName or "?")
+			head.riftValue:SetTextColor(1, 1, 1)
+			head.riftValue:ClearAllPoints()
+			head.riftValue:SetPoint("RIGHT", head, "TOPRIGHT", 0, y - TIMELINE_SLOT / 2)
+			head.riftValue:Show()
 		end
-		head.riftTitle:SetText(SurvivorUI_T("Next boss")..": "..(nextName or "?"))
-		head.riftTitle:ClearAllPoints()
-		-- Center the campaign label in the same 13px row used by the Endless
-		-- countdown, so their text baselines line up exactly.
-		head.riftTitle:SetPoint("LEFT", head, "TOPLEFT", 0, y - TIMELINE_SLOT / 2)
-		head.riftTitle:Show()
 		local progress = math.max(0, math.min(100, tonumber(game.rift) or 0))
 		-- Reaching 100% completes the Rift, but the game may reset its live
 		-- percentage as soon as the boss appears. Keep the bar full through the
@@ -1441,24 +1576,26 @@ local function Draw(game, phase)
 			end
 		end
 		local shownProgress = riftCompleted and 100 or progress
-		head.riftValue:SetText(string.format("%d%%", math.floor(shownProgress + 0.5)))
-		head.riftValue:SetTextColor(1, 0.82, 0.25)
-		head.riftValue:ClearAllPoints()
-		-- Keep the percentage centered on the same row as the title.
-		head.riftValue:SetPoint("RIGHT", head, "TOPRIGHT", 0, y - TIMELINE_SLOT / 2)
-		head.riftValue:Show()
-		-- Reserve the same row, row gap and shorter title-to-bar gap as Endless.
-		y = y - TIMELINE_SLOT - BOSS_ROW_GAP - TIMELINE_GAP
+		if not compactReborn then
+			head.riftValue:ClearAllPoints()
+			-- Keep the percentage centered on the same row as the title.
+			head.riftValue:SetPoint("RIGHT", head, "TOPRIGHT", 0, y - TIMELINE_SLOT / 2)
+			head.riftValue:Show()
+		end
+		-- Compact removes the Next Boss row but keeps the gap before the bar.
+		if compactReborn then
+			y = y - TIMELINE_GAP
+		else
+			y = y - TIMELINE_SLOT - BOSS_ROW_GAP - TIMELINE_GAP
+		end
 		head.timeline:SetHeight(TIMELINE_HEIGHT)
 		head.timeline:SetValue(shownProgress / 100)
 		-- Use the Original campaign green for Reborn campaign Rift progress.
 		-- A completed Rift stays full but dim green until its boss is defeated.
 		if riftCompleted then
 			head.timeline:SetStatusBarColor(0.16, 0.42, 0.19, 0.78)
-			head.riftValue:SetTextColor(0.52, 0.68, 0.54)
 		else
 			head.timeline:SetStatusBarColor(0.30, 0.80, 0.35, 1)
-			head.riftValue:SetTextColor(1, 0.82, 0.25)
 		end
 		head.now:Hide()
 		y = Put(head.timeline, y, TIMELINE_SLOT)
@@ -1627,9 +1764,9 @@ function SurvivorUI_TrackerSnapshot()
 	local shot = {
 		zone = zoneName, phase = phase, lives = Num(game.lives), seconds = seconds,
 		length = reborn and 0 or length,
-		endless = Num(game.endl) == 1 or nil, heroic = tonumber(zone.heroic),
+		endless = IsEndless(game) or nil, heroic = tonumber(zone.heroic),
 		reborn = reborn or nil,
-		riftBased = game.nbm == "rift" and Num(game.endl) ~= 1 or nil,
+		riftBased = game.nbm == "rift" and not IsEndless(game) or nil,
 		rift = game.nbm == "rift" and math.max(0, math.min(100, tonumber(game.rift) or 0)) or nil,
 		hyper = SurvivorUI_IsHyper({ hyper = zone.hyper, len = length }) or nil,
 		slots = math.max(BOSS_SLOTS, Num(zone.bt), table.getn(schedule)),
@@ -1772,6 +1909,7 @@ local function HideLines()
 	head.zone:Hide()
 	head.state:Hide()
 	head.clock:SetText("")
+	head.miniboss:Hide()
 	head.riftTitle:Hide()
 	head.riftValue:Hide()
 	head.timeline:Hide()
@@ -1895,13 +2033,30 @@ head:SetScript("OnEnter", function()
 	end
 	GameTooltip:SetOwner(this, "ANCHOR_LEFT")
 	GameTooltip:SetText(name ~= "" and name or SurvivorUI_T("This run"), 1, 0.82, 0)
-	if Num(game.endl) == 1 then
-		GameTooltip:AddLine(SurvivorUI_T("Endless mode: bosses return on a timer."), 0.85, 0.5, 1, 1)
-	elseif Num(game.left) >= 0 then
-		Pair(SurvivorUI_T("Final boss in"), Clock(Num(game.left)))
+	-- Reborn-only details for the first-row timer and miniboss counter.
+	if IsReborn(game) then
+		local seconds = (AZS_GetRunTime and AZS_GetRunTime()) or Num(game.t)
+		local target = not IsEndless(game) and Num(game.target) or 0
+		local hunted, goal = string.match(tostring(game.hunt), "^(%d+),(%d+)$")
+
+		if hunted and tonumber(goal) > 0 and not IsEndless(game) then
+			Pair(SurvivorUI_T("Minibosses"), hunted.." / "..goal)
+		end
+
+		Pair(SurvivorUI_T("Run time"), Clock(seconds))
+
+		if target > 0 then
+			Pair(SurvivorUI_T("Target time"), Clock(target))
+		end
+	else
+		if IsEndless(game) then
+			GameTooltip:AddLine(SurvivorUI_T("Endless mode: bosses return on a timer."), 0.85, 0.5, 1, 1)
+		elseif Num(game.left) >= 0 then
+			Pair(SurvivorUI_T("Final boss in"), Clock(Num(game.left)))
+		end
+		Pair(SurvivorUI_T("Bosses so far"), Num(game.bs).." / "..Num(game.bt))
+		Pair(SurvivorUI_T("Lairs on the map"), Num(game.lairs))
 	end
-	Pair(SurvivorUI_T("Bosses so far"), Num(game.bs).." / "..Num(game.bt))
-	Pair(SurvivorUI_T("Lairs on the map"), Num(game.lairs))
 	if tonumber(zone.diff) and tonumber(zone.diff) ~= 1 then
 		Pair(SurvivorUI_T("Zone difficulty"), "x"..zone.diff)
 	end

@@ -458,6 +458,11 @@ end
 -- 1.12 paints shamans in the paladin's pink; they wear their modern blue here.
 local CLASS_OVERRIDES = {
 	SHAMAN = { r = 0.00, g = 0.44, b = 0.87 },
+
+	-- Reborn classes not present in the original game's color table.
+	DEATHKNIGHT = { r = 0.77, g = 0.12, b = 0.23 },
+	DEMONHUNTER = { r = 0.64, g = 0.19, b = 0.79 },
+	MONK = { r = 0.00, g = 1.00, b = 0.59 },
 }
 
 -- Whether a frame stands in the screen's left half: a card beside it opens to
@@ -1498,7 +1503,6 @@ do
 			racial.register()
 		end
 	end)
-
 
 	-- Expose only the refresh callback needed by the later bar-layout function.
 	SurvivorUI_UpdateRacialButton = racial.update
@@ -3080,7 +3084,6 @@ local function StyleChat()
 		end
 	end
 
-
 	-- Control original chat-tab visibility and highlighting.
 	-- Mouse polling avoids replacing the game's existing tab scripts.
 	if not chatTabHoverFrame then
@@ -3210,7 +3213,6 @@ local function StyleChat()
 	end
 
 	ApplyChatBackground()
-
 
 	-- Find the edit boxes that need the SurvivorUI input treatment.
 	-- Reborn owns a separate edit box for each chat window, so styling only

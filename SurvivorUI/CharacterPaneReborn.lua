@@ -234,7 +234,6 @@ local function InitializeRebornPane()
 		RestoreObject(root)
 	end
 
-
 	-- Move only direct visual children and regions. Descendants (gear rows,
 	-- scroll controls, armor slots and the borrowed model) travel with their
 	-- existing parent frames and retain their native scripts and tooltips.
@@ -548,9 +547,11 @@ local function InitializeRebornPane()
 		local function WrapRefresh(methodName, targetName)
 			local original = panel[methodName]
 			if type(original) ~= "function" then return end
-			panel[methodName] = function(self, armor, sets)
+			panel[methodName] = function(self, armor, sets, powers)
 				if methodName == "RefreshGear" then
-					original(self, armor, sets)
+					-- Reborn 0.8.12 passes armor, sets, and legendary powers.
+					-- Preserve all three arguments when wrapping the native refresh.
+					original(self, armor, sets, powers)
 				else
 					original(self)
 				end

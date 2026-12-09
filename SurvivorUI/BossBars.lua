@@ -34,11 +34,18 @@ local MAX_BARS = 8              -- the most bars at once, unless chosen (bossBar
 -- the bosses'.
 local KINDS = {
 	final    = { order = 1, color = { 0.95, 0.25, 0.55 }, tag = "Final", group = "Boss" },
-	boss     = { order = 2, color = { 0.72, 0.32, 1.00 }, group = "Boss" },
-	guardian = { order = 3, color = { 0.20, 0.75, 0.95 }, tag = "Guardian", group = "Guardian" },
-	-- The item qualities' order, each a little lighter: epic, rare, uncommon.
-	elite    = { order = 4, color = { 0.35, 1.00, 0.20 }, group = "Elite" },
+	boss     = { order = 2, color = { 1.00, 0.55, 0.15 }, group = "Boss" },
+	rift     = { order = 3, color = { 0.72, 0.32, 1.00 }, tag = "Rift", group = "RiftBoss" },
+	guardian = { order = 4, color = { 0.00, 0.44, 0.87 }, tag = "Guardian", group = "Guardian" },
+	elite    = { order = 5, color = { 0.35, 1.00, 0.20 }, group = "Elite" },
+	legion   = { order = 5.5, color = { 0.00, 0.48, 0.31 }, tag = "Legion Portal", group = "Elite" },
 }
+
+-- Reborn has a distinct API and randomized guardian-lair locations. Keep
+-- its minimap options separate without changing Original's saved settings.
+local function IsReborn()
+	return type(AZS) == "table" and type(AZS.On) == "function"
+end
 
 local function Settings()
 	SurvivorUIDB = SurvivorUIDB or {}
@@ -56,15 +63,6 @@ local function Field(entry, name, index)
 		return entry[name]
 	end
 	return entry[index]
-end
-
--- 950, 1.2k, 3.4m
--- A big number as the whole addon writes it (SurvivorUI_Abbrev): 4.9k, 1.11M, 9.27B.
-local function Short(value)
-	if SurvivorUI_Abbrev then
-		return SurvivorUI_Abbrev(value)
-	end
-	return tostring(math.floor((tonumber(value) or 0) + 0.5))
 end
 
 local function Playing()
@@ -121,8 +119,9 @@ local function Shape(shape)
 		kind.size = Clamp(db["bossBars"..group.."Size"], 0.5, 2, 1)
 	end
 	shape.kinds.Boss.on = db.bossBarsBosses ~= false
+	shape.kinds.RiftBoss.on = IsReborn() and db.bossBarsRiftBosses ~= false
 	shape.kinds.Guardian.on = db.bossBarsGuardians ~= false
-	shape.kinds.Elite.on = db.bossBarsElites == true
+	shape.kinds.Elite.on = db.bossBarsElites ~= false
 	return shape
 end
 
@@ -254,6 +253,10 @@ local SPELL_NAMES = {
 	demo_shout = "Demoralizing Shout", rockbiter = "Rockbiter Weapon",
 }
 local mineKeys, mineFrom, mineAt, mineOf = {}, nil, 0, {}
+-- Reborn's spell-ID lookup is separate so Original's matching cache
+-- and behavior remain unchanged.
+local rebornMineKeys, rebornMineIds = {}, {}
+local rebornMineFrom, rebornMineAt, rebornMineOf = nil, 0, {}
 
 local function Letters(text)
 	return (string.gsub(string.lower(tostring(text or "")), "[^%a]", ""))
@@ -288,7 +291,70 @@ local function MineKeys()
 	return mineKeys
 end
 
+-- Reborn: collect the current build's spell IDs as well as its names.
+-- Rebuild when the spell list changes, or every two seconds.
+local function RebornMineKeys()
+	local now = GetTime()
+	if AZS_SPELLS == rebornMineFrom and now - rebornMineAt < 2 then
+		return rebornMineKeys, rebornMineIds
+	end
+
+	rebornMineFrom, rebornMineAt = AZS_SPELLS, now
+	rebornMineKeys, rebornMineIds, rebornMineOf = {}, {}, {}
+
+	for index = 1, table.getn(AZS_SPELLS or {}) do
+		local entry = AZS_SPELLS[index]
+		if type(entry) == "table" then
+			local key = entry.key or entry[1]
+			local spellId = tonumber(entry.spell or entry[2])
+
+			if key then
+				if spellId and spellId > 0 then
+					rebornMineIds[spellId] = true
+				end
+
+				Keep(rebornMineKeys, key)
+				Keep(rebornMineKeys, SPELL_NAMES[key])
+
+				if entry.name then
+					Keep(rebornMineKeys,
+						SurvivorUI_English and SurvivorUI_English(entry.name) or entry.name)
+				end
+			end
+		end
+	end
+
+	return rebornMineKeys, rebornMineIds
+end
+
 local function Mine(debuff)
+	-- Reborn: prefer exact spell-ID matching. Use names only when the
+	-- debuff does not provide a usable numeric spell ID.
+	if IsReborn() then
+		local keys, ids = RebornMineKeys()
+		local spell, name = debuff.spell, debuff.name
+		local id = tostring(spell or "").."|"..tostring(name or "")
+		local known = rebornMineOf[id]
+
+		if known == nil then
+			local spellId = tonumber(spell)
+
+			if spellId and spellId > 0 then
+				known = ids[spellId] or false
+			else
+				known = (spell and keys[Letters(spell)]) or (name and (
+					keys[Letters(name)]
+					or (SurvivorUI_English and keys[Letters(SurvivorUI_English(name))]
+				))) or false
+			end
+
+			rebornMineOf[id] = known and true or false
+		end
+
+		return known
+	end
+
+	-- Original: retain the existing name-matching behavior.
 	local keys = MineKeys()
 	local spell, name = debuff.spell, debuff.name
 	local id = tostring(spell or "").."|"..tostring(name or "")
@@ -683,17 +749,34 @@ local function FillDebuffs(bar, shape, group, id)
 	bar.name:SetWidth(BAR_WIDTH - (bar.valueRoom or VALUE_ROOM) - 8 - (bar.markRoom or 0) - inside)
 end
 
-local KIND_LABELS = { final = "Final boss", boss = "Boss", guardian = "Lair guardian", elite = "Elite" }
+local KIND_LABELS = {
+	final = "Final boss",
+	boss = "Boss",
+	rift = "Rift boss",
+	guardian = "Lair guardian",
+	elite = "Elite",
+	legion = "Legion Portal",
+}
 
 local function Fill(bar, unit, shape)
-	local kind = Field(unit, "kind", 1) or "elite"
-	local style = KINDS[kind] or KINDS.elite
+    local kind = Field(unit, "kind", 1) or "elite"
+    local guid = Field(unit, "guid")
+
+    -- Reborn Legion Portals use NPC ID 9054.
+    -- Match the creature portion of the GUID; ignore the spawn-specific suffix.
+    if IsReborn() and kind == "elite" and type(guid) == "string"
+        and string.sub(guid, 1, 12) == "0xF13000235E" then
+        kind = "legion"
+    end
+
+    local style = KINDS[kind] or KINDS.elite
 	local own = shape.kinds[style.group]
 	local name = Field(unit, "name", 3) or "?"
 	local hp = tonumber(Field(unit, "hp", 4)) or 0
 	local hpm = tonumber(Field(unit, "hpm", 5)) or 0
 	local state = tonumber(Field(unit, "state", 6)) or 0
 	local share = hpm > 0 and hp / hpm or 0
+	local outOfRange = IsReborn() and Field(unit, "outOfRange") == true
 
 	bar.unitName, bar.hp, bar.hpm = name, hp, hpm
 	bar.unitId = Field(unit, "id", 2)
@@ -722,13 +805,17 @@ local function Fill(bar, unit, shape)
 		bar.name:SetPoint("LEFT", bar, "LEFT", 5 + markRoom, 0)
 	end
 
-	-- An enraged boss (state 1) wears its name in red.
+	-- An out-of-range Reborn Elite keeps its green health fill, but its
+	-- name is subdued. Enraged bosses retain their existing red name.
 	bar.name:SetText(name)
-	if state == 1 and (kind == "boss" or kind == "final") then
+	if outOfRange then
+		bar.name:SetTextColor(0.65, 0.65, 0.65)
+	elseif state == 1 and (kind == "boss" or kind == "final") then
 		bar.name:SetTextColor(1, 0.35, 0.35)
 	else
 		bar.name:SetTextColor(1, 1, 1)
 	end
+
 	-- In its kind's look (the options' Boss bars tab, else /sui opt's Frames
 	-- & bar): 73%, 1.2M, 1.2M / 3.4M or 1.2M | 73%; Off, the name alone.
 	if own.health == "off" then
@@ -743,11 +830,25 @@ local function Fill(bar, unit, shape)
 		bar.valueRoom = math.max(VALUE_ROOM, math.ceil(bar.value:GetStringWidth()) + 12)
 	end
 
-	-- The target wears a white border.
-	if UnitExists("target") and UnitName("target") == name then
-		bar.border:SetVertexColor(1, 1, 1, 1)
+	-- The last known health remains in the bar; only its value text changes.
+	if outOfRange then
+		bar.value:SetText(SurvivorUI_T("Out of Range"))
+		bar.valueRoom = math.max(VALUE_ROOM, math.ceil(bar.value:GetStringWidth()) + 12)
+		bar.value:SetTextColor(0.65, 0.65, 0.65)
 	else
-		bar.border:SetVertexColor(0, 0, 0, 1)
+		bar.value:SetTextColor(1, 1, 1)
+	end
+
+	-- Subdue the background and border, not the Elite's green health fill.
+	bar.backing:SetVertexColor(0.08, 0.08, 0.10, outOfRange and 0.55 or 0.92)
+
+	-- The target wears a white border; an out-of-range Elite's border
+	-- is subdued without changing its health-bar color.
+	local borderAlpha = outOfRange and 0.55 or 1
+	if UnitExists("target") and UnitName("target") == name then
+		bar.border:SetVertexColor(1, 1, 1, borderAlpha)
+	else
+		bar.border:SetVertexColor(0, 0, 0, borderAlpha)
 	end
 	FillDebuffs(bar, shape, style.group, tonumber(Field(unit, "id", 2)))
 	bar:Show()
@@ -755,6 +856,8 @@ end
 
 local function Wanted(unit, shape)
 	local kind = Field(unit, "kind", 1)
+	-- Rift Bosses are a Reborn-only unit kind.
+	if kind == "rift" and not IsReborn() then return false end
 	local style = KINDS[kind or ""]
 	if not (style and shape.kinds[style.group].on) then
 		return false
@@ -768,14 +871,27 @@ local function Wanted(unit, shape)
 	return true
 end
 
--- The kinds in their order; two of a kind by their ids, so they keep their places.
+-- The kinds in their order; two of a kind by their ids, then GUIDs.
+-- GUIDs distinguish Reborn Elites that share the same creature ID.
 local function Before(a, b)
 	local ka = KINDS[Field(a, "kind", 1) or ""] or KINDS.elite
 	local kb = KINDS[Field(b, "kind", 1) or ""] or KINDS.elite
 	if ka.order ~= kb.order then
 		return ka.order < kb.order
 	end
-	return (tonumber(Field(a, "id", 2)) or 0) < (tonumber(Field(b, "id", 2)) or 0)
+
+	local ida = tonumber(Field(a, "id", 2)) or 0
+	local idb = tonumber(Field(b, "id", 2)) or 0
+	if ida ~= idb then
+		return ida < idb
+	end
+
+	local guida = type(a) == "table" and a.guid
+	local guidb = type(b) == "table" and b.guid
+	if guida and guidb then
+		return tostring(guida) < tostring(guidb)
+	end
+	return false
 end
 
 -- Reborn keeps individual Guardians outside AZS_UNITS, in AZS_GetGuardians.
@@ -783,7 +899,7 @@ end
 local function UnitsWithRebornGuardians(units)
 	-- GetPlayerBuff is part of the Original client API and is absent on Reborn.
 	-- Returning the original list here preserves the Original path exactly.
-	if GetPlayerBuff or not AZS_GetGuardians then
+	if not IsReborn() or not AZS_GetGuardians then
 		return units
 	end
 
@@ -824,7 +940,585 @@ local function UnitsWithRebornGuardians(units)
 	return merged
 end
 
-local SHAPE = { kinds = { Boss = {}, Guardian = {}, Elite = {} } }
+------------------------------------------------------------------------------
+-- Reborn Elites: follow SurvivorPlates' complete world-anchor acquisition and
+-- matching sequence. GUIDs keep same-named Elites as separate Boss Bar records.
+-- Native nameplate health is read without changing the nameplates themselves.
+
+local REBORN_ANCHOR_QUERY = {
+	kinds = { "elite", "guardian", "boss", "finalBoss" },
+	states = { "alive" },
+}
+
+local rebornAnchors = {}
+local rebornAnchorReadAt = 0
+local rebornEliteMemory = {}
+local rebornPlateClaims = {}
+
+local REBORN_CLAIM_LASTS = 0.6
+local REBORN_NEAR = 24
+
+-- A new run can reuse creature GUIDs. Never carry Elite health or
+-- nameplate-range history from the previous run into the next one.
+local rebornRunId
+
+local function ResetRebornRunIfChanged()
+	local runId
+
+	if AZS_API_RunId then
+		local ok, value = pcall(AZS_API_RunId)
+		if ok then
+			runId = value
+		end
+	end
+
+	-- The run table is a fallback if the helper is not available yet.
+	if runId == nil and type(AZS_ZONE) == "table" then
+		runId = AZS_ZONE.run
+	end
+
+	if runId ~= nil and runId ~= rebornRunId then
+		rebornRunId = runId
+		rebornAnchors = {}
+		rebornAnchorReadAt = 0
+		rebornEliteMemory = {}
+		rebornPlateClaims = {}
+	end
+end
+
+-- Read the complete living-anchor list, just as SurvivorPlates does.
+-- Never replace a good list with a partial or failed read.
+local function ReadRebornAnchors()
+	rebornAnchorReadAt = GetTime()
+
+	if not AZS_GetWorldAnchors then
+		return false
+	end
+
+	local found, cursor = {}, nil
+
+	for page = 1, 4 do
+		local ok, result = pcall(AZS_GetWorldAnchors, REBORN_ANCHOR_QUERY, cursor, 256)
+		if not ok or type(result) ~= "table" or type(result.entries) ~= "table" then
+			return false
+		end
+
+		for index = 1, table.getn(result.entries) do
+			local entry = result.entries[index]
+			if type(entry) == "table" and entry.kind and entry.name and entry.anchorId then
+				table.insert(found, {
+					anchorId = entry.anchorId,
+					kind = entry.kind,
+					name = entry.name,
+					unit = entry.unitId and tostring(entry.unitId),
+					guid = entry.guid and tostring(entry.guid),
+				})
+			end
+		end
+
+		if not result.hasMore or not result.nextCursor then
+			rebornAnchors = found
+
+			local aliveGuids, aliveAnchors = {}, {}
+			for index = 1, table.getn(found) do
+				local anchor = found[index]
+				aliveAnchors[tostring(anchor.anchorId)] = true
+				if anchor.kind == "elite" and anchor.guid then
+					aliveGuids[anchor.guid] = true
+				end
+			end
+
+			for guid in pairs(rebornEliteMemory) do
+				if not aliveGuids[guid] then
+					rebornEliteMemory[guid] = nil
+				end
+			end
+
+			for frame, claim in pairs(rebornPlateClaims) do
+				if not aliveAnchors[tostring(claim.anchorId)] then
+					rebornPlateClaims[frame] = nil
+				end
+			end
+
+			return true
+		end
+
+		cursor = result.nextCursor
+	end
+
+	return false
+end
+
+-- Read live native nameplate health. Prefer SurvivorPlates' registry when
+-- available; otherwise discover unskinned native plates independently.
+local function ReadRebornElitePlates()
+	local found, seen = {}, {}
+
+	if not WorldFrame or not WorldFrame.GetEffectiveScale then
+		return found
+	end
+
+	local worldScale = WorldFrame:GetEffectiveScale()
+	if not worldScale or worldScale == 0 then
+		return found
+	end
+
+	local function AddPlate(plate, overlay, health, nameRegion)
+		if not plate or seen[plate] or not plate.IsVisible
+				or not plate:IsVisible() or not plate.GetCenter
+				or not plate.GetEffectiveScale then
+			return
+		end
+
+		-- SurvivorPlates retains the original native health and name objects.
+		if overlay and overlay.stock then
+			health = overlay.stock.health
+			nameRegion = overlay.stock.name
+		end
+
+		if not health or not health.GetMinMaxValues or not health.GetValue
+				or not nameRegion or not nameRegion.GetText then
+			return
+		end
+
+		-- The native name is the current occupant. The overlay's lastName is
+		-- cached state and can be stale when Reborn recycles a nameplate.
+		local name = nameRegion:GetText()
+		if (not name or name == "") and overlay then
+			name = overlay.lastName
+		end
+
+		local low, high = health:GetMinMaxValues()
+		local value = health:GetValue()
+		local x, y = plate:GetCenter()
+		local scale = plate:GetEffectiveScale() / worldScale
+
+		if name and name ~= "" and low and high and high > low
+				and value and x and y and scale then
+			seen[plate] = true
+
+			table.insert(found, {
+				frame = plate,
+				name = name,
+				hp = math.max(0, math.min(high - low, value - low)),
+				hpm = high - low,
+				x = x * scale,
+				y = y * scale,
+
+				-- SurvivorPlates has already verified these assignments
+				-- against the projected anchor and the plate's position.
+				claimAnchorId = overlay and overlay.claimAnchorId,
+				claimName = overlay and overlay.claimName,
+				claimKind = overlay and overlay.claim,
+				claimUnit = overlay and overlay.unit,
+				claimAt = overlay and overlay.claimAt,
+			})
+		end
+	end
+
+	-- Read SurvivorPlates' actual registry rather than relying on a second
+	-- WorldFrame scan to rediscover frames it has already skinned.
+	if type(SurvivorPlatesRegistry) == "table" then
+		for index = 1, table.getn(SurvivorPlatesRegistry) do
+			local overlay = SurvivorPlatesRegistry[index]
+			if overlay then
+				AddPlate(overlay.plate, overlay)
+			end
+		end
+	end
+
+	-- Independent fallback: discover native plates, including when
+	-- SurvivorPlates is disabled.
+	local children = { WorldFrame:GetChildren() }
+
+	for index = 1, table.getn(children) do
+		local plate = children[index]
+
+		if plate and not seen[plate] then
+			local overlay = plate.survivorOverlay
+			local health, nameRegion
+			local native = false
+
+			if overlay and overlay.stock then
+				health = overlay.stock.health
+				nameRegion = overlay.stock.name
+				native = health ~= nil and nameRegion ~= nil
+			else
+				local regions = { plate:GetRegions() }
+
+				for regionIndex = 1, table.getn(regions) do
+					local region = regions[regionIndex]
+
+					if region and region.GetObjectType
+							and region:GetObjectType() == "Texture"
+							and region:GetTexture()
+								== "Interface\\Tooltips\\Nameplate-Border" then
+						native = true
+						break
+					end
+				end
+
+				if native then
+					health = plate:GetChildren()
+
+					local regions = { plate:GetRegions() }
+					for regionIndex = 1, table.getn(regions) do
+						local region = regions[regionIndex]
+
+						if region and region.GetObjectType
+								and region:GetObjectType() == "FontString" then
+							nameRegion = region
+							break
+						end
+					end
+				end
+			end
+
+			if native then
+				AddPlate(plate, overlay, health, nameRegion)
+			end
+		end
+	end
+
+	return found
+end
+
+-- Project every living anchor in one batch, preserving the request indexes.
+-- This is the same projection call and attachment used by SurvivorPlates.
+local function ProjectRebornAnchors()
+	if not AZS_ProjectWorldAnchors then
+		return nil
+	end
+
+	local count = table.getn(rebornAnchors)
+	if count == 0 or count > 256 then
+		return nil
+	end
+
+	local requests = {}
+	for index = 1, count do
+		requests[index] = {
+			anchorId = rebornAnchors[index].anchorId,
+			-- Elite nameplates are vertically offset from the creature base.
+			-- Project their base position so the horizontal coordinate can be matched.
+			-- Keep the existing overhead projection for Guardians and bosses.
+			attachment = rebornAnchors[index].kind == "elite"
+				and "position" or "overhead",
+			offset = { x = 0, y = 0, z = 0 },
+		}
+	end
+
+	local ok, result = pcall(AZS_ProjectWorldAnchors, requests)
+	if not ok or type(result) ~= "table" or type(result.entries) ~= "table" then
+		return nil
+	end
+
+	local spots = {}
+	for index = 1, count do
+		local spot = result.entries[index]
+		if spot and spot.state == "onScreen" and spot.x and spot.y then
+			spots[index] = { x = spot.x, y = spot.y }
+		end
+	end
+
+	return spots
+end
+
+-- Record the plate assignment for every anchor. Only an Elite assignment
+-- updates the GUID-keyed health cache used by Boss Bars.
+local function RememberRebornAnchor(anchor, plate, now)
+	rebornPlateClaims[plate.frame] = {
+		anchorId = anchor.anchorId,
+		unit = anchor.unit,
+		name = anchor.name,
+		kind = anchor.kind,
+		guid = anchor.guid,
+		at = now,
+	}
+
+	if anchor.kind == "elite" and anchor.guid then
+		local memory = rebornEliteMemory[anchor.guid] or {}
+		memory.guid = anchor.guid
+		memory.name = anchor.name
+		memory.id = anchor.unit
+		memory.hp = plate.hp
+		memory.hpm = plate.hpm
+		memory.lastPlateAt = now
+		rebornEliteMemory[anchor.guid] = memory
+	end
+end
+
+-- Native Elite nameplates sit above the creature base. Their horizontal
+-- screen coordinate matches the base projection, but their vertical
+-- coordinate does not. Match Elites horizontally; retain the original
+-- two-dimensional distance check for every other anchor kind.
+local function RebornPlateDistance(anchor, plate, spot)
+	local dx = plate.x - spot.x
+	local dy = plate.y - spot.y
+
+	if anchor.kind == "elite" then
+		if math.abs(dx) > REBORN_NEAR then
+			return nil
+		end
+		return dx * dx
+	end
+
+	local distance = dx * dx + dy * dy
+	if distance <= REBORN_NEAR * REBORN_NEAR then
+		return distance
+	end
+
+	return nil
+end
+
+-- Match world anchors to native plates. A fresh SurvivorPlates claim is
+-- already position-verified, so trust its stable anchor ID directly.
+-- Otherwise use Boss Bars' independent matching passes.
+local function MatchRebornAnchors(plates, spots, now)
+	local matched, taken = {}, {}
+
+	-- First use SurvivorPlates' confirmed assignment. Do not repeat its
+	-- positional check: Claim() has already verified that association.
+	for anchorIndex = 1, table.getn(rebornAnchors) do
+		local anchor = rebornAnchors[anchorIndex]
+
+		for plateIndex = 1, table.getn(plates) do
+			local plate = plates[plateIndex]
+			local claimIsFresh = plate.claimAt
+				and now - plate.claimAt < REBORN_CLAIM_LASTS
+
+			if not taken[plateIndex] and claimIsFresh
+					and plate.claimAnchorId == anchor.anchorId
+					and plate.claimName == anchor.name
+					and plate.claimKind == anchor.kind
+					and plate.name == anchor.name
+					and (not anchor.unit or plate.claimUnit == anchor.unit) then
+				taken[plateIndex] = true
+				matched[anchorIndex] = true
+				RememberRebornAnchor(anchor, plate, now)
+				break
+			end
+		end
+	end
+
+	-- The remaining passes are Boss Bars' independent fallback. They need
+	-- projected positions, but confirmed SurvivorPlates claims do not.
+	for anchorIndex = 1, table.getn(rebornAnchors) do
+		local anchor = rebornAnchors[anchorIndex]
+		local spot = spots and spots[anchorIndex]
+
+		if spot and not matched[anchorIndex] then
+			for plateIndex = 1, table.getn(plates) do
+				local plate = plates[plateIndex]
+				local claim = rebornPlateClaims[plate.frame]
+
+				if not taken[plateIndex] and claim
+						and claim.anchorId == anchor.anchorId
+						and (not anchor.unit or claim.unit == anchor.unit)
+						and claim.name == anchor.name
+						and now - claim.at < REBORN_CLAIM_LASTS
+						and plate.name == anchor.name then
+					if RebornPlateDistance(anchor, plate, spot) then
+						taken[plateIndex] = true
+						matched[anchorIndex] = true
+						RememberRebornAnchor(anchor, plate, now)
+						break
+					end
+				end
+			end
+		end
+	end
+
+	-- If an anchor ID changes but its unit ID remains stable, retain the
+	-- recent assignment by unit ID.
+	for anchorIndex = 1, table.getn(rebornAnchors) do
+		local anchor = rebornAnchors[anchorIndex]
+		local spot = spots and spots[anchorIndex]
+
+		if spot and not matched[anchorIndex] and anchor.unit then
+			for plateIndex = 1, table.getn(plates) do
+				local plate = plates[plateIndex]
+				local claim = rebornPlateClaims[plate.frame]
+
+				if not taken[plateIndex] and claim
+						and claim.unit == anchor.unit
+						and claim.name == anchor.name
+						and now - claim.at < REBORN_CLAIM_LASTS
+						and plate.name == anchor.name then
+					if RebornPlateDistance(anchor, plate, spot) then
+						taken[plateIndex] = true
+						matched[anchorIndex] = true
+						RememberRebornAnchor(anchor, plate, now)
+						break
+					end
+				end
+			end
+		end
+	end
+
+	-- Finally resolve unmatched anchors globally by nearest same-name plate.
+	-- Distinct same-named Elites remain assigned to distinct GUIDs.
+	local candidates = {}
+
+	for anchorIndex = 1, table.getn(rebornAnchors) do
+		local anchor = rebornAnchors[anchorIndex]
+		local spot = spots and spots[anchorIndex]
+
+		if spot and not matched[anchorIndex] then
+			for plateIndex = 1, table.getn(plates) do
+				local plate = plates[plateIndex]
+
+				if not taken[plateIndex] and plate.name == anchor.name then
+					local distance = RebornPlateDistance(anchor, plate, spot)
+
+					if distance then
+						table.insert(candidates, {
+							distance = distance,
+							anchor = anchorIndex,
+							plate = plateIndex,
+						})
+					end
+				end
+			end
+		end
+	end
+
+	table.sort(candidates, function(left, right)
+		if left.distance == right.distance then
+			if left.anchor == right.anchor then
+				return left.plate < right.plate
+			end
+			return left.anchor < right.anchor
+		end
+		return left.distance < right.distance
+	end)
+
+	for index = 1, table.getn(candidates) do
+		local candidate = candidates[index]
+		local anchor = rebornAnchors[candidate.anchor]
+		local plate = plates[candidate.plate]
+
+		if not matched[candidate.anchor] and not taken[candidate.plate] then
+			matched[candidate.anchor] = true
+			taken[candidate.plate] = true
+			RememberRebornAnchor(anchor, plate, now)
+		end
+	end
+
+	return matched
+end
+
+-- Add GUID-keyed Elite records to the existing Boss Bars list.
+-- Every living Elite anchor gets a record, even before a native nameplate
+-- has been matched. Native nameplate health is cached by GUID when found.
+local function UnitsWithRebornElites(units)
+	if not IsReborn() or not AZS_GetWorldAnchors or not AZS_ProjectWorldAnchors then
+		return units
+	end
+
+	ResetRebornRunIfChanged()
+
+	local now = GetTime()
+	if now - rebornAnchorReadAt >= 0.25 then
+		ReadRebornAnchors()
+	end
+
+	if table.getn(rebornAnchors) == 0 then
+		return units
+	end
+
+	local plates = ReadRebornElitePlates()
+	local spots = ProjectRebornAnchors()
+	local matched = MatchRebornAnchors(plates, spots, now)
+
+	-- Copy the incoming list; never modify API-owned records.
+	local merged, seenGuids = {}, {}
+
+	for index = 1, table.getn(units or {}) do
+		local unit = units[index]
+		table.insert(merged, unit)
+
+		if type(unit) == "table" and unit.guid then
+			seenGuids[tostring(unit.guid)] = true
+		end
+	end
+
+	-- GUID is the identity. Do not collapse same-named Elites or Elites
+	-- that share a creature/unit ID.
+	for index = 1, table.getn(rebornAnchors) do
+		local anchor = rebornAnchors[index]
+
+		if anchor.kind == "elite" and anchor.guid
+				and not seenGuids[anchor.guid] then
+			local memory = rebornEliteMemory[anchor.guid]
+			local hp, hpm
+
+			-- A successful plate match has just refreshed this GUID's
+			-- health from the native health bar.
+			if memory and memory.hpm and memory.hpm > 0 then
+				hp = tonumber(memory.hp) or 0
+				hpm = tonumber(memory.hpm)
+			end
+
+			-- If no current plate match exists, refresh from target or
+			-- mouseover when that token belongs to this exact GUID.
+			if not matched[index] then
+				local tokens = { "target", "mouseover" }
+
+				for tokenIndex = 1, table.getn(tokens) do
+					local token = tokens[tokenIndex]
+
+					if UnitExists and UnitExists(token)
+							and UnitGUID and UnitGUID(token) == anchor.guid
+							and UnitHealth and UnitHealthMax then
+						local tokenHP = tonumber(UnitHealth(token)) or 0
+						local tokenHPM = tonumber(UnitHealthMax(token)) or 0
+
+						if tokenHPM > 0 then
+							hp, hpm = tokenHP, tokenHPM
+
+							memory = memory or {}
+							memory.guid = anchor.guid
+							memory.name = anchor.name
+							memory.id = anchor.unit
+							memory.hp = hp
+							memory.hpm = hpm
+							rebornEliteMemory[anchor.guid] = memory
+							break
+						end
+					end
+				end
+			end
+
+			-- An Elite can be discovered before its health is observable.
+			-- Never borrow health from another Elite with the same name.
+			if not hpm or hpm <= 0 then
+				hp, hpm = 0, 1
+			end
+
+			table.insert(merged, {
+				kind = "elite",
+				id = tonumber(anchor.unit) or anchor.unit or anchor.guid,
+				guid = anchor.guid,
+				name = anchor.name,
+				hp = hp,
+				hpm = hpm,
+				-- An Elite whose world anchor is still on-screen is not out of range,
+				-- even if its native nameplate briefly fails to match.
+				outOfRange = memory ~= nil and memory.lastPlateAt ~= nil
+					and not matched[index]
+					and not (spots and spots[index])
+					and now - memory.lastPlateAt >= REBORN_CLAIM_LASTS,
+			})
+
+			seenGuids[anchor.guid] = true
+		end
+	end
+
+	return merged
+end
+
+local SHAPE = { kinds = { Boss = {}, RiftBoss = {}, Guardian = {}, Elite = {} } }
 
 local function Update()
 	local settings = Settings()
@@ -834,8 +1528,10 @@ local function Update()
 	if settings.bossBars and Playing() then
 		local shape = Shape(SHAPE)
 		local picked = {}
-		-- Original gets its exact existing list; Reborn also gets its separate Guardian records.
+		-- Original gets its exact existing list; Reborn also gets its separate
+		-- Guardian records and the GUID-keyed Elite records.
 		local units = UnitsWithRebornGuardians(SurvivorUI_Units())
+		units = UnitsWithRebornElites(units)
 		for index = 1, table.getn(units) do
 			local unit = units[index]
 			if Wanted(unit, shape) then
@@ -878,7 +1574,7 @@ end)
 SurvivorUI_BossBarsLook = {
 	WIDTH = BAR_WIDTH, HEIGHT = BAR_HEIGHT, GAP = BAR_GAP, VALUE_ROOM = VALUE_ROOM,
 	DEBUFF_SIZE = DEBUFF_SIZE, DEBUFF_GAP = DEBUFF_GAP, KINDS = KINDS,
-	Shape = function() return Shape({ kinds = { Boss = {}, Guardian = {}, Elite = {} } }) end,
+	Shape = function() return Shape({ kinds = { Boss = {}, RiftBoss = {}, Guardian = {}, Elite = {} } }) end,
 	Row = Row, IconAt = IconAt, Column = Column, Pick = Pick, TimeLeft = TimeLeft,
 }
 

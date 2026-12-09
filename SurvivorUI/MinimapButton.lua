@@ -16,6 +16,10 @@
 
 if SurvivorUI_Standby then return end
 
+local function IsReborn()
+	return type(AZS) == "table" and type(AZS.On) == "function"
+end
+
 local FLAT = "Interface\\ChatFrame\\ChatFrameBackground"
 local ICON = "Interface\\AddOns\\SurvivorUI\\Art\\SurvivorIconWhite"
 local ACCENT = SurvivorUI_ACCENT or { 1, 0.82, 0 }   -- the addon's own color, the class's
@@ -92,7 +96,10 @@ SurvivorUI_MAPBUTTON_COLORS = {
 -- Ours by key, each made below: { frame, the option that hides it (false),
 -- its first color, its name }; and their first order, the first at the foot.
 local stack = {}
-local ORDER = { "options", "history", "effects", "sound", "range", "guide" }
+local ORDER = { "options", "history", "effects", "sound", "range" }
+if not IsReborn() then
+	table.insert(ORDER, "guide")
+end
 
 local function Shown(key)
 	return not (SurvivorUIDB and SurvivorUIDB[stack[key].option] == false)
@@ -522,7 +529,9 @@ guideButton.icon = guideButton:CreateTexture(nil, "ARTWORK")
 guideButton.icon:SetTexture(FLAT)
 guideButton.ownIcon = guideButton.icon
 Square(guideButton, guideButton.icon)
-stack.guide = { frame = guideButton, option = "guideMapButton", color = "gold", title = "Guide" }
+if not IsReborn() then
+	stack.guide = { frame = guideButton, option = "guideMapButton", color = "gold", title = "Guide" }
+end
 guideButton.mark = guideButton:CreateFontString(nil, "OVERLAY")
 guideButton.mark:SetFont("Fonts\\FRIZQT__.TTF", 13)
 guideButton.mark:SetTextColor(0.13, 0.08, 0)

@@ -3785,6 +3785,20 @@ local function EdgeTo(bar, width)
 	right:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", width - 1, 0)
 end
 
+-- Find a spell's icon in this historical run's saved build.
+-- Never resolve an old run against the player's current action bar.
+local function BuildIconOf(run, name)
+	if not (run and name) then
+		return nil
+	end
+	for _, spell in pairs(run.build or {}) do
+		if spell and spell.name == name and spell.icon and spell.icon ~= "" then
+			return spell.icon
+		end
+	end
+	return nil
+end
+
 local function DrawDamage(run)
 	local seconds = Num(run.time)
 	local total = run.meterTotal or Num(run.dealt)
@@ -3812,8 +3826,9 @@ local function DrawDamage(run)
 		bar.fill:SetVertexColor(color[1], color[2], color[3], 0.45)
 		Tint(bar.edges, color, 0.6)
 		EdgeTo(bar, width)
-		if source.icon then
-			bar.icon:SetTexture(source.icon)
+		local icon = source.icon or BuildIconOf(run, source.name)
+		if icon then
+			bar.icon:SetTexture(icon)
 			bar.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		else
 			bar.icon:SetTexture(OWN_ICON)
@@ -3900,7 +3915,7 @@ local function DrawCrits(run)
 		row.wash:SetVertexColor(color[1], color[2], color[3], 0.45)
 		row.rule:SetVertexColor(color[1], color[2], color[3], 0.28)
 		Tint(row.edges, color, 0.6)
-		local icon = crit.icon or (SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(crit.ability))
+		local icon = BuildIconOf(run, crit.ability) or crit.icon
 		if icon then
 			row.icon:SetTexture(icon)
 			row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)

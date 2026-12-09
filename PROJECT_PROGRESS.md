@@ -1,8 +1,8 @@
 # SurvivorUI Unified — Project Progress & Roadmap
 
 **Document created:** November 20, 2026
-**Last updated:** December 3, 2026
-**Project status as of:** December 3, 2026
+**Last updated:** December 8, 2026
+**Project status as of:** December 8, 2026
 **Repository:** https://github.com/jiminee/survivor-ui-unified
 **Current branch:** `main`
 
@@ -568,82 +568,72 @@ Added a set of Reborn localization JSON files under `data/reborn/i18n/` for the 
 
 Updated Reborn reference datasets also include `spells.json`, `talents.json`, and `zones.json`, in addition to the equipment-related files noted above. See `data/reborn/README.md` for the directory inventory and source/update guidance.
 
+## 4.31 Reborn Rift Boss Nameplate Identification
+
+Updated `SurvivorPlates/SurvivorPlates.lua` for the Reborn API change that adds the `riftBoss` field to `AZS_GetWorldAnchors`. The Rift boss identification path now uses the updated world-anchor information. The user confirmed this behavior works in-game.
+
+## 4.32 Settings Import and Export
+
+Added `SurvivorUI/ImportExport.lua` and registered it in the addon TOC. The Options UI now calls `SurvivorUI_ExportSettingsPackage()` rather than maintaining the export serializer inline.
+
+The settings package is version 1 and is restricted to approved SurvivorUI and SurvivorPlates configuration. It excludes general game settings, run history/progress, Jewelry history, and internal migration state. The export allowlist was audited and expanded to cover the populated UI settings and approved SurvivorPlates options. Import includes edition/version validation and a confirmation/reload flow.
+
+Source integration checks were completed, including module registration/order and removal of the former inline serializer. A complete in-game export/import round trip remains to be confirmed.
+
+## 4.33 Configuration Profiles
+
+Added `SurvivorUI/Profiles.lua`, registered it in the TOC, and added `SurvivorUIProfilesDB` to SavedVariables. Profile controls and management behavior are integrated into Options, with Russian and Chinese localization.
+
+Profiles are separate for Original and Reborn. Each edition supports the Default profile and up to three custom profiles. The system creates Default automatically, remembers the last-used profile per edition, and provides named confirmation prompts for profile updates and deletion. The selected profile receives a distinct visual highlight.
+
+Fixed a reload issue where a non-default profile did not appear in the list until Default was selected. The Profiles options page now refreshes the list when shown. The user confirmed this fix works after reload.
+
+## 4.34 New-Installation Defaults
+
+Updated first-install defaults for both Original and Reborn:
+- Kill Pace is off.
+- Jewelry Collection is off.
+- White Outline is off.
+- Chat Panel default font size is 10.
+
+The requested Range Indicator defaults still need source verification: Guardian aggro on, Character and Minimap off, and Guardian reset off in Original. Do not treat those Range Indicator defaults as complete until verified.
+
+## 4.35 Release Attribution Planning
+
+The intended project author attribution is `jiminee`, with the GitHub source link included. The original author's name and source attribution must remain; the new attribution is additive. This is a release-preparation task and has not yet been implemented.
+
 
 # 5. Current Local Change Set
 
-The December 3, 2026 local change set contains the following modified tracked files:
+The most recently confirmed push to `origin/main` is commit `f8e1761` on December 8, 2026. The development work recorded in Sections 4.31–4.35 was discussed or completed after the prior project-progress snapshot, but the exact current local working-tree inventory has not been independently verified here.
 
-- `SurvivorPlates/SurvivorPlates.lua`
-- `SurvivorUI/BuildList.lua`
-- `SurvivorUI/CharacterPane.lua`
-- `SurvivorUI/ChatFilter.lua`
-- `SurvivorUI/Cursor.lua`
-- `SurvivorUI/Jewelry.lua`
-- `SurvivorUI/Locale_ru.lua`
-- `SurvivorUI/Locale_zh.lua`
-- `SurvivorUI/Locale_zh_Options.lua`
-- `SurvivorUI/LootLog.lua`
-- `SurvivorUI/MapPins.lua`
-- `SurvivorUI/Meter.lua`
-- `SurvivorUI/MinimapButton.lua`
-- `SurvivorUI/Mover.lua`
-- `SurvivorUI/Options.lua`
-- `SurvivorUI/RunHistory.lua`
-- `SurvivorUI/SurvivorUI.lua`
-- `SurvivorUI/SurvivorUI.toc`
-- `SurvivorUI/WorldMarks.lua`
-- `data/reborn/README.md`
-- `data/reborn/jewelry.json`
-- `data/reborn/legends.json`
-- `data/reborn/set_bonuses.json`
-- `data/reborn/spells.json`
-- `data/reborn/talents.json`
-- `data/reborn/zones.json`
+Before the next push, use `git status -sb` and review the actual local changes. Do not use the December 3 file inventory from the previous version of this document as a current file list.
 
-New, untracked addon files and assets:
+# 6. Current Git and Review Status — December 8, 2026
 
-- `SurvivorUI/CharacterPaneReborn.lua`
-- `SurvivorUI/JewelryDataReborn.lua`
-- `SurvivorUI/SpellsData.lua`
-- `SurvivorUI/SpellsDataReborn.lua`
-- `SurvivorUI/SpoilsButton.lua`
-- Monk, Death Knight, and Demon Hunter cursor `.tga` and `.blp` assets in Large, Medium, and Small sizes.
+The latest confirmed published commit on `jiminee/survivor-ui-unified` is:
 
-New reference data:
+- `f8e1761` — `Update Reborn compatibility and project data`
+- Pushed to `origin/main` on December 8, 2026.
 
-- `data/original/spells.json`
-- Eleven locale files under `data/reborn/i18n/`.
-- `data/original/README.md` is being added with this documentation update.
+The local working-tree state and its divergence from `origin/main` have not been checked as part of this documentation update. Fetch and compare immediately before the next push; do not assume the local and remote branches are still aligned.
 
-The `.DS_Store` files previously found in the working tree were deleted. The existing root `.gitignore` already contains the appropriate ignore rule; no `.gitignore` change is required.
-
-# 6. Current Git and Review Status — December 3, 2026
-
-The local `main` branch was safely fast-forwarded to `origin/main` after fetching the remote changes. The remote-only changes included an uploaded cursor-asset commit and subsequent removal commits for those cursor assets. Local work was stashed before the fast-forward and restored successfully afterward.
-
-At the time of synchronization, local `main` and `origin/main` were aligned (`0 0` in `git rev-list --left-right --count main...origin/main`). This is a historical check, not a guarantee that the remote has not changed since; fetch and compare again immediately before pushing.
-
-The user ran `git diff --check` and `git diff --cached --check` with no reported whitespace errors. The current `git status --short` shows the local modifications and new files listed in Section 5. No commit or push has been made for this change set.
-
-The `.DS_Store` cleanup check returned no remaining files, and the files did not appear in `git status`.
+The user performs all Git operations. The assistant must not commit, push, create pull requests, or modify the main project repository.
 
 ## Review and Testing Status
 
-The current work includes substantial Reborn adaptations and separate data modules, but source changes and successful prior feature checks should not be mistaken for a complete clean regression pass.
+Confirmed during the latest development:
+- Reborn Rift boss identification using the updated `riftBoss` world-anchor field was confirmed working in-game.
+- The Profiles list refresh fix was confirmed working after reload.
+- Profile management was exercised during development.
 
-Outstanding checks include:
+Still requiring explicit verification:
+- Complete in-game settings export/import round-trip.
+- Requested Range Indicator first-install defaults: Guardian aggro on; Character and Minimap off; Guardian reset off in Original.
+- A clean Original and Reborn regression pass covering major panels, options, card-selection screens, and normal gameplay.
+- Outstanding checks listed in Section 7.
 
-- Verify Original and Reborn spell-per-class lists, ranges, icons, class labels, and scrolling.
-- Confirm the Original client does not encounter unsupported font-string methods such as `SetWordWrap`.
-- Verify Reborn Character Pane and Jewelry collection behavior, including class-specific legendary amulets.
-- Verify new cursor artwork at all three sizes for Monk, Death Knight, and Demon Hunter.
-- Verify Spoils button integration and module load order.
-- Test Range Indicator positioning and marker behavior in both variants.
-- Recheck nameplate elite/guardian identification and tall-mob vertical positioning.
-- Recheck Reborn chat filtering and ensure unrelated combat-log messages remain visible.
-- Perform a clean Original and Reborn regression pass, including major panels, options, card-selection screens, and normal gameplay.
-
-Do not mark these items complete until the corresponding in-game checks have been performed. The user remains responsible for all Git operations; no commit, push, or pull request has been performed by the assistant.
+Do not mark source-review items as runtime-tested without corresponding in-game confirmation.
 
 # 7. Remaining Roadmap
 
@@ -701,6 +691,9 @@ The following checklist tracks remaining work. Items should only be marked compl
 - [ ] Test cache notification behavior.
 - [ ] Verify native notification suppression.
 - [ ] Verify live preview updates.
+- [ ] Test Settings Import/Export in both Original and Reborn, including a complete export/import round trip.
+- [ ] Test profile creation, selection, update, deletion, and persistence independently in Original and Reborn.
+- [ ] Verify first-install defaults, including all Range Indicator options.
 - [ ] Verify all banner settings.
 - [ ] Verify global font and explicit font selection.
 - [ ] Verify Fritz Quadrata default behavior.
@@ -839,6 +832,46 @@ Suggested format:
 **Follow-up:**
 - Finish the targeted in-game checks, review the staged diff, and then commit/push locally after confirming the remote is still synchronized.
 
+
+### Milestone — Configuration Management, New-Install Defaults, and Rift Boss API Update
+
+**Date:** December 8, 2026
+**Commit:** Pending; the latest confirmed push remains `f8e1761`.
+
+**Objective:**
+- Complete configuration-management features and adapt Reborn Rift boss identification to the updated API.
+
+**Changes:**
+- Added settings import/export as a dedicated module, with an allowlisted version-1 package format and import validation.
+- Added Original/Reborn-specific configuration profiles, including Default and up to three custom profiles per edition.
+- Fixed profile-list refresh after reload.
+- Changed first-install defaults for Kill Pace, Jewelry Collection, White Outline, and Chat Panel font size.
+- Updated Reborn Rift boss identification to use the `riftBoss` world-anchor field.
+- Recorded the planned additive release attribution for `jiminee`, retaining the original author's attribution and source.
+
+**Files affected:**
+- `SurvivorUI/ImportExport.lua`
+- `SurvivorUI/Profiles.lua`
+- `SurvivorUI/Options.lua`
+- `SurvivorUI/SurvivorUI.lua`
+- `SurvivorUI/SurvivorUI.toc`
+- `SurvivorPlates/SurvivorPlates.lua`
+- Related localization and configuration files.
+
+**Testing:**
+- Reborn Rift boss identification: user-confirmed working in-game.
+- Profile list refresh after reload: user-confirmed working.
+- Settings import/export: source integration reviewed; complete in-game round trip remains outstanding.
+- New-install defaults: the four listed defaults were changed; Range Indicator defaults remain to be verified.
+
+**Follow-up:**
+- Verify Range Indicator defaults in source.
+- Complete settings import/export round-trip testing.
+- Perform the outstanding Original and Reborn regression checks.
+- Implement release attribution without removing original author/source credits.
+- Review local Git status and staged changes before the next user-performed push.
+
+---
 
 # 9. Useful Git Commands
 

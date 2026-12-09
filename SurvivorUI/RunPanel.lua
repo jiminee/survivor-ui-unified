@@ -1998,7 +1998,6 @@ events:RegisterEvent("CHAT_MSG_COMBAT_CREATURE_VS_SELF_MISSES")
 events:SetScript("OnEvent", function()
 	local message = arg1 or ""
 
-
 	if event == "CHAT_MSG_SYSTEM" then
 		-- "<hero> enters <zone>. Move to begin.": a new run.
 		if string.find(message, "Move to begin", 1, true) then

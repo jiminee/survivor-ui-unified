@@ -295,7 +295,6 @@ local function ColorEdges(sides, r, g, b, a)
 	end
 end
 
-
 local function Paint()
 	if not panel then
 		return
@@ -338,7 +337,6 @@ local function Paint()
 		end
 	end
 end
-
 
 -- No backgrounds (the options' No backgrounds, Experimental), the chat not
 -- kept there: the Panel look's ground, edges and tabs' rule away, the text on

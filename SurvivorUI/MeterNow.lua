@@ -19,6 +19,11 @@
 
 if SurvivorUI_Standby then return end
 
+-- Reborn has its own API; keep Original behavior separate.
+local function IsReborn()
+	return type(AZS) == "table" and type(AZS.On) == "function"
+end
+
 local FLAT = "Interface\\ChatFrame\\ChatFrameBackground"
 local FONT_BUMP = SurvivorUI_FONT_BUMP or 0
 local M = SurvivorUI_METER or { WIDTH = 228, BAR_HEIGHT = 18, BAR_GAP = 2, STRIP_TOP = 20, STRIP_HEIGHT = 14, BARS_TOP = 36 }
@@ -29,7 +34,6 @@ local GOLD = { 1, 0.82, 0 }
 local WHITE = { 1, 1, 1 }
 local UP = { 0.45, 0.95, 0.5 }
 local DOWN = { 1, 0.6, 0.3 }
-
 
 local function DB()
 	SurvivorUIDB = SurvivorUIDB or {}
@@ -273,7 +277,17 @@ local function WatchBoss(shot)
 	local name
 	for _, entry in pairs(AZS_SCHEDULE or {}) do
 		local at = tonumber(Field(entry, "at", 2))
-		if Field(entry, "state", 5) == "up" and (not at or shot.at >= at - 5) then
+		local active
+		if IsReborn() then
+			-- Reborn marks a boss active with state = "up".
+			-- Its schedule time can still be ahead of the run clock.
+			active = Field(entry, "state", 5) == "up"
+		else
+			-- Original retains its existing timing behavior.
+			active = Field(entry, "state", 5) == "up"
+				and (not at or shot.at >= at - 5)
+		end
+		if active then
 			up = true
 			local each = Field(entry, "name", 3)
 			name = name or each

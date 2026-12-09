@@ -6,7 +6,7 @@
 ## Version: 3.0.68
 ## Notes: Flat, dark unit frames and a compact action bar (buttons 1 to 6 and the = button) for Azeroth Survivors.
 ## OptionalDeps: AzerothSurvivorsAPI, SurvivorUIClassic, SurvivorPlates
-## SavedVariables: SurvivorUIDB, SurvivorUIJewelryBook
+## SavedVariables: SurvivorUIDB, SurvivorUIJewelryBook, SurvivorUIProfilesDB
 ## SavedVariablesPerCharacter: SurvivorUIJewelry
 Perf.lua
 SurvivorUI.lua
@@ -64,8 +64,11 @@ Confirm.lua
 ChangeUI.lua
 CardsNotice.lua
 Locale_zh_Options.lua
+Locale_ru_Options.lua
 SpellsData.lua
 SpellsDataReborn.lua
+ImportExport.lua
+Profiles.lua
 Options.lua
 EditCard.lua
 MinimapButton.lua

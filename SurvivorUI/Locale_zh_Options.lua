@@ -120,6 +120,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["health numbers percent"] = "生命值 数字 百分比",
 	["size small medium large"] = "大小 小 中 大",
 	["reset place position"] = "重置 位置 原位",
+
 	-- Settings found by the search under a name of their own.
 	["Bars shown"] = "显示的条数",
 	["Size of the game's numbers"] = "游戏自带数字的大小",
@@ -128,6 +129,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Plates on or off key"] = "姓名板开关按键",
 	["Ring shown or hidden"] = "圆圈显示或隐藏",
 	["Guardians on the minimap"] = "小地图上的守护者",
+
 	-- Global.
 	["Settings for the whole addon: its font, its color and its size, and the mouse cursor."] = "整个插件的设置：字体、颜色、大小，以及鼠标指针。",
 	["Global font"] = "全局字体",
@@ -217,6 +219,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Survivor Plates: a plate over the enemies near you, set in the Nameplates tab."] = "Survivor Plates：在你附近的敌人头上显示姓名板，在姓名板标签页中设置。",
 	["1.2M / 3.4M"] = "1.2M / 3.4M",
 	["1.2M | 73%"] = "1.2M | 73%",
+
 	-- Colors and the like, in several lists (the cursor's, the minimap buttons', the rings').
 	["Red"] = "红色",
 	["Orange"] = "橙色",
@@ -309,6 +312,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 
 	-- Kill pace.
 	["An orb right of the run tracker's clock: how fast the enemies die now, against your own runs on the same zone and modifiers at the same minute (a Hyper Mode run only against Hyper ones). Hover it for the numbers."] = "冒险追踪计时右边的光球：现在敌人死得有多快，与你在相同区域和修正条件下、同一分钟时的冒险相比（超速模式的冒险只与超速模式的相比）。悬停查看数值。",
+	["An orb right of the run tracker's clock: how fast the enemies die now, compared with your own runs on the same zone, modifiers and minute. Your histories are kept separate by game mode and run type. Hover the orb for the numbers."] = "冒险追踪计时右边的光球：现在敌人死得有多快，与你在相同区域、修正条件和游戏时间下的冒险相比。不同游戏模式和冒险类型的记录会分别保存。悬停光球查看数值。",
 	["Compared with"] = "比较对象",
 	["All your runs"] = "你的所有冒险",
 	["Every class's, on this zone and modifiers."] = "所有职业在此区域和修正条件下的冒险。",
@@ -323,6 +327,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Each boss's stretch"] = "每个首领的阶段",
 	["A banner as each boss comes"] = "每个首领出现时显示横幅",
 	["how the stretch just ended went, left of the tracker"] = "刚结束的阶段表现如何，显示在追踪左边",
+	["Shows how many enemies you killed on the stretch leading up to each boss. When individual boss names aren't available, encounters are tracked in sequence."] = "显示你在每个首领出现前的阶段中击杀了多少敌人。如果无法获取首领的具体名称，则会按顺序记录每次遭遇。",
 	["Banner stays"] = "横幅停留",
 	["Forget this zone's runs"] = "忘记此区域的冒险",
 
@@ -429,6 +434,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["off: the rows on the world itself"] = "关闭：各行直接显示在场景上",
 	["Lines shown"] = "显示行数",
 	["The same piece again in a run is one bar, x2. On its title, the run's marks: hover them for each boss's."] = "同一次冒险中再次获得相同物品只占一个条，显示 x2。标题上是本次冒险的标记：悬停查看每个首领的。",
+
 	-- Combat text.
 	["The numbers of the fight: SurvivorUI's, set here, the game's own, or none."] = "战斗中的数字：在这里设置的 SurvivorUI 数字、游戏自带的数字，或者都不显示。",
 	["Fireball"] = "火球术",
@@ -626,6 +632,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Party distance"] = "队友距离",
 	["past 30 yards a friend's frame fades and says how far"] = "队友超过 30 码时框体变淡并显示距离",
 	["while you are down: how far a friend has brought you back, and who; while you bring one back: how far. It puts the game's slim revive bar away (the game's 0.115 on; before it, the game's could not be put away, so ours was off unless chosen). Moved on its own: move mode, Revive bar."] = "你倒地时：队友救你的进度和是谁；你救队友时：进度。会隐藏游戏自带的细复活条（游戏 0.115 起；在此之前游戏的无法隐藏，所以我们的除非选择否则关闭）。单独移动：移动模式，复活条。",
+
 	-- Build list.
 	["Your spells with their icons and ranks, and the free slots. Off: the game's row of spells."] = "你的法术及其图标和等级，以及空栏位。关闭：使用游戏自带的法术栏。",
 	["Info is off."] = "信息已关闭。",
@@ -806,6 +813,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["totem debuff dot counter number over the buttons size color colour format meter class"] = "图腾 减益 持续伤害 计数 数字 按钮上方 大小 颜色 格式 伤害统计 职业",
 	["Frames & bar back to default?"] = "框体与动作条恢复默认？",
 	["The health as 1.2M | 73% on both frames, the shield counted in yours, cooldown numbers with the short ones, no key labels, the four sizes as they first were, and the counters over the buttons at their first size, in the meter's colors, as 12/30 and 12. The modules, the lock, the frames following the bar and where each stands stay."] = "两个框体的生命值都显示为 1.2M | 73%，你的计入护盾，显示冷却数字（包括短冷却），不显示按键标签，四项大小恢复初始，按钮上方的计数恢复初始大小、使用伤害统计的颜色、显示为 12/30 和 12。模块、锁定、框体跟随动作条以及各自的位置保持不变。",
+
 	-- Minimap.
 	["Square (the switch): its buttons tidied, your time and the frames a second along its bottom; off, the game's round one. Then the pins a run puts on it. While this tab is open, drag the minimap or its buttons to move them."] = "方形（开关）：按钮整理整齐，底部显示你的时间和每秒帧数；关闭时为游戏自带的圆形小地图。然后是冒险在小地图上放置的标记。打开本标签页时，可拖动小地图或其按钮来移动。",
 	["round square minimap reload"] = "圆形 方形 小地图 重载",
@@ -987,6 +995,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Opening at their anchor, at their first size, the ranks as Rank 63. Flat tooltips and Ability tooltips stay as they are, and so does where you moved the anchor."] = "在锚点打开，初始大小，等级显示为等级63。扁平鼠标提示、技能鼠标提示以及你移动过的锚点位置保持不变。",
 	["Level {1} {2}"] = "{1}级 {2}",
 	["Level {1}"] = "{1}级",
+
 	-- The creature types a target can be, as the unit's tooltip names them.
 	["Dragonkin"] = "龙类",
 	["Demon"] = "恶魔",
@@ -997,6 +1006,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Critter"] = "小动物",
 	["Mechanical"] = "机械",
 	["Not specified"] = "未指定",
+
 	-- Nameplates.
 	["Survivor Plates puts a plate over the enemies near your hero and over your friends, each kind in its color."] = "Survivor Plates 在你的英雄附近的敌人和你的队友头上显示姓名板，每种用自己的颜色。",
 	["Survivor Plates is not installed. It comes in the same download as Survivor UI."] = "Survivor Plates 未安装。它和 Survivor UI 在同一个下载包里。",
@@ -1020,6 +1030,8 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["In green, a bone skull over the name."] = "绿色，名字上方有白骨骷髅。",
 	["In blue, the lair's skull over the name; told from an elite of the same name by the game."] = "蓝色，名字上方有巢穴的骷髅；由游戏区分它和同名的精英。",
 	["In purple, the final boss in orange, a horned skull over the name, in front of every other plate."] = "紫色，最终首领为橙色，名字上方有带角骷髅，位于所有其他姓名板前面。",
+	["In orange, the final boss in pink, a horned skull over the name, in front of every other plate."] = "橙色，最终首领为粉色，名字上方有带角骷髅，位于所有其他姓名板前面。",
+	["A separate Rift Boss classification, in purple with its own skull."] = "裂隙首领使用独立分类，显示为紫色，并有自己的骷髅标记。",
 	["Your target, whatever its kind"] = "你的目标，无论种类",
 	["Your target's plate, its line in gold, even when its kind is off."] = "你目标的姓名板，边线为金色，即使其种类已关闭也显示。",
 	["Friends"] = "友方",
@@ -1134,6 +1146,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["alpha strong faint"] = "不透明度 强 淡",
 	["between dots dashes"] = "点线 虚线 间隔",
 	["Yards"] = "码数",
+
 	-- Range indicator and Spell per class: what sets your ring's reach.
 	["Pick a ring: whether it shows, then its look. The dot on each is lit in its color while it shows. Yours reaches as far as your class's spell strikes (Spell per class) while it is in your build, else as far as your longest-reaching spell (heals, shields, buffs and the racial left out). A guardian asleep in its lair wakes when you come within 20 yards of it, or at a hit from any distance. Awake, it gives up once you, not it, go more than 97.5 yards from its lair: it heals to full, loses its debuffs and walks home."] = "选择一个圆圈：是否显示，然后是外观。显示时，每个圆圈上的点会以其颜色亮起。你的圆圈范围等于你职业所选法术的射程（各职业法术），前提是它在你的构筑中，否则等于你射程最远的攻击法术（不计治疗、护盾、增益和种族技能）。在巢穴中沉睡的守护者在你进入 20 码内或受到任何距离的攻击时苏醒。苏醒后，当你（而不是它）离开其巢穴超过 97.5 码时，它会放弃追击：回满生命值、清除减益并走回家。",
 	["{1}, {2} yd"] = "{1}，{2}码",
@@ -1182,7 +1195,9 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["The run's difficulty, Hyper Mode's symbol when it is on, and endless mode's symbol once the run goes on past its end. Off: away from the Tracker Ring."] = "冒险难度、开启时的超速模式符号，以及冒险超过终点继续时无尽模式的符号。关闭：追踪环中不显示。",
 	["The week's affixes, a Heroic run's from III (one) and V (two). Off: away from the Tracker Ring."] = "本周词缀，英雄冒险从 III（一个）和 V（两个）开始。关闭：追踪环中不显示。",
 	["At the top left, with the next cache's price: gold and shining while you can pay for it, dim while not."] = "位于左上角，带下一个宝箱的价格：买得起时为金色并闪光，买不起时变暗。",
+	["Gold and shining while you can pay for it, dim while not."] = "够钱时呈现金色并发亮，不够时则变暗。",
 	["At the dial's top left: gold when you can pay for the next cache, dim when not, its price beside it."] = "位于表盘左上角：买得起下一个宝箱时为金色，买不起时变暗，旁边显示价格。",
+	["Gold when you can pay for the next cache, dim when not."] = "够钱购买下一个宝箱时呈现金色，否则变暗。",
 	["While you can pay, the Cache coin shines."] = "买得起时，宝箱硬币会闪光。",
 	["At the top right: a green diamond and how many elites are alive, white once one is hurt."] = "位于右上角：一个绿色菱形和存活精英的数量，有精英受伤后变白。",
 	["With no elite alive, the diamond goes."] = "没有存活的精英时，菱形消失。",
@@ -1276,5 +1291,66 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Party"] = "队伍",
 	["Party down and revive banners."] = "队友倒地和复活提示横幅。",
 	["Other"] = "其他",
-	["Unrecognized banner kinds; enabled by default."] = "未识别的横幅类型；默认开启。"
+	["Unrecognized banner kinds; enabled by default."] = "未识别的横幅类型；默认开启。",
+
+    -- Import / Export
+    ["Import / Export"] = "导入 / 导出",
+    ["Move your complete SurvivorUI configuration between installations."] = "在不同安装之间迁移完整的 SurvivorUI 配置。",
+    ["Export"] = "导出",
+    ["Create one text package containing the addon's settings."] = "将插件设置打包为一段文本。",
+    ["Export settings"] = "导出设置",
+    ["Ctrl+C copies the selected text. Escape closes this window."] = "Ctrl+C 复制所选文本。按 Esc 关闭此窗口。",
+    ["Import"] = "导入",
+    ["Paste a settings package below. Import will validate the package and ask for confirmation before replacing your settings."] = "请在下方粘贴设置包。导入前会验证内容，并要求确认后才替换现有设置。",
+    ["Load settings"] = "加载设置",
+    ["Load settings & layout"] = "加载设置和布局",
+    ["Clear"] = "清空",
+    ["Imports configuration settings while keeping your current panel positions, sizes, and window arrangements."] = "导入配置设置，同时保留当前面板位置、大小和窗口排列。",
+    ["Imports configuration settings and restores the panel positions, sizes, and window arrangements from the package."] = "导入配置设置，并从设置包恢复面板位置、大小和窗口排列。",
+
+	-- Profiles
+	["Profiles"] = "配置档案",
+	["Save named configurations and switch between them."] = "保存命名配置并在它们之间切换。",
+	["Profiles save your approved SurvivorUI and SurvivorPlates settings, including layout."] = "配置档案会保存已批准的 SurvivorUI 和 SurvivorPlates 设置，包括布局。",
+	["Enter a name here for Create, Duplicate, or Rename."] = "在此输入名称，可用于创建、复制或重命名配置档案。",
+	["Saved profiles"] = "已保存的配置档案",
+	["Active"] = "当前",
+	["Default is protected and can be updated, but not renamed or deleted. You can keep up to three custom profiles."] = "Default 受到保护，可以更新，但不能重命名或删除。最多可保存三个自定义配置档案。",
+	["Profile name"] = "配置档案名称",
+	["Create"] = "创建",
+	["Duplicate"] = "复制",
+	["Rename"] = "重命名",
+	["Selected profile"] = "所选配置档案",
+	["Load"] = "加载",
+	["Update"] = "更新",
+	["Delete"] = "删除",
+	["Create a profile from your current settings."] = "根据当前设置创建配置档案。",
+	["Copy the selected profile under a new name."] = "以新名称复制所选配置档案。",
+	["Rename the selected custom profile."] = "重命名所选自定义配置档案。",
+	["Load this profile?"] = "加载此配置档案？",
+	["Loading a profile replaces the approved settings and layout currently in use. The interface will reload."] = "加载配置档案会替换当前使用的已批准设置和布局。界面将重新载入。",
+	["Load profile"] = "加载配置档案",
+	["Load the selected profile and its saved layout."] = "加载所选配置档案及其保存的布局。",
+	["Update this profile?"] = "更新此配置档案？",
+	["Updating replaces the selected profile's saved settings and layout with your current configuration."] = "更新后，所选配置档案中保存的设置和布局将替换为当前配置。",
+	["Update profile"] = "更新配置档案",
+	["Update the selected profile with your current settings and layout."] = "使用当前设置和布局更新所选配置档案。",
+	["Delete profile"] = "删除配置档案",
+	["The selected custom profile will be deleted. If it is currently active, Default will be loaded first."] = "所选自定义配置档案将被删除。如果它当前正在使用，将先加载 Default。",
+	["Delete the selected custom profile. Default cannot be deleted."] = "删除所选自定义配置档案。Default 无法删除。",
+	["Enter a profile name."] = "请输入配置档案名称。",
+	["Profile names can contain up to 24 characters."] = "配置档案名称最多可包含 24 个字符。",
+	["Profile names cannot contain control characters."] = "配置档案名称不能包含控制字符。",
+	["A profile with that name already exists."] = "已存在同名配置档案。",
+	["You already have the maximum of three custom profiles."] = "自定义配置档案已达到三个的上限。",
+	["That profile could not be found."] = "找不到该配置档案。",
+	["The Default profile cannot be renamed."] = "Default 配置档案无法重命名。",
+	["The Default profile cannot be deleted."] = "Default 配置档案无法删除。",
+	["The Default profile could not be found."] = "找不到 Default 配置档案。",
+	["The profile operation could not be completed."] = "无法完成配置档案操作。",
+	["The current settings could not be saved."] = "无法保存当前设置。",
+	["The settings export system is not available."] = "设置导出系统不可用。",
+	["The settings import system is not available."] = "设置导入系统不可用。",
+	["The profile contains invalid settings."] = "配置档案包含无效设置。",
+	["The profile could not be loaded."] = "无法加载配置档案。",
 }

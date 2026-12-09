@@ -20,6 +20,7 @@ local TRASH = "Interface\\AddOns\\SurvivorUI\\Art\\Trash"
 local RED = { edge = { 1, 0.40, 0.34 }, body = { 0.34, 0.08, 0.07 }, text = { 1, 0.74, 0.70 } }
 
 local box, shade, title, text, input, yes, no
+local yesTextAnchor
 local asked                       -- the spec shown: { title, text, word, yes, onYes }
 
 local function Font(parent, size, color, justify)
@@ -105,6 +106,9 @@ local function Build()
 
 	yes = SurvivorUI_GoldButton(box, 90, TRASH, nil, "Delete", RED)
 	yes.icon:SetVertexColor(1, 0.66, 0.62)
+	-- Save the original label position so icon-free confirmations can center it
+	-- without changing the layout of the usual destructive confirmations.
+	yesTextAnchor = { yes.text:GetPoint(1) }
 	yes:SetPoint("BOTTOMRIGHT", box, "BOTTOM", -5, 12)
 	yes:SetScript("OnClick", function() Go() end)
 	no = SurvivorUI_GoldButton(box, 90, nil, nil, SurvivorUI_T("Cancel"))
@@ -140,10 +144,38 @@ function SurvivorUI_Confirm(spec)
 		Build()
 	end
 	asked = spec
-	title:SetText(spec.title or "Are you sure?")
+	title:SetText(SurvivorUI_T(spec.title or "Are you sure?"))
 	text:SetText(spec.text or "")
-	yes.text:SetText(spec.yes or "Delete")
+	yes.text:SetText(SurvivorUI_T(spec.yes or "Delete"))
+	no.text:SetText(SurvivorUI_T("Cancel"))
+	if spec.noIcon then
+		yes.icon:Hide()
+		yes.text:ClearAllPoints()
+		yes.text:SetPoint("CENTER", yes, "CENTER", 0, 0)
+	else
+		yes.icon:Show()
+		yes.icon:SetVertexColor(1, 0.66, 0.62)
+		yes.text:ClearAllPoints()
+		yes.text:SetPoint(unpack(yesTextAnchor))
+	end
 	yes:SetWidth(yes.text:GetStringWidth() + 30)
+	-- Center the icon-free Replace Settings / Cancel buttons as one group.
+	if spec.noIcon then
+		local buttonGap = 10
+		local pairWidth = yes:GetWidth() + buttonGap + no:GetWidth()
+		local leftEdge = -pairWidth / 2
+		yes:ClearAllPoints()
+		no:ClearAllPoints()
+		yes:SetPoint("BOTTOMLEFT", box, "BOTTOM", leftEdge, 12)
+		no:SetPoint("BOTTOMLEFT", box, "BOTTOM",
+			leftEdge + yes:GetWidth() + buttonGap, 12)
+	else
+		-- Restore the usual placement for other confirmation dialogs.
+		yes:ClearAllPoints()
+		no:ClearAllPoints()
+		yes:SetPoint("BOTTOMRIGHT", box, "BOTTOM", -5, 12)
+		no:SetPoint("BOTTOMLEFT", box, "BOTTOM", 5, 12)
+	end
 	input:SetText("")
 	local height = 12 + title:GetHeight() + 8 + text:GetHeight() + 12 + 17 + 12
 	if spec.word then

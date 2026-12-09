@@ -669,7 +669,6 @@ more:SetScript("OnClick", function()
 	end
 end)
 
-
 -- As wide as its word, 32 at least (Reset): a longer one (Сброс) reaches
 -- left, and the fold button stands left of it (Draw).
 local reset = CreateFrame("Button", nil, meter)
@@ -1153,20 +1152,42 @@ local BORROWED = {
 	["Noxious Cloud"] = { "Toxic Bloom" },
 }
 
-local function SpellIndex(name)
-	if not AZS_SPELLS then
+-- Resolve a displayed spell name against the current AZS_SPELLS list.
+-- Reborn's API keys do not always match mechanically normalized names.
+-- BuildList supplies the authoritative key-to-display-name mapping.
+local function SpellEntryIndex(name)
+	if not (name and AZS_SPELLS) then
 		return nil
 	end
+	name = English(name)
 	local lower = string.lower(name)
-	local key = SPELL_KEYS[lower] or string.gsub(string.gsub(lower, "[^%a ]", ""), " ", "_")
 	local count = table.getn(AZS_SPELLS)
+
+	-- Reborn: match against the actual display name for each API key.
+	-- This also handles duplicate names such as Warlock and DK Death Coil:
+	-- only the current class's AZS_SPELLS entry is considered.
+	if type(AZS_RequestAbilities) == "function"
+		and type(SurvivorUI_SpellKeyName) == "function" then
+		for index = 1, count do
+			local entry = AZS_SPELLS[index]
+			local key = entry.key or entry[1]
+			local display = key and SurvivorUI_SpellKeyName(key)
+			if display and string.lower(English(display)) == lower then
+				return index, index == count
+			end
+		end
+	end
+
+	-- Keep Original's established special mappings and normalization.
+	local key = SPELL_KEYS[lower] or string.gsub(string.gsub(lower, "[^%a ]", ""), " ", "_")
 	for index = 1, count do
 		local entry = AZS_SPELLS[index]
 		if (entry.key or entry[1]) == key then
 			return index, index == count
 		end
 	end
-	-- By the letters alone: a button's tooltip calls soul_fire "Soulfire".
+
+	-- Existing fallback: Soul Fire / Soulfire and similar spelling differences.
 	local letters = string.gsub(lower, "[^%a]", "")
 	for index = 1, count do
 		local entry = AZS_SPELLS[index]
@@ -1174,6 +1195,10 @@ local function SpellIndex(name)
 			return index, index == count
 		end
 	end
+end
+
+local function SpellIndex(name)
+	return SpellEntryIndex(name)
 end
 
 local function FromSpellbook(name)
@@ -1235,7 +1260,6 @@ local function FromTalents(name)
 		end
 	end
 end
-
 
 -- A worn piece whose name the source starts with, or whose name the source
 -- contains. For example, "Eye of the Splitting Sky" matches the amulet
@@ -1347,18 +1371,9 @@ local function IconOf(name)
 end
 
 local function RankOf(name)
-	if not (name and AZS_SPELLS) then
-		return nil
-	end
-	name = English(name)
-	local lower = string.lower(name)
-	local key = SPELL_KEYS[lower] or string.gsub(string.gsub(lower, "[^%a ]", ""), " ", "_")
-	for index = 1, table.getn(AZS_SPELLS) do
-		local entry = AZS_SPELLS[index]
-		if (entry.key or entry[1]) == key then
-			return tonumber(entry.rank or entry[3])
-		end
-	end
+	local index = SpellEntryIndex(name)
+	local entry = index and AZS_SPELLS[index]
+	return entry and tonumber(entry.rank or entry[3]) or nil
 end
 
 local ROMAN = { { 50, "L" }, { 40, "XL" }, { 10, "X" }, { 9, "IX" }, { 5, "V" }, { 4, "IV" }, { 1, "I" } }
@@ -1439,6 +1454,12 @@ end
 -- the bar is locked against a drag instead (SurvivorUI.lua, from v3.0.32).
 function SurvivorUI_SpellSlot(index)
 	local count = table.getn(AZS_SPELLS or {})
+	-- Reborn's six class spells keep slots 1–6.
+	-- Its separate racial button is handled independently in slot 12.
+	if type(AZS_RequestAbilities) == "function" then
+		return index
+	end
+	-- Original keeps its established final-entry racial convention.
 	return (index == count and count > 0) and 12 or index
 end
 

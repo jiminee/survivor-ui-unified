@@ -315,6 +315,10 @@ local TABS = {
 		tip = "Everything you see here is subject to change and is for testing only. Feel free to give your feedback on Discord: I read every one." },
 	{ key = "dial", label = "Tracker Ring", color = { 0.40, 0.88, 0.50 } },
 	{ key = "nobg", label = "No backgrounds", color = { 0.70, 0.70, 0.95 } },
+	-- Settings: portable configuration and saved profiles.
+	{ group = "Settings", color = { 0.95, 0.72, 0.30 } },
+	{ key = "settings", label = "Import / Export", color = { 0.55, 0.78, 1.00 } },
+	{ key = "profiles", label = "Profiles", color = { 0.92, 0.52, 0.72 } },
 }
 
 local pages, tabButtons, widgets = {}, {}, {}
@@ -1398,7 +1402,7 @@ local function Slider(page, label, low, high, step, get, set, format)
 	return holder
 end
 
-local function Button(page, text, width, x, onClick, color)
+local function Button(page, text, width, x, onClick, color, tooltip)
 	local button = CreateFrame("Button", nil, page)
 	button:SetWidth(width)
 	button:SetHeight(24)
@@ -1420,10 +1424,19 @@ local function Button(page, text, width, x, onClick, color)
 	button:SetScript("OnEnter", function()
 		this.text:SetTextColor(1, 1, 1)
 		this:SetBackdropBorderColor(this.color[1], this.color[2], this.color[3], 1)
+		if tooltip then
+			GameTooltip:SetOwner(this, "ANCHOR_TOP")
+			GameTooltip:SetText(SurvivorUI_OT(text), 1, 1, 1)
+			GameTooltip:AddLine(SurvivorUI_OT(tooltip), 0.8, 0.8, 0.8, 1)
+			GameTooltip:Show()
+		end
 	end)
 	button:SetScript("OnLeave", function()
 		this.text:SetTextColor(this.color[1], this.color[2], this.color[3])
 		this:SetBackdropBorderColor(this.color[1] * 0.6, this.color[2] * 0.6, this.color[3] * 0.6, 1)
+		if tooltip then
+			GameTooltip:Hide()
+		end
 	end)
 	button:SetScript("OnClick", onClick)
 	side.Index(page, text, nil, page.y, 24)
@@ -1687,6 +1700,495 @@ local function FontPicker(page, label, get, set, usable, defaultValue)
 		return list
 	end, get, set, nil, usable)
 end
+
+------------------------------------------------------------------------------
+-- Settings: portable configuration and saved profiles.
+
+-- Import / Export
+local settingsPage = pages.settings
+Header(settingsPage, "Import / Export",
+	"Move your complete SurvivorUI configuration between installations.")
+
+Subheader(settingsPage, "Export")
+Note(settingsPage, "Create one text package containing the addon's settings.")
+
+local exportPopup
+
+local function ShowSettingsExport()
+	local ok, package = pcall(SurvivorUI_ExportSettingsPackage)
+	if not ok then
+		DEFAULT_CHAT_FRAME:AddMessage(
+			"|cffff6666Survivor UI:|r "
+				.. SurvivorUI_TF("Could not export settings: {1}", tostring(package))
+		)
+		return
+	end
+
+	if not exportPopup then
+		exportPopup = CreateFrame("Frame", "SurvivorUISettingsExportBox", panel)
+		exportPopup:SetWidth(500)
+		exportPopup:SetHeight(320)
+		exportPopup:SetPoint("CENTER", panel, "CENTER", 0, 20)
+		exportPopup:SetFrameLevel(panel:GetFrameLevel() + 30)
+		exportPopup:EnableMouse(true)
+		exportPopup:SetBackdrop({
+			bgFile = FLAT, edgeFile = FLAT, edgeSize = 1,
+			insets = { left = 1, right = 1, top = 1, bottom = 1 }
+		})
+		exportPopup:SetBackdropColor(0.03, 0.05, 0.08, 0.98)
+		exportPopup:SetBackdropBorderColor(0.55, 0.78, 1.00, 1)
+
+		exportPopup.title = Text(exportPopup, 12, { 0.55, 0.78, 1.00 })
+		exportPopup.title:SetPoint("TOP", exportPopup, "TOP", 0, -12)
+		exportPopup.title:SetText("Export settings")
+
+		-- The ScrollFrame clips the long EditBox to the visible text area.
+		local scrollFrame = CreateFrame("ScrollFrame", nil, exportPopup)
+		exportPopup.scroll = scrollFrame
+		scrollFrame:SetPoint("TOPLEFT", exportPopup, "TOPLEFT", 14, -38)
+		scrollFrame:SetPoint("BOTTOMRIGHT", exportPopup, "BOTTOMRIGHT", -14, 42)
+		scrollFrame:EnableMouseWheel(true)
+		scrollFrame:SetBackdrop({
+			bgFile = FLAT, edgeFile = FLAT, edgeSize = 1,
+			insets = { left = 1, right = 1, top = 1, bottom = 1 }
+		})
+		scrollFrame:SetBackdropColor(0, 0, 0, 0.85)
+		scrollFrame:SetBackdropBorderColor(0.28, 0.32, 0.38, 1)
+
+		local edit = CreateFrame("EditBox", nil, scrollFrame)
+		exportPopup.edit = edit
+		edit:SetPoint("TOPLEFT", scrollFrame, "TOPLEFT", 0, 0)
+		edit:SetWidth(472)
+		edit:SetHeight(240)
+		edit:SetAutoFocus(false)
+		edit:SetMultiLine(true)
+		edit:SetFont(SurvivorUI_FONT, 9 + FONT_BUMP, "")
+		edit:SetTextColor(1, 1, 1)
+		edit:SetTextInsets(8, 8, 8, 8)
+		scrollFrame:SetScrollChild(edit)
+
+		scrollFrame:SetScript("OnMouseWheel", function()
+			local current = this:GetVerticalScroll()
+			local maximum = this:GetVerticalScrollRange()
+			local nextScroll = current - (arg1 or 0) * 40
+			this:SetVerticalScroll(math.max(0, math.min(maximum, nextScroll)))
+		end)
+
+		edit:SetScript("OnEscapePressed", function()
+			exportPopup:Hide()
+		end)
+
+		edit:SetScript("OnEscapePressed", function()
+			exportPopup:Hide()
+		end)
+
+		exportPopup.hint = Text(exportPopup, 9, MUTED)
+		exportPopup.hint:SetPoint("BOTTOM", exportPopup, "BOTTOM", 0, 14)
+		exportPopup.hint:SetText("Ctrl+C copies the selected text. Escape closes this window.")
+
+		local close = CreateFrame("Button", nil, exportPopup)
+		close:SetWidth(70)
+		close:SetHeight(22)
+		close:SetPoint("BOTTOMRIGHT", exportPopup, "BOTTOMRIGHT", -14, 10)
+		close:SetBackdrop({
+			bgFile = FLAT, edgeFile = FLAT, edgeSize = 1,
+			insets = { left = 1, right = 1, top = 1, bottom = 1 }
+		})
+		close:SetBackdropColor(0.12, 0.17, 0.23, 1)
+		close:SetBackdropBorderColor(0.55, 0.78, 1.00, 0.8)
+
+		local closeText = Text(close, 10, TEXT)
+		closeText:SetPoint("CENTER", close, "CENTER", 0, 0)
+		closeText:SetText("Close")
+		close:SetScript("OnClick", function()
+			exportPopup:Hide()
+		end)
+
+		exportPopup:SetScript("OnHide", function()
+			this.edit:ClearFocus()
+		end)
+	end
+
+	exportPopup.edit:SetText(package)
+
+	-- Give the complete package enough height inside the clipped viewport.
+	local lines = math.ceil(string.len(package) / 55)
+	exportPopup.edit:SetHeight(math.max(240, lines * 14 + 20))
+	exportPopup.scroll:SetVerticalScroll(0)
+
+	exportPopup:Show()
+	exportPopup.edit:SetFocus()
+	exportPopup.edit:HighlightText()
+end
+
+Button(settingsPage, "Export settings", 140, 0, ShowSettingsExport)
+settingsPage.y = settingsPage.y - 34
+
+Subheader(settingsPage, "Import")
+Note(settingsPage, "Paste a settings package below. Import will validate the package and ask for confirmation before replacing your settings.")
+
+-- Multiline paste area, clipped and scrollable like the Export popup.
+local importScroll = CreateFrame("ScrollFrame", nil, settingsPage)
+importScroll:SetPoint("TOPLEFT", settingsPage, "TOPLEFT", 4, settingsPage.y)
+importScroll:SetPoint("BOTTOMRIGHT", settingsPage, "TOPLEFT", PAGE_WIDTH - 4, settingsPage.y - 160)
+importScroll:EnableMouse(true)
+importScroll:EnableMouseWheel(true)
+importScroll:SetBackdrop({
+	bgFile = FLAT, edgeFile = FLAT, edgeSize = 1,
+	insets = { left = 1, right = 1, top = 1, bottom = 1 }
+})
+importScroll:SetBackdropColor(0, 0, 0, 0.85)
+importScroll:SetBackdropBorderColor(0.28, 0.32, 0.38, 1)
+
+local importBox = CreateFrame("EditBox", nil, importScroll)
+importBox:SetPoint("TOPLEFT", importScroll, "TOPLEFT", 0, 0)
+importBox:SetWidth(PAGE_WIDTH - 8)
+importBox:SetHeight(160)
+importBox:SetAutoFocus(false)
+importBox:SetMultiLine(true)
+importBox:SetFont(SurvivorUI_FONT, 10 + FONT_BUMP, "")
+importBox:SetTextColor(1, 1, 1)
+importBox:SetTextInsets(8, 8, 8, 8)
+importScroll:SetScrollChild(importBox)
+-- Clicking anywhere in the visible Import area gives the EditBox focus.
+importScroll:EnableMouse(true)
+importScroll:SetScript("OnMouseDown", function()
+	importBox:SetFocus()
+end)
+-- Clicking the text itself also gives the EditBox focus.
+importBox:EnableMouse(true)
+importBox:SetScript("OnMouseDown", function()
+	this:SetFocus()
+end)
+importScroll:SetScript("OnMouseWheel", function()
+	local current = this:GetVerticalScroll()
+	local maximum = this:GetVerticalScrollRange()
+	local nextScroll = current - (arg1 or 0) * 40
+	this:SetVerticalScroll(math.max(0, math.min(maximum, nextScroll)))
+end)
+importBox:SetScript("OnEscapePressed", function()
+	importBox:ClearFocus()
+end)
+
+settingsPage.y = settingsPage.y - 168
+
+-- Both import buttons use the same package and confirmation flow.
+-- The second button also restores the exported panel layout.
+local function LoadSettings(includeLayout)
+	local package = importBox:GetText()
+	local valid, uiCount, plateCount =
+		SurvivorUI_ValidateSettingsPackage(package, includeLayout)
+
+	if not valid then
+		DEFAULT_CHAT_FRAME:AddMessage(
+			"|cffff6666Survivor UI:|r " .. tostring(uiCount)
+		)
+		return
+	end
+
+	-- Never import without the existing confirmation dialog.
+	if not SurvivorUI_Confirm or not SurvivorUI_GoldButton then
+		DEFAULT_CHAT_FRAME:AddMessage(
+			"|cffff6666Survivor UI:|r "
+				.. SurvivorUI_T("Confirmation is unavailable; no settings were changed.")
+		)
+		return
+	end
+
+	local totalChanges = uiCount + plateCount
+	if totalChanges == 0 then
+		local message = includeLayout
+			and SurvivorUI_T("These settings and panel placements already match. No changes are needed.")
+			or SurvivorUI_T("These settings already match. No changes are needed.")
+
+		DEFAULT_CHAT_FRAME:AddMessage(
+			"|cff8cc7ffSurvivor UI:|r " .. message
+		)
+		return
+	end
+
+	local confirmText = SurvivorUI_TF(
+		"Settings to be changed: {1}.", totalChanges
+	)
+
+	if includeLayout then
+		confirmText = confirmText .. " "
+			.. SurvivorUI_T("Panel positions, sizes, and window arrangements will also be restored from the package.")
+	else
+		confirmText = confirmText .. " "
+			.. SurvivorUI_T("Your current panel positions, sizes, and window arrangements will be left unchanged.")
+	end
+
+	confirmText = confirmText .. " "
+		.. SurvivorUI_T("Your other settings, run progress, and collection data will remain untouched.")
+		.. " "
+		.. SurvivorUI_T("The UI will reload automatically after importing. Continue?")
+
+	SurvivorUI_Confirm({
+		title = includeLayout and "Replace settings and layout?" or "Replace settings?",
+		text = confirmText,
+		yes = "Replace settings",
+		noIcon = true,
+		onYes = function()
+			local imported, importedUI, importedPlates =
+				SurvivorUI_ImportSettingsPackage(package, includeLayout)
+
+			if not imported then
+				DEFAULT_CHAT_FRAME:AddMessage(
+					"|cffff6666Survivor UI:|r " .. tostring(importedUI)
+				)
+				return
+			end
+
+			importBox:SetText("")
+			importScroll:SetVerticalScroll(0)
+			ReloadUI()
+		end,
+	})
+end
+
+Button(settingsPage, "Load settings", 140, 0, function()
+    LoadSettings(false)
+end, nil, "Imports configuration settings while keeping your current panel positions, sizes, and window arrangements.")
+
+Button(settingsPage, "Load settings & layout", 190, 150, function()
+    LoadSettings(true)
+end, nil, "Imports configuration settings and restores the panel positions, sizes, and window arrangements from the package.")
+
+Button(settingsPage, "Clear", 90, PAGE_WIDTH - 90, function()
+	importBox:SetText("")
+	importBox:SetFocus()
+	importScroll:SetVerticalScroll(0)
+end)
+
+settingsPage.y = settingsPage.y - 34
+
+------------------------------------------------------------------------------
+-- Profiles: local, edition-specific saved configurations.
+
+local profilesPage = pages.profiles
+Header(profilesPage, "Profiles",
+	"Save named configurations and switch between them.")
+
+Note(profilesPage,
+	"Profiles save your approved SurvivorUI and SurvivorPlates settings, including layout.")
+
+Subheader(profilesPage, "Saved profiles")
+
+local selectedProfile = SurvivorUI_GetActiveProfile()
+local profileRows = {}
+local profileName
+local selectedProfileLabel
+local selectedProfileName
+local RefreshProfileRows
+
+local function ProfileMessage(message)
+	DEFAULT_CHAT_FRAME:AddMessage(
+		"|cffff6666Survivor UI:|r " .. SurvivorUI_OT(message)
+	)
+end
+
+local function ProfileFailed(message)
+	ProfileMessage(message or "The profile operation could not be completed.")
+end
+
+local function ProfileSucceeded()
+	profileName:ClearFocus()
+	RefreshProfileRows()
+	RefreshAll()
+end
+
+function RefreshProfileRows()
+	local profiles = SurvivorUI_GetProfiles()
+	local foundSelection = false
+
+	for index = 1, 4 do
+		local profile = profiles[index]
+		local row = profileRows[index]
+
+		if profile then
+			row.profileName = profile.name
+			local label = profile.name
+			if profile.active then
+				label = label .. "  -  " .. SurvivorUI_OT("Active")
+			end
+			if profile.name == selectedProfile then
+				label = "> " .. label
+				foundSelection = true
+			else
+				label = "   " .. label
+			end
+			row.text:SetText(label)
+			row:Show()
+		else
+			row.profileName = nil
+			row.text:SetText("")
+			row:Hide()
+		end
+	end
+
+	if not foundSelection then
+		selectedProfile = SurvivorUI_GetActiveProfile()
+	end
+
+	selectedProfileLabel:SetText(SurvivorUI_OT("Selected profile") .. ":")
+	selectedProfileName:SetText(selectedProfile)
+	selectedProfileName:ClearAllPoints()
+	selectedProfileName:SetPoint("LEFT", selectedProfileLabel, "RIGHT", 4, 0)
+end
+
+for index = 1, 4 do
+	local slot = index
+	local row = Button(profilesPage, "", PAGE_WIDTH - 8, 0, function()
+		if profileRows[slot].profileName then
+			selectedProfile = profileRows[slot].profileName
+			RefreshProfileRows()
+		end
+	end)
+	row:SetHeight(22)
+	profileRows[index] = row
+	profilesPage.y = profilesPage.y - 26
+end
+
+Note(profilesPage,
+	"Default is protected and can be updated, but not renamed or deleted. You can keep up to three custom profiles.")
+
+profilesPage.y = profilesPage.y - 4
+
+Subheader(profilesPage, "Selected profile")
+
+selectedProfileLabel = Text(profilesPage, 10, TEXT)
+selectedProfileLabel:SetPoint("TOPLEFT", profilesPage, "TOPLEFT", 2, profilesPage.y)
+selectedProfileLabel:SetJustifyH("LEFT")
+
+selectedProfileName = Text(profilesPage, 10, ACCENT, "THICKOUTLINE")
+selectedProfileName:SetJustifyH("LEFT")
+
+profilesPage.y = profilesPage.y - 22
+
+Button(profilesPage, "Load", 72, 0, Asked(
+	"Load this profile?",
+	"Loading a profile replaces the approved settings and layout currently in use. The interface will reload.",
+	"Load profile",
+	function()
+		local ok, message = SurvivorUI_LoadProfile(selectedProfile)
+		if not ok then
+			ProfileFailed(message)
+			return
+		end
+		ReloadUI()
+	end
+), nil, "Load the selected profile and its saved layout.")
+
+Button(profilesPage, "Update", 80, 78, function()
+	local profileToUpdate = selectedProfile
+	Asked(
+		SurvivorUI_OT("Update profile") .. ": " .. profileToUpdate,
+		"Updating replaces the selected profile's saved settings and layout with your current configuration.",
+		"Update profile",
+		function()
+			local ok, message = SurvivorUI_UpdateProfile(profileToUpdate)
+			if not ok then
+				ProfileFailed(message)
+				return
+			end
+			ProfileSucceeded()
+		end
+	)()
+end, nil, "Update the selected profile with your current settings and layout.")
+
+Button(profilesPage, "Delete", 80, 164, function()
+	local profileToDelete = selectedProfile
+	Asked(
+		SurvivorUI_OT("Delete profile") .. ": " .. profileToDelete,
+		"The selected custom profile will be deleted. If it is currently active, Default will be loaded first.",
+		"Delete profile",
+		function()
+			local wasActive = profileToDelete == SurvivorUI_GetActiveProfile()
+			local ok, message = SurvivorUI_DeleteProfile(profileToDelete)
+			if not ok then
+				ProfileFailed(message)
+				return
+			end
+			selectedProfile = SurvivorUI_GetActiveProfile()
+			ProfileSucceeded()
+			if wasActive then
+				ReloadUI()
+			end
+		end
+	)()
+end, nil, "Delete the selected custom profile. Default cannot be deleted.")
+
+profilesPage.y = profilesPage.y - 34
+
+Subheader(profilesPage, "Profile name")
+
+Note(profilesPage,
+	"Enter a name here for Create, Duplicate, or Rename.")
+
+profileName = CreateFrame("EditBox", nil, profilesPage)
+profileName:SetWidth(PAGE_WIDTH - 8)
+profileName:SetHeight(24)
+profileName:SetPoint("TOPLEFT", profilesPage, "TOPLEFT", 0, profilesPage.y)
+profileName:SetAutoFocus(false)
+profileName:SetFont(SurvivorUI_FONT, 10 + FONT_BUMP, "")
+profileName:SetTextColor(1, 1, 1)
+profileName:SetTextInsets(8, 8, 0, 0)
+profileName:SetBackdrop({
+	bgFile = FLAT, edgeFile = FLAT, edgeSize = 1,
+	insets = { left = 1, right = 1, top = 1, bottom = 1 }
+})
+profileName:SetBackdropColor(0, 0, 0, 0.85)
+profileName:SetBackdropBorderColor(0.28, 0.32, 0.38, 1)
+profileName:SetScript("OnEscapePressed", function()
+	this:ClearFocus()
+end)
+profileName:SetScript("OnEnterPressed", function()
+	this:ClearFocus()
+end)
+profilesPage.y = profilesPage.y - 32
+
+Button(profilesPage, "Create", 90, 0, function()
+	local newName = profileName:GetText()
+	local ok, message = SurvivorUI_CreateProfile(newName)
+	if not ok then
+		ProfileFailed(message)
+		return
+	end
+	selectedProfile = string.gsub(newName, "^%s*(.-)%s*$", "%1")
+	ProfileSucceeded()
+end, nil, "Create a profile from your current settings.")
+
+Button(profilesPage, "Duplicate", 90, 96, function()
+	local newName = profileName:GetText()
+	local ok, message = SurvivorUI_DuplicateProfile(selectedProfile, newName)
+	if not ok then
+		ProfileFailed(message)
+		return
+	end
+	selectedProfile = string.gsub(newName, "^%s*(.-)%s*$", "%1")
+	ProfileSucceeded()
+end, nil, "Copy the selected profile under a new name.")
+
+Button(profilesPage, "Rename", 80, 192, function()
+	local newName = profileName:GetText()
+	local oldName = selectedProfile
+	local ok, message = SurvivorUI_RenameProfile(oldName, newName)
+	if not ok then
+		ProfileFailed(message)
+		return
+	end
+	selectedProfile = string.gsub(newName, "^%s*(.-)%s*$", "%1")
+	ProfileSucceeded()
+end, nil, "Rename the selected custom profile.")
+
+profilesPage.y = profilesPage.y - 34
+-- Refresh the saved profile list whenever this page is opened.
+profilesPage:SetScript("OnShow", function()
+	RefreshProfileRows()
+end)
+
+RefreshProfileRows()
 
 ------------------------------------------------------------------------------
 -- Global: the whole addon's font, color and size.
@@ -2637,6 +3139,7 @@ function Kit.Chips(page, items)
 		x = x + chipWidth + 6
 		chip.name, chip.isOn, chip.toggle, chip.help = item[1], item[2], item[3], item[4]
 		chip.usable, chip.why = item.usable, item.why
+		chip.noTooltip = item.noTooltip
 		chip:SetScript("OnClick", function()
 			if this.usable and not this.usable() then
 				return
@@ -2648,7 +3151,7 @@ function Kit.Chips(page, items)
 			this.hot = true
 			this:Refresh()
 			local still = this.usable and not this.usable()
-			if this.help or still then
+			if not this.noTooltip and (this.help or still) then
 				GameTooltip:SetOwner(this, "ANCHOR_TOP")
 				GameTooltip:SetText(SurvivorUI_OT(this.name), color[1], color[2], color[3])
 				if this.help then
@@ -3162,18 +3665,94 @@ function Kit.Link(page, text, key)
 	return link
 end
 
--- The fine settings: a box of its own under the rest, shown in Advanced only
--- (a line in Simple says what it holds, and opens it). The pieces go in the
--- box as in a page (Kit.Advanced returns it); Kit.EndAdvanced closes it.
--- It comes last, so nothing under it moves as it opens.
-function Kit.Advanced(page, holds)
-	local box = CreateFrame("Frame", nil, page)
-	box:SetPoint("TOPLEFT", page, "TOPLEFT", 0, page.y - 2)
-	box:SetWidth(PAGE_WIDTH)
-	Boxed(box, { 0.062, 0.062, 0.08 }, { 0.17, 0.17, 0.22 })
+-- The fine settings: a box of its own under the rest, shown in Advanced only.
+-- An optional scroll height gives the contents their own clipped viewport.
+function Kit.Advanced(page, holds, scrollHeight)
+	local box
+	local viewport
+
+	if scrollHeight then
+		-- The visible, framed area stays fixed while its contents scroll.
+		viewport = CreateFrame("Frame", nil, page)
+		viewport:SetPoint("TOPLEFT", page, "TOPLEFT", 0, page.y - 2)
+		viewport:SetWidth(PAGE_WIDTH)
+		viewport:SetHeight(scrollHeight)
+		Boxed(viewport, { 0.062, 0.062, 0.08 }, { 0.17, 0.17, 0.22 })
+
+		local scroll = CreateFrame("ScrollFrame", nil, viewport)
+		scroll:SetPoint("TOPLEFT", viewport, "TOPLEFT", 1, -1)
+		scroll:SetPoint("BOTTOMRIGHT", viewport, "BOTTOMRIGHT", -16, 1)
+		scroll:EnableMouseWheel(true)
+
+		-- All fine controls are children of this scrolling content frame.
+		box = CreateFrame("Frame", nil, scroll)
+		box:SetPoint("TOPLEFT", scroll, "TOPLEFT", 0, 0)
+		box:SetWidth(PAGE_WIDTH - 18)
+		box:SetHeight(1)
+		scroll:SetScrollChild(box)
+
+		-- The scrollbar sits inside the framed viewport.
+		local bar = CreateFrame("Slider", nil, viewport)
+		bar:SetOrientation("VERTICAL")
+		bar:SetWidth(10)
+		bar:SetPoint("TOPLEFT", scroll, "TOPRIGHT", 3, 0)
+		bar:SetPoint("BOTTOMLEFT", scroll, "BOTTOMRIGHT", 3, 0)
+		bar:SetMinMaxValues(0, 0)
+		bar:SetValue(0)
+		bar:EnableMouseWheel(true)
+
+		bar.track = bar:CreateTexture(nil, "BACKGROUND")
+		bar.track:SetTexture(FLAT)
+		bar.track:SetVertexColor(0.14, 0.14, 0.18, 1)
+		bar.track:SetWidth(3)
+		bar.track:SetPoint("TOP", bar, "TOP", 0, -2)
+		bar.track:SetPoint("BOTTOM", bar, "BOTTOM", 0, 2)
+
+		bar:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+		local thumb = bar:GetThumbTexture()
+		if thumb then
+			thumb:SetVertexColor(0.75, 0.75, 0.80, 1)
+			thumb:SetWidth(8)
+			thumb:SetHeight(28)
+		end
+
+		bar:SetScript("OnValueChanged", function()
+			scroll:SetVerticalScroll(this:GetValue())
+		end)
+
+		local function Wheel(delta)
+			local minimum, maximum = bar:GetMinMaxValues()
+			maximum = maximum or 0
+			minimum = minimum or 0
+			bar:SetValue(math.max(minimum, math.min(maximum,
+				bar:GetValue() - delta * 30)))
+		end
+
+		scroll:SetScript("OnMouseWheel", function()
+			Wheel(arg1)
+		end)
+		bar:SetScript("OnMouseWheel", function()
+			Wheel(arg1)
+		end)
+
+		box.viewport = viewport
+		box.scroll = scroll
+		box.bar = bar
+		box.viewportHeight = scrollHeight
+		box.full = PAGE_WIDTH - 18 - 24
+	else
+		-- Existing, non-scrollable Advanced panels remain unchanged.
+		box = CreateFrame("Frame", nil, page)
+		box:SetPoint("TOPLEFT", page, "TOPLEFT", 0, page.y - 2)
+		box:SetWidth(PAGE_WIDTH)
+		Boxed(box, { 0.062, 0.062, 0.08 }, { 0.17, 0.17, 0.22 })
+		box.full = PAGE_WIDTH - 24
+	end
+
 	box.color, box.key, box.label, box.advanced = page.color, page.key, page.label, true
 	box.preview = page.preview
-	box.inset, box.full, box.y = 12, PAGE_WIDTH - 24, -10
+	box.inset, box.y = 12, -10
+
 	local more = CreateFrame("Button", nil, page)
 	more:SetHeight(18)
 	more:SetPoint("TOPLEFT", page, "TOPLEFT", 0, page.y - 2)
@@ -3190,6 +3769,7 @@ function Kit.Advanced(page, holds)
 		DB().optionsAdvanced = true
 		RefreshAll()
 	end)
+
 	box.more = more
 	Kit.Section(box, "Fine-tuning")
 	return box
@@ -3197,17 +3777,45 @@ end
 
 function Kit.EndAdvanced(page, box)
 	box:SetHeight(-box.y + 4)
+
+	if box.viewport then
+		-- Set the scroll range from the full contents and visible viewport.
+		local maximum = math.max(0, box:GetHeight() - box.scroll:GetHeight())
+		box.bar:SetMinMaxValues(0, maximum)
+		box.bar:SetValue(0)
+
+		if maximum > 0 then
+			box.bar:Show()
+		else
+			box.bar:Hide()
+		end
+	end
+
 	function box:Refresh()
 		if DB().optionsAdvanced then
-			self:Show()
+			if self.viewport then
+				self.viewport:Show()
+			else
+				self:Show()
+			end
 			self.more:Hide()
 		else
-			self:Hide()
+			if self.viewport then
+				self.viewport:Hide()
+			else
+				self:Hide()
+			end
 			self.more:Show()
 		end
 	end
+
 	table.insert(widgets, box)
-	page.y = page.y - 2 - box:GetHeight() - 8
+
+	if box.viewport then
+		page.y = page.y - 2 - box.viewportHeight - 8
+	else
+		page.y = page.y - 2 - box:GetHeight() - 8
+	end
 end
 
 -- The page's foot, level with Save & Close: Reset this page at the left,
@@ -3287,12 +3895,22 @@ do
 		{ name = "Gruff Swiftbite", at = 720, state = "due" },
 		{ name = "Edwin VanCleef", at = 900, state = "due", final = true },
 	}
-	TR.SAMPLE_LAIRS = {
+	-- Reborn's illustrative active run: three bosses defeated, one alive,
+	-- and the final boss still due.
+	TR.SAMPLE_REBORN_BOSSES = {
+		{ name = "Hogger", at = 180, state = "dead", fell = 236 },
+		{ name = "Princess", at = 360, state = "dead", fell = 390 },
+		{ name = "Morgan the Collector", at = 540, state = "dead", fell = 570 },
+		{ name = "Gruff Swiftbite", at = 720, state = "up", hp = 1980000, hpm = 3300000 },
+		{ name = "Edwin VanCleef", at = 900, state = "due", final = true },
+	}
+	-- A smaller Reborn Dial preview: one sleeping, one awake, one defeated.
+	-- Original keeps the five-lair sample above.
+	TR.SAMPLE_REBORN_LAIRS = {
 		{ place = 1, name = "Kobold Taskmaster", state = "asleep", yards = 48, angle = 0.5 },
 		{ place = 2, name = "Murloc Tidehunter", state = "awake", share = 0.64, yards = 14, angle = -0.4 },
 		{ place = 3, name = "Defias Overseer", state = "empty", left = 47 },
 		{ place = 4, name = "Gnoll Packleader", state = "asleep", yards = 96, angle = -2.2 },
-		{ place = 5, name = "Old Blackfang", state = "asleep", yards = 160, angle = 2.6 },
 	}
 
 	function TR.Clock(seconds, round)
@@ -3474,9 +4092,11 @@ do
 	end
 
 	-- A Heroic V's two affixes (Affixes.lua's), for the tags.
-	function TR.SampleAffixes()
+	function TR.SampleAffixes(names)
 		local out = {}
-		for _, name in pairs({ "Sanguine", "Explosive" }) do
+		names = names or { "Sanguine", "Explosive" }
+		for index = 1, table.getn(names) do
+			local name = names[index]
 			local info = SurvivorUI_AffixInfo and SurvivorUI_AffixInfo(name)
 			table.insert(out, { name = name, symbol = info and info.symbol or ART.."Affix"..name })
 		end
@@ -3486,69 +4106,196 @@ do
 	function TR.Sample()
 		local db = DB()
 		local reborn = SurvivorUI_TrackerIsReborn and SurvivorUI_TrackerIsReborn() or false
-		local m = { zone = "Elwynn Forest", heroic = 5, seconds = 400, length = 900, gold = 1840, cost = 1500, slain = 1,
-			affixes = TR.SampleAffixes(), bosses = TR.Copy(TR.SAMPLE_BOSSES), sample = true, reborn = reborn or nil }
-		-- The sample follows the same mode classification as Tracker.lua. A
-		-- Reborn sample defaults to campaign/Rift; live mode values come from its snapshot.
+		local m = {
+			zone = "Elwynn Forest",
+			heroic = 5,
+			seconds = 400,
+			length = 900,
+			gold = 1840,
+			cost = 1500,
+			slain = 1,
+			affixes = TR.SampleAffixes(),
+			bosses = TR.Copy(TR.SAMPLE_BOSSES),
+			sample = true,
+			reborn = reborn or nil
+		}
+
 		if reborn then
-			m.riftBased, m.rift, m.nextIn = true, 68, 45
+			-- A representative Reborn Campaign run, independent of live data.
+			m.heroic = 4
+			m.affixes = TR.SampleAffixes({ "Bolstering" })
+			m.bosses = TR.Copy(TR.SAMPLE_REBORN_BOSSES)
+			m.slain = 3
+			-- Top-row timer and miniboss progress.
+			m.target, m.hunt = 900, "3,5"
+			-- Rift progress and the next scheduled boss.
+			m.riftBased, m.rift, m.nextIn = true, 60, 45
+			m.nextBoss = "Edwin VanCleef"
 		end
+
 		if db.trackerElites ~= false then
-			m.elites = { total = 3, hurt = 2, shares = { 0.35, 0.8, 1 },
-				slots = math.max(4, math.min(12, math.floor((tonumber(db.trackerElitesMax) or 8) + 0.5))) }
+			m.elites = {
+				total = 3,
+				hurt = 2,
+				shares = { 0.35, 0.8, 1 },
+				slots = math.max(4, math.min(12, math.floor((tonumber(db.trackerElitesMax) or 8) + 0.5)))
+			}
 		end
+
 		return m
 	end
 
 	-- Tracker.lua owns the live snapshot and its game-mode/health decisions;
 	-- this layer only supplies preview-specific lairs and display fallbacks.
 	function TR.Model()
-		local m = SurvivorUI_TrackerPreviewSnapshot and SurvivorUI_TrackerPreviewSnapshot()
-		if m then
-			m.lairs = TR.Lairs(m.phase)
-			-- A run with no affix: the tags a sample Heroic V's, so their looks show.
-			if not (m.affixes and table.getn(m.affixes) > 0) then
-				m.heroic, m.affixes, m.sampleTags = 5, TR.SampleAffixes(), true
-			end
-		else
+		local reborn = SurvivorUI_TrackerIsReborn and SurvivorUI_TrackerIsReborn() or false
+		local m
+
+		if reborn then
+			-- Reborn Options always shows its sample, even during a live run.
+			-- Its lairs are illustrative too; never use live guardian data here.
 			m = TR.Sample()
+			m.lairs = TR.Copy(TR.SAMPLE_REBORN_LAIRS)
+		else
+			-- Preserve Original's existing live-snapshot behavior.
+			m = SurvivorUI_TrackerPreviewSnapshot and SurvivorUI_TrackerPreviewSnapshot()
+			if m then
+				m.lairs = TR.Lairs(m.phase)
+				-- A run with no affix: the sample Heroic V's tags show their looks.
+				if not (m.affixes and table.getn(m.affixes) > 0) then
+					m.heroic, m.affixes, m.sampleTags = 5, TR.SampleAffixes(), true
+				end
+			else
+				m = TR.Sample()
+			end
+			if not m.lairs then
+				m.lairs = TR.Copy(TR.SAMPLE_REBORN_LAIRS)
+			end
 		end
-		if not m.lairs then
-			m.lairs = TR.Copy(TR.SAMPLE_LAIRS)
-		end
+
 		TR.Rank(m.lairs)
 		TR.Goal(m)
 		return m
 	end
 
+	-- Resolve the Reborn next-boss name using the same rules as Tracker.lua.
+	-- This is preview-only; Tracker.lua remains responsible for live behavior.
+	function TR.RebornNextBoss(m)
+		local game = AZS_RUN or {}
+		local schedule = AZS_SCHEDULE or {}
+
+		if m.sample then return m.nextBoss end
+
+		if m.endless then
+			if game.nbs == "none" then return nil end
+			-- Once the boss appears, use its actual live name.
+			if game.nbs == "up" and SurvivorUI_Units then
+				local units = SurvivorUI_Units()
+				for index = 1, table.getn(units) do
+					local unit = units[index]
+					local kind = TR.Field(unit, "kind", 1)
+					if kind == "boss" or kind == "final" then
+						local name = TR.Field(unit, "name", 3)
+						if name and name ~= "" then
+							return name
+						end
+					end
+				end
+			end
+			-- Predicted Endless order: schedule length + encore number.
+			local ordinal = tonumber(game.nbc)
+			local count = table.getn(schedule)
+			if ordinal and ordinal > count and count > 0 then
+				local index = math.mod(ordinal - count - 1, count) + 1
+				return TR.Field(schedule[index], "name", 3)
+			end
+			-- If the name cannot be resolved, show its ordinal.
+			if ordinal and ordinal > 0 then return "Boss "..tostring(ordinal) end
+			return nil
+		end
+
+		-- Campaign: use the API name, then the first scheduled boss still due.
+		local name = game.nbn
+		if name and name ~= "" then return name end
+
+		for index = 1, table.getn(schedule) do
+			if TR.Field(schedule[index], "state", 5) == "due" then
+				return TR.Field(schedule[index], "name", 3)
+			end
+		end
+	end
+
 	-- Reborn's clock and mode bar: Rift progress in campaign, a full purple
 	-- mode bar and its separate countdown in Endless. No Original boss pips.
 	function TR.RebornTime(self, m, x0, y)
-		local clock = TR.Word(self, 18, "THICKOUTLINE", TR.WHITE, TR.Clock(m.seconds or 0))
+		-- The middle clock: Rift progress in Campaign, countdown in Endless.
+		local clockText
+		if m.endless then
+			clockText = SurvivorUI_TF("in {1}",
+				TR.Clock(math.max(0, m.nextIn or 0)))
+		else
+			clockText = string.format("%d%%",
+				math.floor(math.max(0, math.min(100, m.rift or 0)) + 0.5))
+		end
+
+		local clockColor = (m.phase == "paused" or m.phase == "choosing")
+			and { 0.6, 0.6, 0.6 } or TR.WHITE
+		local clock = TR.Word(self, 18, "THICKOUTLINE", clockColor, clockText)
 		clock:SetPoint("TOP", self, "TOPLEFT", x0 + TR.WIDTH / 2, y - 1)
+
+		-- Keep the coin anchored beside the middle clock.
 		if DB().trackerCoin == true and (m.cost or 0) > 0 then
 			local pays = (m.gold or 0) >= m.cost
 			local coin = TR.Box(self, 1, 1, 1, 1,
 				ART..(pays and "Coin" or "CoinRed"), "OVERLAY", nil, nil, 18, 18)
 			coin:SetPoint("RIGHT", clock, "LEFT", -8, 0)
 		end
-		y = y - 1 - 24 - 12
-		if m.endless then
-			TR.Word(self, 9, "OUTLINE", TR.WHITE, SurvivorUI_T("Next boss"))
-				:SetPoint("LEFT", self, "TOPLEFT", x0, y - 6)
-			TR.Word(self, 9, "OUTLINE", TR.STATE.next,
-				SurvivorUI_TF("in {1}", TR.Clock(math.max(0, m.nextIn or 0), true)))
-				:SetPoint("RIGHT", self, "TOPLEFT", x0 + TR.WIDTH, y - 6)
-		elseif m.riftBased then
-			TR.Word(self, 9, "OUTLINE", TR.WHITE,
-				SurvivorUI_TF("{1}: {2}", SurvivorUI_T("Next boss"), m.nextBoss or "?"))
-				:SetPoint("LEFT", self, "TOPLEFT", x0, y - 6)
-			TR.Word(self, 9, "OUTLINE", { 1, 0.82, 0.25 },
-				string.format("%d%%", math.floor(math.max(0, math.min(100, m.rift or 0)) + 0.5)))
-				:SetPoint("RIGHT", self, "TOPLEFT", x0 + TR.WIDTH, y - 6)
+
+		y = y - 1 - 24
+
+		-- The next-boss name is on the right; its countdown is in the middle clock.
+		-- Campaign only has this row when the run uses Rift progression.
+		if (m.endless or m.riftBased) and DB().trackerCompact ~= true then
+			local labelText = SurvivorUI_T("Next boss")
+			if m.riftBased and not m.endless then labelText = labelText..":" end
+
+			local label = TR.Word(self, 9, "OUTLINE", TR.WHITE, labelText)
+			label:SetPoint("LEFT", self, "TOPLEFT", x0, y - 6)
+
+			local nextName = TR.RebornNextBoss(m)
+			local boss = TR.Word(self, 9, "OUTLINE", TR.WHITE, nextName or "?")
+			boss:SetJustifyH("RIGHT")
+			boss:SetPoint("RIGHT", self, "TOPLEFT", x0 + TR.WIDTH, y - 6)
+			TR.Fit(boss, nextName or "?", math.max(0, TR.WIDTH - label:GetStringWidth() - 8))
+
+			-- Match the live panel's row gap and space before its progress bar.
+			y = y - 13 - 1 - 6
+		else
+			-- Reborn without a Next Boss row still keeps the panel's timeline gap.
+			y = y - 6
 		end
-		y = y - 13
-		local progress = m.endless and 1 or math.max(0, math.min(1, (m.rift or 0) / 100))
+
+		-- Campaign: green Rift progress. Endless: full purple mode bar.
+		local progress
+		if m.endless then
+			progress = 1
+		elseif m.riftBased then
+			progress = math.max(0, math.min(1, (m.rift or 0) / 100))
+			-- Tracker holds the Rift bar full while its boss is alive.
+			if m.riftBoss then progress = 1 end
+		else
+			-- Match Tracker's elapsed-time bar for any non-Rift Reborn mode.
+			local game = AZS_RUN or {}
+			local zone = AZS_ZONE or {}
+			local length = tonumber(zone.len) or 0
+			if length <= 0 and AZS_GetRunLength then
+				length = tonumber(AZS_GetRunLength()) or 0
+			end
+			if length <= 0 then length = tonumber(game.fin) or 0 end
+			progress = length > 0
+				and math.min(1, (m.seconds or 0) / length) or 1
+		end
+
 		local fill = m.endless and { 0.70, 0.40, 1.00 } or { 0.30, 0.80, 0.35 }
 		TR.Box(self, 0.12, 0.12, 0.15, 0.9, nil, "BORDER", x0, y, TR.WIDTH, 6)
 		if progress > 0 then
@@ -3638,8 +4385,6 @@ do
 			table.insert(parts, "|cffff4040"..SurvivorUI_T("Down").."|r")
 		elseif phase == "dead" then
 			table.insert(parts, "|cffff4040"..SurvivorUI_T("Fallen").."|r")
-		elseif phase == "paused" then
-			table.insert(parts, "|cff9a9a9a"..SurvivorUI_T("Paused").."|r")
 		elseif phase == "choosing" then
 			table.insert(parts, "|cff9a9a9a"..SurvivorUI_T("Choosing").."|r")
 		end
@@ -3964,6 +4709,58 @@ do
 	function TR.Top(self, m, x0, y)
 		local db = DB()
 		local side, tags, state = TR.LineUp(), db.trackerTags ~= false, TR.State(m)
+
+		if m.reborn then
+			-- The separate Reborn run timer belongs on the first row.
+			-- Read its values from the model so the sample stays independent.
+			local target = not m.endless and (tonumber(m.target) or 0) or 0
+			local timerText = TR.Clock(m.seconds or 0)
+			if target > 0 then
+				timerText = timerText.." |cff8a8a8a/|r |cffb0b0b0"..TR.Clock(target).."|r"
+			end
+
+			local timerColor = (m.phase == "paused" or m.phase == "choosing")
+				and { 0.6, 0.6, 0.6 } or TR.WHITE
+			local timer = TR.Word(self, 8, "OUTLINE", timerColor, timerText)
+			timer:SetJustifyH("RIGHT")
+			timer:SetWidth(timer:GetStringWidth() + 4)
+			timer:SetPoint("TOPRIGHT", self, "TOPLEFT", x0 + TR.WIDTH, y - 1)
+
+			-- Miniboss count sits immediately before the run timer.
+			local hunted, goal = string.match(tostring(m.hunt), "^(%d+),(%d+)$")
+			local rightRoom = timer:GetStringWidth() + 8
+
+			if not m.endless and hunted and tonumber(goal) > 0 then
+				local count = TR.Word(self, 9, "OUTLINE", TR.WHITE, hunted.."/"..goal)
+				count:SetJustifyH("RIGHT")
+				count:SetPoint("RIGHT", timer, "LEFT", 0, 0)
+				rightRoom = rightRoom + count:GetStringWidth() + 6
+			end
+
+			-- Reborn's zone title is left-aligned, shortened only as needed.
+			if db.trackerTitle ~= false then
+				local name = TR.Word(self, 12, "OUTLINE", TR.ZONE, m.zone)
+				name:SetPoint("TOPLEFT", self, "TOPLEFT", x0, y)
+				TR.Fit(name, m.zone, math.max(0, TR.WIDTH - rightRoom))
+				y = y - 15
+			end
+
+			if tags then return TR.Tags(self, m, x0, y, state, side) end
+
+			if state ~= "" then
+				local said = TR.Word(self, 9, "OUTLINE", TR.WHITE, state)
+				if side == "right" then
+					said:SetPoint("TOPRIGHT", self, "TOPLEFT", x0 + TR.WIDTH, y - 3)
+				else
+					said:SetPoint("TOPLEFT", self, "TOPLEFT", x0, y - 3)
+				end
+				return y - 17
+			end
+
+			return y
+		end
+
+		-- Original keeps its existing layout unchanged.
 		if db.trackerTitle ~= false then
 			if tags and db.trackerCompact == true then
 				return TR.Compact(self, m, x0, y, state, side)
@@ -4532,24 +5329,45 @@ do
 		TR.Row("Difficulty", { { "short", "Short" }, { "words", "Words" }, { "off", "Off" } }, TR.DifficultyLook, TR.SetDifficultyLook,
 			nil, TR.TagsOn)
 		TR.Row("Affixes", { { "icons", "Icons" }, { "words", "Words" }, { "off", "Off" } }, TR.AffixLook, TR.SetAffixLook, nil, TR.TagsOn)
-		Kit.Chips(tab, {
-			{ "Centered", OnlyIfOn("trackerTagsCentered"), function() DB().trackerTagsCentered = not DB().trackerTagsCentered or nil end,
+		local chips = {}
+		if not IsReborn() then
+			table.insert(chips, {
+				"Centered", OnlyIfOn("trackerTagsCentered"), function() DB().trackerTagsCentered = not DB().trackerTagsCentered or nil end,
 				"All the tags together in the middle. Off: the difficulty at the left, the affixes at the right.",
-				usable = TR.CenterUsable, why = TR.CENTER_WHY.none.why },
-			{ "Compact", OnlyIfOn("trackerCompact"), function() DB().trackerCompact = not DB().trackerCompact or nil end,
-				"The zone's name and the tags on one line, each tag as chosen. The name gives way when the line is too long (in full under the mouse); Victory, Paused or the lives left beside it when they fit, else under it. The title's Line up places the line.",
-				usable = TR.CompactUsable, why = "Only with the title and the tags on." },
-			{ "Apart", OnlyIfOn("trackerApart"), function() DB().trackerApart = not DB().trackerApart or nil end,
-				"In Compact, the zone's name at one end of the line and the tags at the other: the name at the left, or at the right with the title's Right. Victory, Paused or the lives left beside the name when they fit.",
-				usable = function() return TR.CompactUsable() and DB().trackerCompact == true end, why = "Only with Compact on." },
+				usable = TR.CenterUsable, why = TR.CENTER_WHY.none.why
+			})
+		end
+		table.insert(chips, {
+			"Compact", OnlyIfOn("trackerCompact"), function()
+				local db = DB()
+				db.trackerCompact = not db.trackerCompact or nil
+				-- Reborn: leaving Compact returns the tags to Centered.
+				if IsReborn() and db.trackerCompact ~= true then
+					db.trackerTagsCentered = true
+				end
+			end,
+			"The zone's name and the tags on one line, each tag as chosen. The name gives way when the line is too long (in full under the mouse); Victory, Paused or the lives left beside it when they fit, else under it. The title's Line up places the line.",
+			usable = TR.CompactUsable, why = "Only with the title and the tags on.",
+			noTooltip = IsReborn()
 		})
-		-- The tags' Centered says why it is still, as it stands.
-		local chip = widgets[table.getn(widgets) - 2]
-		local Shown = chip.Refresh
-		function chip:Refresh()
-			local why = TR.CENTER_WHY[TR.CenterWhy() or "none"]
-			self.why = why.why
-			Shown(self)
+		if not IsReborn() then
+			table.insert(chips, {
+				"Apart", OnlyIfOn("trackerApart"), function() DB().trackerApart = not DB().trackerApart or nil end,
+				"In Compact, the zone's name at one end of the line and the tags at the other: the name at the left, or at the right with the title's Right. Victory, Paused or the lives left beside the name when they fit.",
+				usable = function() return TR.CompactUsable() and DB().trackerCompact == true end,
+				why = "Only with Compact on."
+			})
+		end
+		Kit.Chips(tab, chips)
+		-- Only Original has a Centered chip whose explanation needs refreshing.
+		if not IsReborn() then
+			local chip = widgets[table.getn(widgets) - table.getn(chips) + 1]
+			local Shown = chip.Refresh
+			function chip:Refresh()
+				local why = TR.CENTER_WHY[TR.CenterWhy() or "none"]
+				self.why = why.why
+				Shown(self)
+			end
 		end
 	end
 	Kit.Section(tab, "Elites", "A small bar for each elite alive, bright once hurt; click one to target it. The bars shown, 4 to 12: the hurt first, the rest only in the count.")
@@ -4752,7 +5570,12 @@ end
 -- Kill pace: the orb by the run tracker's clock (Pace.lua).
 
 page = pages.pace
-Header(page, "Kill pace", "An orb right of the run tracker's clock: how fast the enemies die now, against your own runs on the same zone and modifiers at the same minute (a Hyper Mode run only against Hyper ones). Hover it for the numbers.")
+if IsReborn() then
+	Header(page, "Kill pace", "An orb right of the run tracker's clock: how fast the enemies die now, compared with your own runs on the same zone, modifiers and minute. Your histories are kept separate by game mode and run type. Hover the orb for the numbers.")
+else
+	Header(page, "Kill pace", "An orb right of the run tracker's clock: how fast the enemies die now, against your own runs on the same zone and modifiers at the same minute (a Hyper Mode run only against Hyper ones). Hover it for the numbers.")
+end
+
 PanelHead(page, OnUnlessOff("pace"), Call("SurvivorUI_TogglePace"))
 
 Subheader(page, "Compared with")
@@ -4775,8 +5598,13 @@ Choice(page, {
 }, function() return DB().paceEffects or "full" end, function(choice) DB().paceEffects = choice end)
 
 Subheader(page, "Each boss's stretch")
-Check(page, "A banner as each boss comes", OnUnlessOff("paceBanner"),
-	function() DB().paceBanner = DB().paceBanner == false end, "how the stretch just ended went, left of the tracker")
+if IsReborn() then
+	Check(page, "A banner as each boss comes", OnUnlessOff("paceBanner"),
+		function() DB().paceBanner = DB().paceBanner == false end, "Shows how many enemies you killed on the stretch leading up to each boss. When individual boss names aren't available, encounters are tracked in sequence.")
+else
+	Check(page, "A banner as each boss comes", OnUnlessOff("paceBanner"),
+		function() DB().paceBanner = DB().paceBanner == false end, "how the stretch just ended went, left of the tracker")
+end
 Slider(page, "Banner stays", 3, 15, 1, function() return DB().paceBannerHold or 6 end,
 	function(value) DB().paceBannerHold = math.floor(value + 0.5) end, "%d s")
 page.y = page.y - 6
@@ -4828,11 +5656,23 @@ do
 		BLACK = { 0, 0, 0 },
 		GOLD = { 1, 0.85, 0.3 },
 	}
+    -- Rift Bosses are a separate kind in Reborn, not regular bosses.
+    -- Insert their row after Bosses; Original keeps its existing three rows.
+    if IsReborn() then
+        table.insert(BB.KINDS, 2, {
+            group = "RiftBoss",
+            name = "Rift boss",
+            key = "bossBarsRiftBosses",
+            help = "A bar for each Rift boss alive.",
+        })
+    end
 	-- A boss with its raid mark (a name the debuffs inside once cut), a
 	-- guardian, an elite as your target (its debuffs from the target: no
 	-- friends').
 	BB.SAMPLES = {
 		{ kind = "boss", group = "Boss", name = "Highlord Mograine", hp = 2400000, hpm = 3300000, mark = 8, debuffs = BB.DEBUFFS },
+        { kind = "rift", group = "RiftBoss", name = "Rift boss", hp = 1800000, hpm = 2400000,
+            debuffs = { BB.DEBUFFS[2], BB.DEBUFFS[1], BB.DEBUFFS[5], BB.DEBUFFS[3] } },
 		{ kind = "guardian", group = "Guardian", name = "Murloc Tidehunter", hp = 640000, hpm = 1500000,
 			debuffs = { BB.DEBUFFS[2], BB.DEBUFFS[1], BB.DEBUFFS[5], BB.DEBUFFS[3], BB.DEBUFFS[7] } },
 		{ kind = "elite", group = "Elite", name = "Gnoll Packleader", hp = 90000, hpm = 120000, target = true,
@@ -4878,7 +5718,7 @@ do
 	function BB.KindOn(kind)
 		return function()
 			if kind.only then
-				return DB()[kind.key] == true
+				return DB()[kind.key] ~= false
 			end
 			return DB()[kind.key] ~= false
 		end
@@ -4902,7 +5742,11 @@ do
 		end
 		return function()
 			local db = DB()
-			db[kind.key] = not db[kind.key] or nil
+			if db[kind.key] == false then
+				db[kind.key] = true
+			else
+				db[kind.key] = false
+			end
 		end
 	end
 
@@ -5190,49 +6034,80 @@ do
 	Kit.Join(tab)
 
 	----------------------------------------------------------------------------
+
 	-- Advanced: each kind's size, the icons outside, the most bars.
 
 	do
-		local box = Kit.Advanced(tab, "each kind's size, the icons' size and line, the most bars")
+		local available = tab:GetHeight() + tab.y - 30
+		local scrollHeight = math.max(80, math.min(220, available))
+		local box = Kit.Advanced(tab, "each kind's size, the icons' size and line, the most bars", scrollHeight)
 		local column = math.floor((box.full - 24) / 2)
-		local fine = {
-			{ "Bosses' size", "bossBarsBossSize", BB.KindOn(BB.KINDS[1]) },
-			{ "Guardians' size", "bossBarsGuardianSize", BB.KindOn(BB.KINDS[2]) },
-			{ "Elites' size", "bossBarsEliteSize", BB.KindOn(BB.KINDS[3]) },
+		local sizeNames = {
+			Boss = "Bosses' size",
+			RiftBoss = "Rift boss size",
+			Guardian = "Guardians' size",
+			Elite = "Elites' size",
 		}
-		for index = 1, 4 do
+		local fine = {}
+		for index = 1, table.getn(BB.KINDS) do
+			local kind = BB.KINDS[index]
+			table.insert(fine, {
+				sizeNames[kind.group],
+				"bossBars" .. kind.group .. "Size",
+				BB.KindOn(kind),
+			})
+		end
+
+		-- Most bars at once gets its own row at the top.
+		local top = box.y
+		BB.Stepper(box, "Most bars at once", box.inset + 103, 116, top - 1, 1, 12,
+			BB.Get("bossBarsMost", 8), BB.Set("bossBarsMost", 8))
+		box.y = top - 34
+
+		-- Kind sizes only; Icon size is placed beside Line up below.
+		for index = 1, table.getn(fine) do
 			local slot = math.mod(index - 1, 2)
 			local x = box.inset + slot * (column + 24)
 			local item = fine[index]
-			local holder
-			if item then
-				holder = SizeSlider(box, x, box.y, column, item[1], 0.5, 2, 0.05, BB.Get(item[2], 1),
-					function(value) BB.Set(item[2], 1)(value) tab.preview:Refresh() end)
-				BB.Still(holder, item[3])
-			else
-				holder = SizeSlider(box, x, box.y, column, "Icon size", 12, 28, 1, BB.Get("bossBarsDebuffSize", 16),
-					function(value) BB.Set("bossBarsDebuffSize", 16)(value) tab.preview:Refresh() end, "%d px")
-				BB.Still(holder, BB.Outside)
-			end
+			local holder = SizeSlider(box, x, box.y, column, item[1], 0.5, 2, 0.05,
+				BB.Get(item[2], 1),
+				function(value) BB.Set(item[2], 1)(value) tab.preview:Refresh() end)
+			BB.Still(holder, item[3])
+
 			if slot == 1 then
 				box.y = box.y - 36
 			end
 		end
-		-- Under and over: lined up from the bar's left, its middle or its
-		-- right (which way they run: the Right to left chip).
-		local top = box.y
+
+		-- Close the final row when there is only one kind-size slider.
+		if math.mod(table.getn(fine), 2) == 1 then
+			box.y = box.y - 36
+		end
+
+		-- Line up and Icon size share the row below the kind-size sliders.
+		local controlsY = box.y - 3
+
 		local line = Text(box, 10, TEXT)
-		line:SetPoint("TOPLEFT", box, "TOPLEFT", box.inset + 2, top - 6)
+		line:SetPoint("TOPLEFT", box, "TOPLEFT", box.inset + 2, controlsY - 6)
 		line:SetText("Line up")
-		-- Faded with its choice while the debuffs are not under or over.
 		table.insert(widgets, { Refresh = function() line:SetAlpha(BB.Lined() and 1 or 0.4) end })
-		side.Index(box, "Line up", "debuffs left center middle right", top, 26)
+		side.Index(box, "Line up", "debuffs left center middle right", controlsY, 26)
+
 		box.left = 80
-		Kit.Segments(box, BB.ALIGNS, BB.Get("bossBarsDebuffAlign", "left"), BB.Set("bossBarsDebuffAlign", "left"), BB.Lined)
+		box.y = controlsY
+		Kit.Segments(box, BB.ALIGNS, BB.Get("bossBarsDebuffAlign", "left"),
+			BB.Set("bossBarsDebuffAlign", "left"), BB.Lined)
 		box.left = nil
-		BB.Stepper(box, "Most bars at once", column + 24, column, top - 1, 1, 12,
-			BB.Get("bossBarsMost", 8), BB.Set("bossBarsMost", 8))
-		box.y = top - 34
+
+		local iconSize = SizeSlider(box, box.inset + column + 24, controlsY, column,
+			"Icon size", 12, 28, 1, BB.Get("bossBarsDebuffSize", 16),
+			function(value)
+				BB.Set("bossBarsDebuffSize", 16)(value)
+				tab.preview:Refresh()
+			end, "%d px")
+		BB.Still(iconSize, BB.Outside)
+
+		box.y = controlsY - 34
 		Kit.EndAdvanced(tab, box)
 	end
 
@@ -5240,10 +6115,10 @@ do
 		"Debuffs under each bar, 6 at most, your friends' too and yours first; bosses and guardians on, no elites; each kind's health as 1.2M | 73% and its first size; the first size, text size and icon size, lined up from the left, 8 bars at most. Where it stands stays: Back to its place for that.", "Back to default",
 		function()
 			local db = DB()
-			for _, key in pairs({ "bossHealth", "bossBarsElites", "bossBarsBosses", "bossBarsGuardians", "bossBarsDebuffs",
+			for _, key in pairs({ "bossHealth", "bossBarsBosses", "bossBarsRiftBosses", "bossBarsGuardians", "bossBarsElites", "bossBarsDebuffs",
 				"bossBarsDebuffSize", "bossBarsDebuffAlign", "bossBarsDebuffOrder", "bossBarsDebuffMost", "bossBarsFriends", "bossBarsMineFirst",
-				"bossBarsMost", "bossBarsBossSize", "bossBarsGuardianSize", "bossBarsEliteSize",
-				"bossBarsBossHealth", "bossBarsGuardianHealth", "bossBarsEliteHealth" }) do
+				"bossBarsMost", "bossBarsBossSize", "bossBarsRiftBossSize", "bossBarsGuardianSize", "bossBarsEliteSize",
+				"bossBarsBossHealth", "bossBarsRiftBossHealth", "bossBarsGuardianHealth", "bossBarsEliteHealth" }) do
 				db[key] = nil
 			end
 			if SurvivorUI_SetPartScale then
@@ -5327,20 +6202,22 @@ end, function()
 	local on = DB().xpBarRate ~= false and not (DB().xpBarRate == nil and DB().xpBarEta == false)
 	DB().xpBarRate = not on
 end, "under the bar's right end, the recent pace")
-Check(page, "Luck and the cards' odds", OnUnlessOff("xpBarLuck"), Flip("xpBarLuck"),
-	"your luck over the bar; hover the bar for every kind of pick, or a side's odds for its own")
-Check(page, "The odds' ribbon under the bar", function() return DB().xpBarRibbon == true end,
-	function() DB().xpBarRibbon = (not DB().xpBarRibbon) or nil end,
-	"the next card's odds, each rarity's color as wide as its chance")
-Check(page, "The odds beside the bar", function() return DB().xpBarOddsSide == true end,
-	function() DB().xpBarOddsSide = (not DB().xpBarOddsSide) or nil end,
-	"to read without the mouse: a legendary's, an epic's and a rare's chance, the spells' and jewelry's on its left, the amulets' on its right")
--- Their look (XpBar.lua): the numbers, or each in a small bar.
-Inline(page, "The odds as", {
-	{ "numbers", "Numbers" },
-	{ "fill", "Bars filled" },
-	{ "tag", "Tags" },
-}, function() return DB().xpBarOddsLook or "numbers" end, function(look) DB().xpBarOddsLook = look ~= "numbers" and look or nil end)
+if not IsReborn() then
+	Check(page, "Luck and the cards' odds", OnUnlessOff("xpBarLuck"), Flip("xpBarLuck"),
+		"your luck over the bar; hover the bar for every kind of pick, or a side's odds for its own")
+	Check(page, "The odds' ribbon under the bar", function() return DB().xpBarRibbon == true end,
+		function() DB().xpBarRibbon = (not DB().xpBarRibbon) or nil end,
+		"the next card's odds, each rarity's color as wide as its chance")
+	Check(page, "The odds beside the bar", function() return DB().xpBarOddsSide == true end,
+		function() DB().xpBarOddsSide = (not DB().xpBarOddsSide) or nil end,
+		"to read without the mouse: a legendary's, an epic's and a rare's chance, the spells' and jewelry's on its left, the amulets' on its right")
+	-- Their look (XpBar.lua): the numbers, or each in a small bar.
+	Inline(page, "The odds as", {
+		{ "numbers", "Numbers" },
+		{ "fill", "Bars filled" },
+		{ "tag", "Tags" },
+	}, function() return DB().xpBarOddsLook or "numbers" end, function(look) DB().xpBarOddsLook = look ~= "numbers" and look or nil end)
+end
 
 ------------------------------------------------------------------------------
 -- Level Up! (LevelUp.lua): the button for the levels waiting, and the game's
@@ -6883,7 +7760,8 @@ do
 	-- first of them and "...+" (all of them on hover in the game). The words
 	-- at the left, at the right, the right ones' size.
 	function Paint.WornFit(row, step)
-		local W = SurvivorUI_BUILD_LOOK.width
+		local look = SurvivorUI_BUILD_LOOK
+		local W = look.gear and look.gear.width or look.width
 		local left, right = row.left or "", row.right or ""
 		if row.named and Width(9 + FONT_BUMP + step, left) > W - 8 then
 			local count = string.len((string.gsub(left, "[\128-\191]", "")))
@@ -6943,7 +7821,7 @@ do
 		end
 		local rows, real = SurvivorUI_WornRows()
 		Say(9 + FONT_BUMP, MUTED, real and "What you wear" or "A sample", "RIGHT"):SetPoint("TOPRIGHT", self, "TOPRIGHT", -8, -6)
-		local W, top, R = look.width, gear.top, gear.row
+		local W, top, R = gear.width or look.width, gear.top, gear.row
 		local tall = top + table.getn(rows) * R + 5
 		local height = self:GetHeight()
 		-- At its size (its own, else the build list's) as far as the preview
@@ -9322,8 +10200,10 @@ do
 		{ "effects", "Spell effects button", "No explosions, missiles, glows or beams, in a click." },
 		{ "sound", "Sound effects button", "Mutes spells, hits and clicks; the music stays." },
 		{ "range", "Range indicator button", "Your range on the minimap and round you." },
-		{ "guide", "Guide button", "How the game's numbers work; a ! with a page unread." },
 	}
+	if not IsReborn() then
+		table.insert(BUTTONS, { "guide", "Guide button", "How the game's numbers work; a ! with a page unread." })
+	end
 	local LINES = {}
 	for index = 1, table.getn(BUTTONS) do
 		LINES[BUTTONS[index][1]] = BUTTONS[index][3]
@@ -10288,6 +11168,22 @@ do
 				end
 			end
 		end
+		-- Keep the second Campaign boss still due, matching Dial.lua.
+		-- This works both before the first encounter and while one is active.
+		m.afterNext = nil
+		if not m.endless then
+			local start = m.up or 0
+			local found = 0
+			for index = start + 1, table.getn(bosses) do
+				if (bosses[index].state or "due") == "due" then
+					found = found + 1
+					if found == 2 then
+						m.afterNext = index
+						break
+					end
+				end
+			end
+		end
 		m.final = m.up and bosses[m.up].final or nil
 		m.length = m.length or 0
 		return m
@@ -10315,12 +11211,44 @@ do
 		local fill = boss and c.discBoss or c.disc
 		TR.Box(self, fill[1], fill[2], fill[3], 0.93, ART.."HeroDot", "BACKGROUND", nil, nil, size, size):SetPoint("CENTER", self, "TOPLEFT", cx, cy)
 		DL.Ring(self, cx, cy, "thin", d.RIM, 0, nil, boss and c.discBossEdge or c.discEdge, "BORDER")
-		DL.Ring(self, cx, cy, "main", d.OUT, m.endless and 1 or (m.length > 0 and (m.seconds or 0) / m.length or 0), DL.RingColor(m),
-			c.track, "ARTWORK", "OVERLAY")
+
+		if m.reborn then
+			if m.endless then
+				DL.Ring(self, cx, cy, "main", d.OUT, 1, DL.RingColor(m), c.track, "ARTWORK", "OVERLAY")
+				DL.Ring(self, cx, cy, "thin", d.THIN, 1, c.endless, c.track, "ARTWORK", "OVERLAY")
+			else
+				-- The moving marker follows Rift progress between scheduled
+				-- bosses, but holds at the active boss's fixed pip.
+				local markerAt
+				if m.up then
+					markerAt = tonumber(m.bosses[m.up].at) or 0
+				elseif m.next then
+					local at = tonumber(m.bosses[m.next].at) or 0
+					local span = math.max(0, at - (m.prevAt or 0))
+					local rift = math.max(0, math.min(100, tonumber(m.rift) or 0))
+					markerAt = (m.prevAt or 0) + span * rift / 100
+				end
+				local outerShare = markerAt and m.length > 0
+					and math.max(0, math.min(1, markerAt / m.length)) or 0
+				DL.Ring(self, cx, cy, "main", d.OUT, outerShare, DL.RingColor(m), c.track, "ARTWORK", "OVERLAY")
+				DL.Ring(self, cx, cy, "thin", d.THIN,
+					math.max(0, math.min(100, tonumber(m.rift) or 0)) / 100,
+					c.endless, c.track, "ARTWORK", "OVERLAY")
+			end
+			return
+		end
+
+		-- Original: preserve its existing time-based rings.
+		DL.Ring(self, cx, cy, "main", d.OUT,
+			m.endless and 1 or (m.length > 0 and (m.seconds or 0) / m.length or 0),
+			DL.RingColor(m), c.track, "ARTWORK", "OVERLAY")
+
 		if m.next and m.phase ~= "victory" and m.phase ~= "dead" then
 			local at = tonumber(m.bosses[m.next].at) or 0
 			local span = at - m.prevAt
-			DL.Ring(self, cx, cy, "thin", d.THIN, span > 0 and (at - (m.seconds or 0)) / span or 0, c.orange, c.orangeTrack, "ARTWORK", "OVERLAY")
+			DL.Ring(self, cx, cy, "thin", d.THIN,
+				span > 0 and (at - (m.seconds or 0)) / span or 0,
+				c.orange, c.orangeTrack, "ARTWORK", "OVERLAY")
 		end
 	end
 
@@ -10369,6 +11297,31 @@ do
 				local side = math.sin(turn)
 				local point = (side > 0.3 and "LEFT") or (side < -0.3 and "RIGHT") or "CENTER"
 				DL.Word(self, 9, "OUTLINE", c.label, TR.Clock(at)):SetPoint(point, self, "TOPLEFT", cx + d.LABEL * side, cy + d.LABEL * math.cos(turn))
+			end
+		end
+		-- Reborn Campaign's moving Rift marker is separate from the fixed
+		-- scheduled boss pips. It holds at the active boss's pip.
+		if m.reborn and not m.endless and m.length > 0 then
+			local markerAt
+			if m.up then
+				markerAt = tonumber(m.bosses[m.up].at) or 0
+			elseif m.next then
+				local at = tonumber(m.bosses[m.next].at) or 0
+				local span = math.max(0, at - (m.prevAt or 0))
+				local rift = math.max(0, math.min(100, tonumber(m.rift) or 0))
+				markerAt = (m.prevAt or 0) + span * rift / 100
+			end
+
+			if markerAt then
+				local turn = 2 * math.pi * math.min(1, markerAt / m.length)
+				local x = cx + d.OUT * math.sin(turn)
+				local y = cy + d.OUT * math.cos(turn)
+				DL.UpAt(self, c.violet[1], c.violet[2], c.violet[3],
+					0.8, ART.."PaceGlow", "BACKGROUND", x, y, 30):SetBlendMode("ADD")
+				DL.UpAt(self, c.violet[1], c.violet[2], c.violet[3],
+					1, ART.."HeroDot", "BORDER", x, y, 14 * d.DOT)
+				DL.UpAt(self, c.markFill[1], c.markFill[2], c.markFill[3],
+					1, ART.."HeroDot", "ARTWORK", x, y, 10 * d.DOT)
 			end
 		end
 	end
@@ -10428,21 +11381,154 @@ do
 	-- the next boss with the time until it comes.
 	function DL.Middle(self, m, cx, cy)
 		local c, d, phase = DL.C, DL.D, m.phase
+
+		if m.reborn then
+			local lift = 8
+			local grey = (phase == "paused" or phase == "choosing") and 0.6 or 1
+			local main, secondary, color
+
+			if m.endless then
+				main = m.nextIn and TR.Clock(math.max(0, m.nextIn)) or "--:--"
+				color = c.endless
+				secondary = TR.Clock(m.seconds or 0).."  ENDLESS"
+			else
+				main = tostring(math.floor(math.max(0, math.min(100, tonumber(m.rift) or 0)) + 0.5)).."%"
+				color = c.green
+				secondary = TR.Clock(m.seconds or 0)
+			end
+
+			DL.Tags(self, m, cx, cy + 42)
+			DL.Put(self, 28, "THICKOUTLINE",
+				{ color[1] * grey, color[2] * grey, color[3] * grey },
+				main, cx, cy + 8)
+
+			local row = DL.Word(self, 10, "OUTLINE",
+				(phase == "paused" or phase == "choosing") and c.muted or c.text,
+				secondary)
+
+			-- Match the live Dial: coin and run-time/mode are centered as one
+			-- group. Reborn has no cache-price text beside the coin.
+			local db = DB()
+			local hasCoin = db.trackerCoin == true and (m.cost or 0) > 0
+			local coinSize, gap = 10, 4
+			local room = SurvivorUI_DialRoom
+				and SurvivorUI_DialRoom(d.THIN_INNER, -14 + lift, 10) or 90
+
+			if m.endless and row:GetStringWidth() + (hasCoin and coinSize + gap or 0) > room then
+				secondary = TR.Clock(m.seconds or 0).."  E"
+				row:SetText(secondary)
+			end
+			if row:GetStringWidth() + (hasCoin and coinSize + gap or 0) > room and m.endless then
+				secondary = TR.Clock(m.seconds or 0)
+				row:SetText(secondary)
+			end
+
+			local textWidth = row:GetStringWidth()
+			local totalWidth = textWidth
+			if hasCoin then totalWidth = totalWidth + coinSize + gap end
+			row:ClearAllPoints()
+			row:SetPoint("LEFT", self, "TOPLEFT", cx - totalWidth / 2 + (hasCoin and coinSize + gap or 0), cy - 14 + lift)
+			if hasCoin then
+				local pays = (m.gold or 0) >= m.cost
+				local shade = pays and 1 or 0.42
+				local coinX = cx - totalWidth / 2 + coinSize / 2
+				DL.UpAt(self, shade, shade, shade, 1, ART.."Coin",
+					"ARTWORK", coinX, cy - 14 + lift, coinSize)
+				if pays and db.trackerCoinShine ~= false then
+					DL.UpAt(self, 1, 0.78, 0.20, 0.7, ART.."PaceGlow",
+						"BACKGROUND", coinX, cy - 14 + lift, 30):SetBlendMode("ADD")
+				end
+			end
+
+			if phase == "victory" then
+				DL.Fit(self, { 10, 9 }, "OUTLINE", { 0.30, 0.85, 0.30 },
+					SurvivorUI_T("Victory"), cx, cy, -32 + lift, d.THIN_INNER)
+				return
+			elseif phase == "dead" then
+				DL.Fit(self, { 10, 9 }, "OUTLINE", c.fallen,
+					SurvivorUI_T("Fallen"), cx, cy, -32 + lift, d.THIN_INNER)
+				return
+			end
+
+			local activeName
+			if m.up then activeName = m.bosses[m.up].name end
+			if activeName then
+				local activeColor = m.final and c.finalName or c.bossName
+				DL.Fit(self, { 10, 9 }, "OUTLINE", activeColor,
+					SurvivorUI_OT(activeName or "?"), cx, cy,
+					-29 + lift, d.THIN_INNER)
+
+				local nextName
+				if m.next then
+					nextName = m.bosses[m.next].name
+				elseif m.endless then
+					nextName = m.nextBoss
+				end
+
+				if nextName then
+					local label = "Next: "..nextName
+					local word = DL.Put(self, 10, "OUTLINE", c.orange,
+						label, cx, cy - 43 + lift)
+					local available = SurvivorUI_DialRoom
+						and SurvivorUI_DialRoom(d.THIN_INNER, -43 + lift, 10) or 90
+					if word:GetStringWidth() > available and SurvivorUI_DialShorten then
+						SurvivorUI_DialShorten(word, label, available, "")
+					end
+				end
+				return
+			end
+
+			-- Before the first Campaign encounter, show the next two bosses.
+			local nextName
+			if m.next then
+				nextName = m.bosses[m.next].name
+			elseif m.endless then
+				nextName = m.nextBoss
+			end
+
+			if nextName then
+				DL.Fit(self, { 10, 9 }, "OUTLINE", c.orange,
+					SurvivorUI_OT(nextName), cx, cy,
+					-32 + lift, d.THIN_INNER)
+
+				if not m.endless and m.afterNext then
+					local afterName = m.bosses[m.afterNext].name
+					if afterName then
+						local label = "Next: "..afterName
+						local word = DL.Put(self, 10, "OUTLINE", c.orange,
+							label, cx, cy - 43 + lift)
+						local available = SurvivorUI_DialRoom
+							and SurvivorUI_DialRoom(d.THIN_INNER, -43 + lift, 10) or 90
+						if word:GetStringWidth() > available and SurvivorUI_DialShorten then
+							SurvivorUI_DialShorten(word, label, available, "")
+						end
+					end
+				end
+			end
+			return
+		end
+
+		-- Original: preserve the existing clock, run-length and boss layout.
 		DL.Tags(self, m, cx, cy + 40)
 		local grey = (phase == "paused" or phase == "choosing") and 0.6 or 1
-		DL.Put(self, 28, "THICKOUTLINE", { c.text[1] * grey, c.text[2] * grey, c.text[3] * grey }, TR.Clock(m.seconds or 0), cx, cy + 8)
-		local length = m.endless and SurvivorUI_T("Endless") or (m.length > 0 and SurvivorUI_TF("of {1}", TR.Clock(m.length)) or "")
-		if phase == "paused" or phase == "choosing" then
-			length = SurvivorUI_T(phase == "paused" and "Paused" or "Choosing")
+		DL.Put(self, 28, "THICKOUTLINE",
+			{ c.text[1] * grey, c.text[2] * grey, c.text[3] * grey },
+			TR.Clock(m.seconds or 0), cx, cy + 8)
+
+		local length = m.endless and SurvivorUI_T("Endless")
+			or (m.length > 0 and SurvivorUI_TF("of {1}", TR.Clock(m.length)) or "")
+		if phase == "choosing" then
+			length = SurvivorUI_T("Choosing")
 		end
-		DL.Put(self, 10, "OUTLINE", m.endless and c.endless or c.muted, length, cx, cy - 14)
+		DL.Put(self, 10, "OUTLINE", m.endless and c.endless or c.muted,
+			length, cx, cy - 14)
+
 		local name, line, color = nil, nil, c.orange
 		if phase == "victory" then
 			line, color = SurvivorUI_T("Victory"), { 0.30, 0.85, 0.30 }
 		elseif phase == "dead" then
 			line, color = SurvivorUI_T("Fallen"), { 1, 0.25, 0.25 }
 		elseif m.up then
-			-- Its health after its name: the run's boss's own, a sample's 63%.
 			local up, share = m.bosses[m.up], ""
 			local hp, hpm = tonumber(up.hp), tonumber(up.hpm)
 			if hp and hpm and hpm > 0 then
@@ -10450,20 +11536,27 @@ do
 			elseif m.sample or m.sampledBoss then
 				share = " 63%"
 			end
-			DL.Fit(self, { 10, 9 }, "OUTLINE", m.final and c.finalName or c.bossName, SurvivorUI_OT(up.name or "?"), cx, cy, -32, d.THIN_INNER, share)
+			DL.Fit(self, { 10, 9 }, "OUTLINE",
+				m.final and c.finalName or c.bossName,
+				SurvivorUI_OT(up.name or "?"), cx, cy, -32, d.THIN_INNER, share)
 			return
 		elseif m.next then
 			local boss = m.bosses[m.next]
-			name, line = boss.name or "?", SurvivorUI_TF("in {1}", TR.Clock((tonumber(boss.at) or 0) - (m.seconds or 0)))
+			name, line = boss.name or "?",
+				SurvivorUI_TF("in {1}", TR.Clock((tonumber(boss.at) or 0) - (m.seconds or 0)))
 		end
 		if not line then
 			return
 		end
-		local word = DL.Put(self, 10, "OUTLINE", color, name and name.." "..line or line, cx, cy - 32)
-		local room = SurvivorUI_DialRoom and SurvivorUI_DialRoom(d.THIN_INNER, -32, word:GetHeight() > 0 and word:GetHeight() or 10) or 90
+		local word = DL.Put(self, 10, "OUTLINE", color,
+			name and name.." "..line or line, cx, cy - 32)
+		local room = SurvivorUI_DialRoom
+			and SurvivorUI_DialRoom(d.THIN_INNER, -32,
+				word:GetHeight() > 0 and word:GetHeight() or 10) or 90
 		if name and word:GetStringWidth() > room then
 			word:Hide()
-			DL.Fit(self, { 10, 9 }, "OUTLINE", color, name, cx, cy, -30, d.THIN_INNER)
+			DL.Fit(self, { 10, 9 }, "OUTLINE", color,
+				name, cx, cy, -30, d.THIN_INNER)
 			DL.Put(self, 10, "OUTLINE", color, line, cx, cy - 43)
 		end
 	end
@@ -10472,7 +11565,7 @@ do
 	-- lives left.
 	function DL.Corners(self, m, x0, y0)
 		local db, c, d = DB(), DL.C, DL.D
-		if db.trackerCoin == true and (m.cost or 0) > 0 then
+		if not m.reborn and db.trackerCoin == true and (m.cost or 0) > 0 then
 			local pays = (m.gold or 0) >= m.cost
 			local shade = pays and 1 or 0.42
 			DL.UpAt(self, shade, shade, shade, 1, ART.."Coin", "ARTWORK", x0 + 12, y0 - 10, 18)
@@ -10675,20 +11768,33 @@ do
 	})
 	-- The looks both share, as in the Run tracker tab.
 	Kit.Split(tab)
-	Kit.Section(tab, "Coin", "At the top left, with the next cache's price: gold and shining while you can pay for it, dim while not.")
-	Kit.Chips(tab, {
-		{ "Cache coin", OnlyIfOn("trackerCoin"), function() DB().trackerCoin = not DB().trackerCoin end,
-			"At the dial's top left: gold when you can pay for the next cache, dim when not, its price beside it." },
-		{ "Coin shines", OnUnlessOff("trackerCoinShine"), Flip("trackerCoinShine"),
-			"While you can pay, the Cache coin shines.", usable = OnlyIfOn("trackerCoin"), why = "Cache coin is off." },
-	})
+	if IsReborn() then
+		Kit.Section(tab, "Coin", "Gold and shining while you can pay for it, dim while not.")
+		Kit.Chips(tab, {
+			{ "Cache coin", OnlyIfOn("trackerCoin"), function() DB().trackerCoin = not DB().trackerCoin end,
+				"Gold when you can pay for the next cache, dim when not." },
+			{ "Coin shines", OnUnlessOff("trackerCoinShine"), Flip("trackerCoinShine"),
+				"While you can pay, the Cache coin shines.", usable = OnlyIfOn("trackerCoin"), why = "Cache coin is off." },
+		})
+	else
+		Kit.Section(tab, "Coin", "At the top left, with the next cache's price: gold and shining while you can pay for it, dim while not.")
+		Kit.Chips(tab, {
+			{ "Cache coin", OnlyIfOn("trackerCoin"), function() DB().trackerCoin = not DB().trackerCoin end,
+				"At the dial's top left: gold when you can pay for the next cache, dim when not, its price beside it." },
+			{ "Coin shines", OnUnlessOff("trackerCoinShine"), Flip("trackerCoinShine"),
+				"While you can pay, the Cache coin shines.", usable = OnlyIfOn("trackerCoin"), why = "Cache coin is off." },
+		})
+	end
 	Kit.Right(tab)
-	Kit.Section(tab, "Elites", "At the top right: a green diamond and how many elites are alive, white once one is hurt.")
-	Kit.Switch(tab, (tab.left or 0) + tab.width - 62, tab.y + 20, OnUnlessOff("trackerElites"), Flip("trackerElites"))
-	Kit.Chips(tab, {
-		{ "Hide when none", OnlyIfOn("trackerElitesHide"), function() DB().trackerElitesHide = not DB().trackerElitesHide end,
-			"With no elite alive, the diamond goes." },
-	})
+	if not IsReborn() then
+		-- Preserve Original's existing Elites controls.
+		Kit.Section(tab, "Elites", "At the top right: a green diamond and how many elites are alive, white once one is hurt.")
+		Kit.Switch(tab, (tab.left or 0) + tab.width - 62, tab.y + 20, OnUnlessOff("trackerElites"), Flip("trackerElites"))
+		Kit.Chips(tab, {
+			{ "Hide when none", OnlyIfOn("trackerElitesHide"), function() DB().trackerElitesHide = not DB().trackerElitesHide end,
+				"With no elite alive, the diamond goes." },
+		})
+	end
 	Kit.Join(tab)
 	Kit.Link(tab, "The rest of the run tracker, and the Classic lines, in", "tracker")
 
@@ -11198,7 +12304,14 @@ do
 			{ "pet", "Voidwalker", 1, "Pet or summon", "pet" },
 			{ "totem", "Totem", 1, "Totem", "totem" },
 		}
-		Paint.PLATE_ROWS = { { 1, 2, 3 }, { 4, 5 }, { 6, 7, 8 } }
+		-- Reborn has a separate Rift Boss plate in its preview; Original keeps
+		-- the original eight samples and three-row arrangement.
+		if IsReborn() then
+			table.insert(Paint.PLATES, 6, { "rift", "Rift Boss", 0.74, "Rift boss", "rift" })
+			Paint.PLATE_ROWS = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } }
+		else
+			Paint.PLATE_ROWS = { { 1, 2, 3 }, { 4, 5 }, { 6, 7, 8 } }
+		end
 		Paint.PLATE_DEBUFFS = { "Interface\\Icons\\Spell_Shadow_AbominationExplosion",
 			"Interface\\Icons\\Spell_Fire_FlameBolt", "Interface\\Icons\\Spell_Nature_Lightning" }
 
@@ -11486,14 +12599,27 @@ do
 
 		local gold = Look("elite")
 		Kit.Section(tab, "Enemies", "Within 20 yards of your hero, each kind in its color, the bosses' plates in front, then the guardians', then the elites'. A kind left out has no plate.")
-		Kit.PlateChips(tab, {
+		local guardianHelp, bossHelp
+		if IsReborn() then
+			bossHelp = "In orange, the final boss in pink, a horned skull over the name, in front of every other plate."
+		else
+			bossHelp = "In purple, the final boss in orange, a horned skull over the name, in front of every other plate."
+		end
+		local enemyChips = {
 			Kind("Rank and file", "normal", "normal", "The horde's rank and file, in red, a little faded behind the rest."),
 			Kind("Elites", "elite", "elites", "In green, a bone skull over the name."),
 			Kind("Guardians", "guardian", "guardians", "In blue, the lair's skull over the name; told from an elite of the same name by the game."),
-			Kind("Bosses", "boss", "bosses", "In purple, the final boss in orange, a horned skull over the name, in front of every other plate."),
+			Kind("Bosses", "boss", "bosses", bossHelp),
 			{ "Your target, whatever its kind", function() return SurvivorPlates_TargetPlate and SurvivorPlates_TargetPlate() end,
 				function() Plates("target") end, "Your target's plate, its line in gold, even when its kind is off.", gold and gold.target },
-		})
+		}
+		-- Rift Bosses have their own plate toggle in Reborn only.
+		-- Insert before the target chip; Original keeps its original controls.
+		if IsReborn() then
+			table.insert(enemyChips, 5, Kind("Rift Bosses", "rift", "rift",
+				"A separate Rift Boss classification, in purple with its own skull."))
+		end
+		Kit.PlateChips(tab, enemyChips)
 		Kit.Section(tab, "Friends", "Thin plates in a gold rim, apart from the enemies'.")
 		Kit.PlateChips(tab, {
 			Kind("Co-op members", "party", "party", "Your friends in a co-op run, in their class's color. A friend down has none (the game gives a fallen hero no plate): the party frames show them."),
@@ -12665,14 +13791,24 @@ do
 			else
 				self.you:Hide()
 			end
-			-- The keys the build holds now (the racial, last, left out).
+			-- The keys the build holds now, excluding the active racial.
 			self.held = nil
 			if self.hero and SP.Running() then
 				self.held = {}
 				local spells = AZS_SPELLS or {}
-				for index = 1, table.getn(spells) - 1 do
+				local racialSpellIndex
+				if IsReborn() and SurvivorUI_BuildRacialAbilities then
+					-- Use BuildList's exact racial detection. A separate
+					-- Reborn racial button is not an AZS_SPELLS entry.
+					local _, _, _, racialIndex = SurvivorUI_BuildRacialAbilities()
+					racialSpellIndex = racialIndex
+				end
+				for index = 1, table.getn(spells) do
 					local key = spells[index].key or spells[index][1]
-					if key then
+					-- Original keeps its final-entry racial convention.
+					-- Reborn excludes only a racial actually found in AZS_SPELLS.
+					if key and (IsReborn() or index < table.getn(spells))
+						and (not IsReborn() or index ~= racialSpellIndex) then
 						self.held[key] = true
 					end
 				end

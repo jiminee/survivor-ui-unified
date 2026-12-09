@@ -605,7 +605,6 @@ end
 
 local bases = {}                -- [slot] = the base name worn there
 
-
 -- Original: read the jewelry equipped in the player's inventory slots.
 local function LookOriginal()
 	for slot in pairs(SLOTS) do

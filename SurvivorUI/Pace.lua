@@ -36,6 +36,12 @@
 
 if SurvivorUI_Standby then return end
 
+-- Whether the Reborn API is present.
+local function IsReborn()
+	return type(AZS_GetWorldAnchors) == "function"
+		and type(AZS_ProjectWorldAnchors) == "function"
+end
+
 local ART = "Interface\\AddOns\\SurvivorUI\\Art\\"
 local FONT_BUMP = SurvivorUI_FONT_BUMP or 0
 
@@ -70,7 +76,7 @@ local BANNER_HOLD = 6  -- seconds the stretch's banner stays, unless set
 local function Migrate(db)
 	local old = {}
 	for key in pairs(db.paceRuns) do
-		if string.find(key, "^%a+:%a+:") then
+		if not string.find(key, "^reborn:") and string.find(key, "^%a+:%a+:") then
 			table.insert(old, key)
 		end
 	end
@@ -140,9 +146,17 @@ function SurvivorUI_IsHyper(zone)
 	if not zone then
 		return false
 	end
+
+	-- Reborn must explicitly identify Hyper Mode.
+	-- Do not infer it from run length as Original does.
+	if IsReborn() then
+		return zone.hyper == true or tonumber(zone.hyper) == 1
+	end
+
 	if zone.hyper ~= nil then
 		return tonumber(zone.hyper) == 1
 	end
+
 	local length = tonumber(zone.len)
 	if not (length and length > 0) and zone == AZS_ZONE and AZS_RUN then
 		-- Or the final boss's second, on the run's line (also halved).
@@ -169,12 +183,27 @@ local function RunKey()
 	if not (AZS_ZONE and AZS_ZONE.zone) then
 		return nil
 	end
+
+	local key
 	local heroic = tonumber(AZS_ZONE.heroic)
+
 	if heroic then
-		return AZS_ZONE.zone..":"..(heroic > 0 and ("heroic "..heroic) or NORMAL_MODS)
+		key = AZS_ZONE.zone..":"..(heroic > 0 and ("heroic "..heroic) or NORMAL_MODS)
 			..(SurvivorUI_IsHyper() and ":hyper" or "")
+	else
+		key = AZS_ZONE.zone..":"..(AZS_ZONE.mods or "")
 	end
-	return AZS_ZONE.zone..":"..(AZS_ZONE.mods or "")
+
+	-- Keep Reborn runs separate from Original runs.
+	-- Endless has a separate history because its boss progression differs.
+	if IsReborn() then
+		key = "reborn:"..key
+		if AZS_RUN and tonumber(AZS_RUN.endl) == 1 then
+			key = key..":endless"
+		end
+	end
+
+	return key
 end
 
 -- A schedule entry's field, by name or by place.
@@ -272,6 +301,8 @@ local spawned = {}       -- [boss index] = true once its spawn is counted (or ca
 local stretches = {}     -- [boss index] = the kills from the boss before (or the start) to its spawn
 local lastMark           -- the kills at the last boss's spawn (or the start); nil when not seen
 local announcements = {} -- stretches just ended, for the banner: { index, name, kills }
+local endlessBosses = 0  -- Reborn Endless bosses observed during this session
+local endlessCountdown -- the last Reborn Endless next-boss countdown
 
 -- A new run, or one found already going (a reload): its first minutes are not
 -- known then, so it is held against the others but not kept.
@@ -284,16 +315,32 @@ local function StartRun(time, kills)
 	recording = time < 2
 	spawned, stretches, announcements = {}, {}, {}
 	lastMark = nil
+	endlessBosses = 0
+	endlessCountdown = nil
+
 	if recording then
 		lastMark = kills
 	else
-		-- Found going: the bosses already come are not this session's to tell.
+		-- Found going: bosses already encountered are not this session's to tell.
 		for _, entry in pairs(AZS_SCHEDULE or {}) do
+			local state = Field(entry, "state", 5) or "due"
 			local at = tonumber(Field(entry, "at", 2))
-			if at and at <= time then
+
+			if IsReborn() then
+				if state ~= "due" then
+					spawned[Field(entry, "index", 1)] = true
+				end
+			elseif at and at <= time then
 				spawned[Field(entry, "index", 1)] = true
 			end
 		end
+	end
+
+	-- Start Reborn Endless from the countdown as it stands.
+	-- This avoids announcing a boss that was already active at startup.
+	if IsReborn() and AZS_RUN and tonumber(AZS_RUN.endl) == 1 then
+		endlessCountdown = tonumber(AZS_RUN.nb)
+		lastMark = kills
 	end
 end
 
@@ -321,24 +368,75 @@ local function Keep()
 	return record
 end
 
--- A boss come (out of "due", at its time: not the last run's states, before
--- the game sends the new schedule): the stretch up to it ends.
+-- A boss come: the stretch up to it ends.
+-- Original uses its scheduled time; Reborn uses the boss's actual state.
 local function Bosses(time, kills)
 	for _, entry in pairs(AZS_SCHEDULE or {}) do
-		local index, at = Field(entry, "index", 1), tonumber(Field(entry, "at", 2))
+		local index = Field(entry, "index", 1)
+		local at = tonumber(Field(entry, "at", 2))
 		local state = Field(entry, "state", 5) or "due"
-		if index and at and state ~= "due" and not spawned[index] and time >= at - 5 then
+
+		local arrived
+		if IsReborn() then
+			arrived = index and state == "up"
+		else
+			arrived = index and at and state ~= "due" and time >= at - 5
+		end
+
+		if arrived and not spawned[index] then
 			spawned[index] = true
 			if lastMark then
 				local got = kills - lastMark
 				if recording then
 					stretches[index] = got
 				end
-				table.insert(announcements, { index = index, name = Field(entry, "name", 3), kills = got })
+				table.insert(announcements, {
+					index = index,
+					name = Field(entry, "name", 3),
+					kills = got,
+				})
 			end
 			lastMark = kills
 		end
 	end
+end
+
+-- Reborn Endless: the schedule is exhausted, and the game gives only a
+-- countdown. A transition from a positive countdown to zero marks a new
+-- anonymous boss encounter; no boss name is assumed.
+local function EndlessBosses(kills)
+	local countdown = tonumber(AZS_RUN and AZS_RUN.nb)
+	if not countdown or countdown < 0 then
+		return
+	end
+
+	if endlessCountdown == nil then
+		endlessCountdown = countdown
+		lastMark = kills
+		return
+	end
+
+	-- The next boss has arrived.
+	if endlessCountdown > 0 and countdown == 0 then
+		endlessBosses = endlessBosses + 1
+		local index = "endless:"..endlessBosses
+
+		if lastMark then
+			local got = kills - lastMark
+			if recording then
+				stretches[index] = got
+			end
+			table.insert(announcements, {
+				index = index,
+				kills = got,
+				generic = true,
+			})
+		end
+
+		lastMark = kills
+	end
+
+	endlessCountdown = countdown
 end
 
 local function Sample()
@@ -355,7 +453,11 @@ local function Sample()
 	if fresh then
 		StartRun(time, kills)
 	end
-	Bosses(time, kills)
+	if IsReborn() and tonumber(AZS_RUN.endl) == 1 then
+		EndlessBosses(kills)
+	else
+		Bosses(time, kills)
+	end
 	if not fresh and (AZS_GetPhase() ~= "playing" or time <= lastTime) then
 		lastTime = time
 		return
@@ -524,6 +626,15 @@ end
 
 -- The boss to come next: { index, name }.
 local function NextBoss()
+	if IsReborn() and AZS_RUN and tonumber(AZS_RUN.endl) == 1 then
+		if lastMark then
+			return {
+				index = "endless:"..(endlessBosses + 1),
+				generic = true,
+			}
+		end
+		return nil
+	end
 	local best
 	for _, entry in pairs(AZS_SCHEDULE or {}) do
 		local at = tonumber(Field(entry, "at", 2))
@@ -599,7 +710,11 @@ local function Announce(ended)
 	else
 		text = text.."  |cff8a8a8a/|r  "..SurvivorUI_T("the first to compare")
 	end
-	banner.title:SetText(SurvivorUI_TF("Up to {1}", ended.name or SurvivorUI_T("the boss")))
+	if ended.generic then
+		banner.title:SetText(SurvivorUI_T("Up to the next boss"))
+	else
+		banner.title:SetText(SurvivorUI_TF("Up to {1}", ended.name or SurvivorUI_T("the boss")))
+	end
 	banner.line:SetText(text)
 	banner.line:SetTextColor(color[1], color[2], color[3])
 	PlaceBanner()
@@ -815,7 +930,9 @@ frame:SetScript("OnEnter", function()
 	end
 	local coming = NextBoss()
 	if coming and lastMark and AZS_RUN and AZS_RUN.kills then
-		GameTooltip:AddDoubleLine(SurvivorUI_TF("This stretch, to {1}", coming.name or SurvivorUI_T("the next boss")),
+		local comingName = coming.generic and SurvivorUI_T("the next boss")
+			or coming.name or SurvivorUI_T("the next boss")
+		GameTooltip:AddDoubleLine(SurvivorUI_TF("This stretch, to {1}", comingName),
 			SurvivorUI_TF("{1} kills", Thousands(AZS_RUN.kills - lastMark)), 0.8, 0.8, 0.8, 1, 1, 1)
 		local stretchCount, _, stretchBest, stretchAverage = StretchReference(coming.index)
 		if stretchCount > 0 then

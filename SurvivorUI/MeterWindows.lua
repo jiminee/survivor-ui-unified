@@ -325,7 +325,6 @@ local function Window(index)
 	title:SetScript("OnDragStop", window.StopMove)
 	window.title = title
 
-
 	-- Its corner: a - to close it.
 	local close = CreateFrame("Button", nil, window)
 	close:SetWidth(14)

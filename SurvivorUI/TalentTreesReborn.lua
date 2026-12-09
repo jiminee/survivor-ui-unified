@@ -1,5 +1,5 @@
 -- Survivor UI - Reborn talent trees for Run History.
--- Generated from data/reborn/talents.json; do not edit by hand.
+-- Generated from the official Azeroth Survivors Reborn data API (talents.json); do not edit by hand.
 -- Rows and columns are zero-based, matching the Reborn talent menu.
 
 if SurvivorUI_Standby then return end

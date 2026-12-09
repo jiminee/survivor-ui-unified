@@ -110,12 +110,35 @@ local function AbilityIcon(entry, name)
 	return FALLBACK_ICON
 end
 
+-- Public icon resolver for Options.lua's Build List preview.
+-- Keep the live panel and preview on the same API-icon lookup.
+function SurvivorUI_BuildAbilityIcon(entry, name)
+	return AbilityIcon(entry, name)
+end
+
 -- "holy_wrath" as the meter and the cards name it: "Holy Wrath". The game
 -- spells soul_fire "Soulfire" (its 0.110), as the meter does (Meter.lua).
 local NAMES = {
 	sw_pain = "Shadow Word: Pain", pw_shield = "Power Word: Shield",
 	demo_shout = "Demoralizing Shout", hunters_mark = "Hunter's Mark",
 	soul_fire = "Soulfire", rockbiter = "Rockbiter Weapon",
+	avengers_shield = "Avenger's Shield",
+	multi_shot = "Multi-Shot",
+	dk_death_coil = "Death Coil",
+	anti_magic_shell = "Anti-Magic Shell",
+	dragons_breath = "Dragon's Breath",
+	storm_earth_and_fire = "Storm, Earth, and Fire",
+	black_ox_statue = "Summon Black Ox Statue",
+	hundred_hand_slap = "Hundred-Hand Slap",
+	invoke_xuen = "Invoke Xuen, the White Tiger",
+	song_of_chiji = "Song of Chi-Ji",
+	demons_bite = "Demon's Bite",
+	dh_metamorphosis = "Metamorphosis",
+	judgement = "Judgement of Light",
+	frost_trap = "Freezing Trap",
+	aspect_of_the_turtle = "Deterrence",
+	swipe = "Swipe (Bear)",
+	mangle = "Mangle (Bear)",
 }
 
 -- "of", "the" and "and" small after the first word, as the meter has them:
@@ -123,6 +146,10 @@ local NAMES = {
 local LOWER_WORDS = { of = true, the = true, ["and"] = true }
 
 local function SpellName(key)
+	-- Both Original and Reborn have "soul_fire", but differ in display name
+	if key == "soul_fire" and REBORN then
+		return "Soul Fire"
+	end
 	if NAMES[key] then
 		return NAMES[key]
 	end
@@ -1045,6 +1072,18 @@ end
 local LASTING = { divine_shield = true, holy_shield = true, battle_shout = true,
 	slice_and_dice = true, adrenaline_rush = true, lightning_shield = true, thorns = true,
 	demonic_empowerment = true }
+-- Reborn timed buffs. Keep separate from Original's classifications.
+local REBORN_LASTING = {
+    power_infusion = true,
+    avenging_wrath = true,
+    arcane_power = true,
+    icy_veins = true,
+    berserk = true,
+    storm_earth_and_fire = true,
+    bloodlust = true,
+    heroism = true,
+    horn_of_winter = true
+}
 local HOURGLASS = { 1, 0.84, 0.43 }
 local buffs = { last = {} }      -- the run time the buffs were last told at; each spell's left then
 local timing = false             -- a lasting spell up: the list drawn more often
@@ -1086,12 +1125,27 @@ end
 -- in another language by its patterns (InfoWords).
 
 local HEALING = { holy_light = true, renew = true, healing_wave = true, rejuvenation = true, regrowth = true }
+-- Reborn healing spells. Kept separate so Original's classifications
+-- and tooltip behavior remain unchanged.
+local REBORN_HEALING = {
+	circle_of_healing = true,
+	riptide = true,
+	wild_growth = true,
+	expel_harm = true,
+	healing_sphere = true,
+	renewing_mist = true
+}
 local CROSS = { 0.42, 1, 0.5 }
 -- An absorb on yourself, Power Word: Shield's: how much of your health it
 -- holds back, "25%", under a blue shield (it lasts until it breaks, so no
 -- hourglass); else its amount ("Absorbs the next 120 damage").
 -- Each with the words its amount follows in its tooltip.
 local ABSORBING = { pw_shield = "[Aa]bsorbs the next (%d+)", ice_barrier = "up to (%d+)" }
+-- Reborn absorbs. Sacred Shield's tooltip describes an absorb
+-- amount using "up to N damage".
+local REBORN_ABSORBING = {
+	sacred_shield = "up to (%d+)"
+}
 local SHIELD = { 0.59, 0.82, 1 }
 -- And a range or a radius, "22 yd", under a measuring arrow in gray, |<->| (idea C):
 -- the most common, so the plainest; each color one meaning, gold a time, green
@@ -1135,7 +1189,32 @@ local function HealText(actionSlot, name, rank, amountPattern)
 			p, n = OpensWith(text, words.share), OpensWith(text, words[amountPattern and "absorb" or "heal"])
 		else
 			_, _, p = string.find(text, "(%d+%.?%d*)%% of your max health")
-			_, _, n = string.find(text, amountPattern or "[Hh]eals you for (%d+)")
+			if amountPattern then
+				_, _, n = string.find(text, amountPattern)
+			elseif REBORN then
+				-- Reborn spell descriptions do not all use "Heals you for".
+				-- Accept both "heals ... for N" and "healing ... for N".
+				_, _, n = string.find(text, "[Hh]eals?.-for (%d+)")
+				if not n then
+					_, _, n = string.find(text, "[Hh]ealing.-for (%d+)")
+				end
+			else
+				-- Preserve Original's existing tooltip matching.
+				_, _, n = string.find(text, "[Hh]eals you for (%d+)")
+			end
+		end
+
+		-- Reborn descriptions may still use English wording when the
+		-- interface language has a locale table.
+		if REBORN and not n then
+			if amountPattern then
+				_, _, n = string.find(text, amountPattern)
+			else
+				_, _, n = string.find(text, "[Hh]eals?.-for (%d+)")
+				if not n then
+					_, _, n = string.find(text, "[Hh]ealing.-for (%d+)")
+				end
+			end
 		end
 		share, amount = share or p, amount or n
 	end
@@ -1270,7 +1349,7 @@ local SHOWS_ALL = {}
 local function InfoOf(entry, key, actionSlot, name, isRacial, showRange)
 	local rank = Field(entry, "rank", 3)
 	local off = Settings().buildInfoOff or SHOWS_ALL
-	local lasting = LASTING[key] and not isRacial and not off.Hourglass
+	local lasting = (LASTING[key] or (REBORN and REBORN_LASTING[key])) and not isRacial and not off.Hourglass
 	if lasting and showRange then
 		-- Up, or its length known or told; else its range, as any spell's.
 		local left, length = Lasting(entry, key)
@@ -1281,11 +1360,13 @@ local function InfoOf(entry, key, actionSlot, name, isRacial, showRange)
 	end
 	-- A heal's or an absorb's share of your health, when its tooltip tells it;
 	-- else its range, as any spell's.
-	local healing = HEALING[key] and not isRacial and showRange and not off.HealCross and HealText(actionSlot, name, rank)
+	local healingSpell = HEALING[key] or (REBORN and REBORN_HEALING[key])
+	local healing = healingSpell and not isRacial and showRange and not off.HealCross and HealText(actionSlot, name, rank)
 	if healing then
 		return false, "HealCross", CROSS, healing, CROSS
 	end
-	local absorbing = ABSORBING[key] and not isRacial and showRange and not off.Shield and HealText(actionSlot, name, rank, ABSORBING[key])
+	local absorbPattern = ABSORBING[key] or (REBORN and REBORN_ABSORBING[key])
+	local absorbing = absorbPattern and not isRacial and showRange and not off.Shield and HealText(actionSlot, name, rank, absorbPattern)
 	if absorbing then
 		return false, "Shield", SHIELD, absorbing, SHIELD
 	end
@@ -1707,6 +1788,21 @@ local STAT_WORDS = {
 	{ "live", "LIFE" }, { "damage", "DMG" },
 }
 
+-- Reborn-only output tags. These have no tooltip phrase to recognize;
+-- they are included here so GearWords can translate them like every
+-- other jewelry tag.
+if REBORN then
+    table.insert(STAT_WORDS, { false, "CHAIN" })
+    table.insert(STAT_WORDS, { false, "DOT SPD" })
+    table.insert(STAT_WORDS, { false, "HP/SEC" })
+    table.insert(STAT_WORDS, { false, "MOTES" })
+    table.insert(STAT_WORDS, { false, "STACKS" })
+    table.insert(STAT_WORDS, { false, "RNG BUFF" })
+    table.insert(STAT_WORDS, { false, "MELEE RFLCT" })
+    table.insert(STAT_WORDS, { false, "NEXT SPELL ECHO" })
+    table.insert(STAT_WORDS, { false, "strength" })
+end
+
 -- A line's number as it reads, with its sign: "+24%", "-19%". A line that
 -- gives more without a sign ("strikes 1 more target", "increases ... by 24%")
 -- gets a +. A leap's count and its share: "2x36%".
@@ -1755,11 +1851,12 @@ end
 -- The short name a tooltip line gives: the first word of the list it names,
 -- in the list's order, so "+29% critical strike damage" is CRIT DMG, not CRIT.
 local function StatOf(text)
-	for index = 1, table.getn(STAT_WORDS) do
-		if string.find(text, STAT_WORDS[index][1], 1, true) then
-			return STAT_WORDS[index][2]
-		end
-	end
+    for index = 1, table.getn(STAT_WORDS) do
+        local phrase = STAT_WORDS[index][1]
+        if phrase and string.find(text, phrase, 1, true) then
+            return STAT_WORDS[index][2]
+        end
+    end
 end
 
 -- The same short names for the jewelry collection (Jewelry.lua).
@@ -1816,20 +1913,234 @@ local function EnglishLine(text)
 	return SurvivorUI_EnglishLine and SurvivorUI_EnglishLine(text) or text
 end
 
--- What a piece gives in short, off its lines in English (lower case): each
--- line with a number in it by its short name, once each, "+61% DMG · -24% CDR".
+-- What a piece gives in short, off its tooltip lines in English (lower case).
+-- Original keeps one tag per category; Reborn preserves distinct effects and
+-- uses short stat tags or concise descriptions, e.g. "+61% DMG · -24% CDR".
 local function TagsOf(lines)
-	local tags, seen = {}, {}
-	for index = 1, table.getn(lines) do
-		local text = lines[index]
+	-- Original retains its existing one-tag-per-category behavior.
+	if not REBORN then
+		local tags, seen = {}, {}
+		for index = 1, table.getn(lines) do
+			local text = lines[index]
+			if string.find(text, "%d") then
+				local tag = StatOf(text)
+				if tag and not seen[tag] then
+					seen[tag] = true
+					table.insert(tags, Tagged(tag, Value(tag, text)))
+				end
+			end
+		end
+		return table.concat(tags, " · ")
+	end
+
+	-- Reborn keeps distinct effects, even when they share a stat category.
+	local tags = {}
+
+	local function Add(text)
+		if text and text ~= "" then
+			table.insert(tags, text)
+		end
+	end
+
+	local function Sentence(text)
+		text = string.gsub(text, "^%s+", "")
+		if text ~= "" then
+			return string.upper(string.sub(text, 1, 1)) .. string.sub(text, 2)
+		end
+		return text
+	end
+
+	local function Number(text)
+		local _, _, value = string.find(text, "([%+%-]?%d+%.?%d*%%?)")
+		return value
+	end
+
+	local function AddStat(text, forcedTag)
+		local tag = forcedTag or StatOf(text)
+		if not tag then
+			return false
+		end
+		local value = Value(tag, text)
+		if value then
+			Add(Tagged(tag, value))
+			return true
+		end
+		return false
+	end
+
+	local function Process(text)
+		text = string.gsub(text, "^%s+", "")
+		text = string.gsub(text, "%s+$", "")
+
+		if text == "" or string.find(text, "at most once") then
+			return
+		end
+
+		-- A remake names the spell it replaces.
+		local _, _, remake = string.find(text, "^remakes (.+)$")
+		if remake then
+			local names = {
+				["rapid fire"] = "Rapid Fire",
+				["multi-shot"] = "Multi-Shot",
+				["aimed shot"] = "Aimed Shot",
+				["deterrence"] = "Deterrence",
+			}
+			Add(SurvivorUI_Native(names[remake] or Sentence(remake)))
+			return
+		end
+
+		-- Random buff: keep the proc chance, not the list of possible buffs.
+		if string.find(text, "chance to grant a random buff", 1, true) then
+			Add((Number(text) or "") .. " RNG BUFF")
+			return
+		end
+
+		-- Motes of Anger: retain both the resource gain and its threshold.
+		if string.find(text, "motes of anger", 1, true) then
+			Add((Number(text) or "") .. " MOTES")
+			return
+		end
+		if string.find(text, "at ", 1, true)
+			and string.find(text, "motes", 1, true)
+			and string.find(text, "next spell", 1, true) then
+			local _, _, count = string.find(text, "at (%d+)")
+			if count then
+				Add(count .. " MOTES: NEXT SPELL ECHO")
+			end
+			return
+		end
+
+		-- Stacking damage bonuses: show the bonus and the stack limit.
+		if string.find(text, "stacking up to", 1, true) then
+			local _, _, reward = string.find(text, "grants? (.+)")
+			if reward then
+				local _, _, bonus = string.find(reward, "^(.-) for ")
+				AddStat(bonus or reward)
+			else
+				AddStat(text)
+			end
+			local _, _, count = string.find(text, "stacking up to (%d+)")
+			if count then
+				Add(count .. " STACKS")
+			end
+			return
+		end
+
+		-- A chain effect that jumps to one additional enemy.
+		if string.find(text, "hits jump to another enemy", 1, true) then
+			Add((Number(text) or "") .. " CHAIN")
+			return
+		end
+
+		-- Multi-target jump descriptions retain their full second effect.
+        if string.find(text, "hits jump to", 1, true) then
+            local _, _, count, amount = string.find(text,
+                "hits jump to (%d+) more for ([%+%-]?%d+%.?%d*%%?)")
+            if count and amount then
+                Add(SurvivorUI_TF("Hits jump to {1} more for {2}", count, amount))
+            else
+                Add(Sentence(text))
+            end
+            return
+        end
+
+        -- Thori'dal's third effect is a localized description.
+        if string.find(text, "every 3rd hit", 1, true)
+            and string.find(text, "star arrow", 1, true) then
+            local _, _, amount = string.find(text, "for ([%+%-]?%d+%.?%d*%%?)")
+            if amount then
+                Add(SurvivorUI_TF("Every 3rd hit fires a star arrow for {1}", amount))
+            else
+                Add(Sentence(text))
+            end
+            return
+        end
+
+        -- Critical-hit burn: retain the reward, not its duration.
+        if string.find(text, "critical hits burn", 1, true) then
+            local _, _, reward = string.find(text, "burn for (.+)")
+            if reward then
+                reward = string.gsub(reward, " over .*$", "")
+                local _, _, amount = string.find(reward, "([%+%-]?%d+%.?%d*%%?)")
+                if amount then
+                    Add(SurvivorUI_TF("Critical hits burn for {1} more", amount))
+                else
+                    Add(Sentence(text))
+                end
+            else
+                Add(Sentence(text))
+            end
+            return
+        end
+
+		-- Melee reflection is not ordinary damage reduction.
+		if string.find(text, "melee attackers take", 1, true) then
+			Add((Number(text) or "") .. " MELEE RFLCT")
+			return
+		end
+
+		-- Health regeneration uses HP/SEC rather than the generic REGEN tag.
+		if string.find(text, "per second", 1, true)
+			and string.find(text, "health", 1, true) then
+			Add((Number(text) or "") .. " HP/SEC")
+			return
+		end
+
+		-- Faster damage-over-time ticks.
+		if string.find(text, "damage over time spells tick", 1, true) then
+			Add((Number(text) or "") .. " DOT SPD")
+			return
+		end
+
+		-- Stronger buffs and jewelry thorns.
+		if string.find(text, "buffs and jewelry thorns", 1, true) then
+			Add((Number(text) or "") .. " BUFFS")
+			return
+		end
+
+		-- Conditional rewards: discard the trigger and retain what it grants.
+		local _, _, reward = string.find(text, "grants? (.+)")
+		if reward then
+			-- The Greatness card grants two separate bonuses.
+			reward = string.gsub(reward, " for %d+%.?%d* sec.*$", "")
+			local _, _, first, second = string.find(reward, "^(.-) and (.+)$")
+			if first and second then
+				AddStat(first)
+				AddStat(second)
+			else
+				AddStat(reward)
+			end
+			return
+		end
+
+		-- Ordinary stat bonuses.
+		if AddStat(text) then
+			return
+		end
+
+		-- Keep useful effects that do not have a short stat tag.
 		if string.find(text, "%d") then
-			local tag = StatOf(text)
-			if tag and not seen[tag] then
-				seen[tag] = true
-				table.insert(tags, Tagged(tag, Value(tag, text)))
+			Add(Sentence(text))
+		end
+	end
+
+	-- Tooltip lines may contain several effects separated by the middle dot.
+	for index = 1, table.getn(lines) do
+		local line = lines[index] or ""
+		local start = 1
+
+		while start <= string.len(line) do
+			local first, last = string.find(line, " · ", start, true)
+			if first then
+				Process(string.sub(line, start, first - 1))
+				start = last + 1
+			else
+				Process(string.sub(line, start))
+				break
 			end
 		end
 	end
+
 	return table.concat(tags, " · ")
 end
 
@@ -1863,6 +2174,8 @@ local function ReadPiece(slot, link)
 end
 
 local GEAR_TOP, GEAR_ROW = 21, 17
+-- Jewelry rows use the Build List's width, keeping the panel aligned.
+local GEAR_WIDTH = WIDTH
 
 -- How a piece's quality color shows (the options, Jewelry worn): filling its
 -- row, as at first; in its words over a plain row; or not at all; and an empty
@@ -1889,10 +2202,10 @@ local function RebornGearColor(piece)
     return color[1], color[2], color[3]
 end
 -- For the options' preview: the panel's measures and its looks.
-SurvivorUI_BUILD_LOOK.gear = { top = GEAR_TOP, row = GEAR_ROW, slots = table.getn(GEAR_SLOTS), paint = GEAR_PAINT, plain = PLAIN }
+SurvivorUI_BUILD_LOOK.gear = { width = GEAR_WIDTH, top = GEAR_TOP, row = GEAR_ROW, slots = table.getn(GEAR_SLOTS), paint = GEAR_PAINT, plain = PLAIN }
 
 local worn = CreateFrame("Frame", "SurvivorUIWorn", UIParent)
-worn:SetWidth(WIDTH + 12)
+worn:SetWidth(GEAR_WIDTH + 12)
 worn:SetHeight(GEAR_TOP + table.getn(GEAR_SLOTS) * GEAR_ROW + 5)
 worn:SetBackdrop({ bgFile = FLAT })
 worn:SetBackdropColor(0.04, 0.04, 0.07, 0.55)
@@ -1948,7 +2261,7 @@ end
 local gearLines = {}
 for index = 1, table.getn(GEAR_SLOTS) do
 	local line = CreateFrame("Frame", nil, worn)
-	line:SetWidth(WIDTH)
+	line:SetWidth(GEAR_WIDTH)
 	line:SetHeight(GEAR_ROW - 1)
 	line:SetPoint("TOPLEFT", worn, "TOPLEFT", 6, -GEAR_TOP - (index - 1) * GEAR_ROW)
 
@@ -2062,7 +2375,7 @@ local function FitTags(line, text)
 	-- A label not drawn yet measures nothing: sized again next time (none,
 	-- the slot and rank both off, measures nothing too).
 	line.tagText = (labelWidth > 0 or (line.label:GetText() or "") == "") and key or nil
-	local room = WIDTH - 8 - labelWidth - 10
+	local room = GEAR_WIDTH - 6 - labelWidth - 6
 	-- Its size told to EditCard.lua's Dress as its own (base) and as the one
 	-- it is at, so the text size is not added twice.
 	local function Fits(size, words)
@@ -2073,7 +2386,7 @@ local function FitTags(line, text)
 		line.tags:SetText(words)
 		return line.tags:GetStringWidth() <= room
 	end
-	for size = 9, 7, -1 do
+	for size = 9, 8, -1 do
 		if Fits(size, text) then
 			return
 		end
@@ -2088,23 +2401,45 @@ local function FitTags(line, text)
 		table.insert(parts, string.sub(text, from, at - 1))
 		from = at + string.len(SEPARATOR)
 	end
-	for count = table.getn(parts) - 1, 1, -1 do
-		local shown = {}
-		for index = 1, count do
-			shown[index] = parts[index]
+	-- Keep complete effects in order, then use the remaining room for as
+	-- much of the first effect that does not fit as possible.
+	local shown = {}
+	local function Measure(words)
+		line.tags:SetText(words)
+		return line.tags:GetStringWidth()
+	end
+	for index = 1, table.getn(parts) do
+		local complete = table.concat(shown, SEPARATOR)
+		local before = complete
+		if before ~= "" then
+			before = before..SEPARATOR
 		end
-		if Fits(7, table.concat(shown, SEPARATOR)..SEPARATOR.."...+") then
+		-- Keep this effect whole whenever it still fits.
+		if Fits(8, before..parts[index]) then
+			table.insert(shown, parts[index])
+		else
+			-- Otherwise, truncate this effect inside the remaining space.
+			local remaining = room - Measure(before)
+			local cut = CutTo(parts[index], remaining, Measure)
+			if Fits(8, before..cut) then
+				return
+			end
+			if Fits(8, before.."...") then
+				return
+			end
+			-- Keep the readable minimum size rather than shrinking
+			-- further when the remaining description cannot fit.
+			Fits(8, complete)
 			return
 		end
 	end
-	Fits(6, parts[1]..SEPARATOR.."...+")
 end
 
 -- The slot's words (or a piece's name) at a size: the piece's text size step
 -- on it, told to EditCard.lua's Dress as FitTags tells it. Its width.
 local function LabelAt(line, points, words, path, flags, step)
 	local base = points + FONT_BUMP
-	local want = math.max(6, base + step)
+	local want = math.max(8, base + step)
 	line.label:SetFont(path, want, flags)
 	line.label.suiBase, line.label.suiSize, line.label.suiPath = base, want, line.label:GetFont()
 	line.label:SetText(words)
@@ -2501,14 +2836,34 @@ SurvivorUI_GameHud.build = ApplyGameHud
 
 -- For the last runs (RunHistory.lua): the build as it stands, the spells by
 -- rank, the highest first, then the racial: { name, rank, icon, color, racial,
--- range, cd }, the range and the cooldown as the list shows them.
+-- range, cd }, the range and cooldown as the list shows them.
 function SurvivorUI_BuildSnapshot()
 	local spells = AZS_SPELLS or {}
 	local count = table.getn(spells)
-	local order = {}
-	for index = 1, math.max(0, count - 1) do
-		table.insert(order, index)
+	local racialSpellIndex
+
+	-- Reborn identifies its racial through AZS_ABILITIES. It is normally
+	-- separate from the six class spells, but check its actual key rather
+	-- than assuming the final AZS_SPELLS entry is the racial.
+	if REBORN and SurvivorUI_BuildRacialAbilities then
+		local _, _, _, racialIndex = SurvivorUI_BuildRacialAbilities()
+		racialSpellIndex = racialIndex
 	end
+
+	local order = {}
+	for index = 1, count do
+		if REBORN then
+			-- Keep every class spell, including the sixth one.
+			-- Exclude only a racial actually found in AZS_SPELLS.
+			if index ~= racialSpellIndex then
+				table.insert(order, index)
+			end
+		elseif index < count then
+			-- Original keeps its established final-entry racial convention.
+			table.insert(order, index)
+		end
+	end
+
 	table.sort(order, function(a, b)
 		local ra = tonumber(Field(spells[a], "rank", 3)) or 0
 		local rb = tonumber(Field(spells[b], "rank", 3)) or 0
@@ -2517,8 +2872,10 @@ function SurvivorUI_BuildSnapshot()
 		end
 		return a < b
 	end)
+
 	local list = {}
 	local showRange, showCooldown = Shows()
+
 	local function Add(entry, slot, racial)
 		local name = SpellName(Field(entry, "key", 1))
 		local color = SurvivorUI_MeterColor and SurvivorUI_MeterColor(name) or { 0.8, 0.8, 0.8 }
@@ -2531,12 +2888,23 @@ function SurvivorUI_BuildSnapshot()
 			cd = showCooldown and CooldownText(entry) or nil,
 		})
 	end
+
 	for index = 1, table.getn(order) do
-		Add(spells[order[index]], Slot(order[index], count), false)
+		local spellIndex = order[index]
+		Add(spells[spellIndex], Slot(spellIndex, count, racialSpellIndex), false)
 	end
-	if count >= 1 then
+
+	if REBORN then
+		-- Include a racial here only if the API actually placed it in the
+		-- spell list. A separate AZS_ABILITIES racial is added by RunHistory.
+		if racialSpellIndex then
+			Add(spells[racialSpellIndex], Slot(racialSpellIndex, count, racialSpellIndex), true)
+		end
+	elseif count >= 1 then
+		-- Original's final spell remains its active racial.
 		Add(spells[count], Slot(count, count), true)
 	end
+
 	return list
 end
 
@@ -2606,7 +2974,8 @@ function SurvivorUI_LongestReach()
 			-- Held: no longer missing, though its reach may not read.
 			longest.why = nil
 		end
-		if key and not (LASTING[key] or HEALING[key] or ABSORBING[key]) then
+		if key and not (LASTING[key] or HEALING[key] or ABSORBING[key]
+			or (REBORN and (REBORN_LASTING[key] or REBORN_HEALING[key] or REBORN_ABSORBING[key]))) then
 			local name = SpellName(key)
 			local reach = Reach(Slot(index, count), name, Field(entry, "rank", 3))
 			local yards = reach and tonumber((string.gsub(reach, " yd$", "")))

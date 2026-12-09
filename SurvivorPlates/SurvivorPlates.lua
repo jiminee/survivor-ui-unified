@@ -79,6 +79,12 @@
 SurvivorPlates_Standby = SurvivorUIClassicDB and SurvivorUIClassicDB.use == "classic" or nil
 if SurvivorPlates_Standby then return end
 
+-- Identify Reborn consistently with SurvivorUI's Options.lua.
+-- Keep Original on its existing nameplate discovery and classification paths.
+local function IsReborn()
+	return type(AZS) == "table" and type(AZS.On) == "function"
+end
+
 local FLAT = "Interface\\ChatFrame\\ChatFrameBackground"
 local ART = "Interface\\AddOns\\SurvivorPlates\\Art\\"
 -- Our rounded bar (bot\ferramentas\make_plate_round.py --plates), drawn in
@@ -122,6 +128,8 @@ local KINDS = {
 		skull = "EliteSkull", skullSize = 14, rise = 10 },
 	guardian = { width = 106, height = 10, name = 9,  share = 8, color = { 0.00, 0.44, 0.87 },
 		skull = "MinimapSkull", skullSize = 19, rise = 20 },
+	rift     = { width = 119, height = 11, name = 10, share = 8, color = { 0.72, 0.32, 1.00 },
+		skull = "BossSkull", skullSize = 22, rise = 30 },
 	boss     = { width = 119, height = 11, name = 10, share = 8, color = { 0.64, 0.21, 0.93 },
 		skull = "BossSkull", skullSize = 22, rise = 30 },
 	final    = { width = 128, height = 11, name = 10, share = 8, color = { 1.00, 0.50, 0.00 },
@@ -134,17 +142,26 @@ local KINDS = {
 	pet      = { width = 81,  height = 5.5, name = 6.4, share = 5, rim = true, color = { 0.30, 0.88, 0.62 } },
 	totem    = { width = 81,  height = 5.5, name = 6.4, share = 5, rim = true, color = { 0.30, 0.88, 0.62 } },
 }
+-- Reborn uses the same enemy colors as SurvivorUI's Boss Bars.
+-- Keep the original Survivor Plates palette unchanged.
+if IsReborn() then
+	KINDS.elite.color = { 0.35, 1.00, 0.20 }
+	KINDS.guardian.color = { 0.00, 0.44, 0.87 }
+	KINDS.rift.color = { 0.72, 0.32, 1.00 }
+	KINDS.boss.color = { 1.00, 0.55, 0.15 }
+	KINDS.final.color = { 0.95, 0.25, 0.55 }
+end
 local FRIEND_KINDS = { pet = true, totem = true, party = true }
 local FADE = 0.75                -- the rank and file's colors, behind the rest
 -- Each enemy kind's switch (the final boss's is the bosses'), and its mark's
 -- in Survivor UI's Raid marks.
-local SWITCH = { normal = "normal", elite = "elite", guardian = "guardian", boss = "boss", final = "boss" }
-local MARKED = { elite = "elite", guardian = "guardian", boss = "boss", final = "boss" }
+local SWITCH = { normal = "normal", elite = "elite", guardian = "guardian", rift = "rift", boss = "boss", final = "boss" }
+local MARKED = { elite = "elite", guardian = "guardian", rift = "rift", boss = "boss", final = "boss" }
 -- World anchors and AZS_UnitKind supply exact Reborn kinds; live API data
 -- supplies Original special-enemy kinds and Reborn boss/guardian fallbacks.
-local KIND_OF = { elite = "elite", guardian = "guardian", boss = "boss", finalBoss = "final", final = "final",
-	normal = "normal" }
-local QUERY = { kinds = { "elite", "guardian", "boss", "finalBoss" }, states = { "alive" } }
+local KIND_OF = { elite = "elite", guardian = "guardian", rift = "rift", riftBoss = "rift",
+	boss = "boss", finalBoss = "final", final = "final", normal = "normal" }
+local QUERY = { kinds = { "elite", "guardian", "riftBoss", "boss", "finalBoss" }, states = { "alive" } }
 local READ_EVERY = 0.25          -- the anchors' catalog
 local CLAIM_EVERY = 0.1          -- their spots on the screen
 local CLAIM_LASTS = 0.6          -- a plate's claim, unclaimed since
@@ -235,11 +252,22 @@ local function RefreshLiveKinds()
 	end
 	liveRefreshAt = now
 	local found = {}
-	local reborn = AZS_GetWorldAnchors and AZS_ProjectWorldAnchors
+	local reborn = IsReborn()
 
 	if reborn then
-		-- Reborn's dedicated lists have stable spawn IDs and names. AZS_UNITS
-		-- is not its complete Elite/Guardian catalog, so do not use it here.
+		-- Reborn's AZS_UNITS records expose Rift Bosses directly by kind.
+		-- Keep this limited to rift: the dedicated getters remain the
+		-- authoritative Elite, Guardian and Boss sources.
+		if type(AZS_UNITS) == "table" then
+			for index = 1, table.getn(AZS_UNITS) do
+				local unit = AZS_UNITS[index]
+				local name = Field(unit, "name", 3)
+				local kind = Field(unit, "kind", 1)
+				if kind == "rift" then
+					AddLiveKind(found, name, "rift")
+				end
+			end
+		end
 		if AZS_GetBosses then
 			local ok, bosses = pcall(AZS_GetBosses)
 			if ok and type(bosses) == "table" then
@@ -328,6 +356,10 @@ local function Settings()
 		db.friendsChosen = true
 		db.names = true
 		db.targetPlate = false
+	end
+	-- Reborn Rift Bosses: on by default, without overwriting the player's choice.
+	if IsReborn() and db.show.rift == nil then
+		db.show.rift = true
 	end
 	db.scale = db.scale or 1
 	-- From v3.0.36 clicks go through the plates, as asked on Discord.
@@ -759,7 +791,7 @@ end
 -- Match both name and kind, and only accept a unique ID: same-name enemies
 -- must never inherit one another's debuffs.
 local function RebornUnitId(overlay)
-	if not (AZS_GetWorldAnchors and AZS_ProjectWorldAnchors) then
+	if not (IsReborn()) then
 		return nil
 	end
 
@@ -1167,7 +1199,7 @@ local function Update(overlay, settings, hasTarget, now)
 	local name = stock.name:GetText()
 	local low, high = stock.health:GetMinMaxValues()
 	local friend = IsFriend(stock) and true or false
-	local reborn = AZS_GetWorldAnchors and AZS_ProjectWorldAnchors
+	local reborn = IsReborn()
 	if reborn then
 		-- Anchor claims expire even when the frame keeps the same name. This
 		-- also retires the unit ID used by debuff and crowd-control lookups.
@@ -1209,6 +1241,9 @@ local function Update(overlay, settings, hasTarget, now)
 			-- elite only as a temporary visual kind until its own anchor is matched.
 			kind = overlay.lastAnchorKind or overlay.kind or "elite"
 			ambiguousName = true
+		elseif named[name] == "rift" then
+			-- Keep a confirmed Rift Boss purple when it becomes the target.
+			kind = "rift"
 		elseif isTarget and targetKind then
 			kind = targetKind
 		elseif named[name] then
@@ -1385,7 +1420,7 @@ local function SkinPlate(plate)
 	overlay.level = plate:GetFrameLevel()
 	-- Keep the reset routine on Reborn overlays only. Update() can call it
 	-- without adding another captured local to its Lua 5.0 upvalue budget.
-	if AZS_GetWorldAnchors and AZS_ProjectWorldAnchors then
+	if IsReborn() then
 		overlay.resetOccupant = function()
 			-- Clear identity-bound state but keep the native frame and custom art.
 			overlay.claim, overlay.claimName, overlay.claimAt, overlay.unit = nil, nil, 0, nil
@@ -1594,7 +1629,7 @@ scanner:SetScript("OnUpdate", function()
 	-- ready. Revisit all current children there, allowing incomplete candidates
 	-- to be recognized on a later frame. Existing overlays are skipped by
 	-- SkinPlate(), so this does not skin a recycled plate twice.
-	if AZS_GetWorldAnchors and AZS_ProjectWorldAnchors then
+	if IsReborn() then
 		-- Ten checks a second are quick enough to catch newly ready plates while
 		-- avoiding a full WorldFrame child scan on every rendered frame.
 		discoveryWait = discoveryWait + arg1
@@ -1632,7 +1667,7 @@ scanner:SetScript("OnUpdate", function()
 			-- A hidden-to-visible transition is another sign that the client has
 			-- returned a pooled frame to service. Clear old identity before this
 			-- frame can be considered for anchor claims or target/debuff matching.
-			if AZS_GetWorldAnchors and AZS_ProjectWorldAnchors then
+			if IsReborn() then
 				if not overlay.wasVisible then
 					if overlay.resetOccupant then
 						overlay.resetOccupant()
@@ -1645,13 +1680,13 @@ scanner:SetScript("OnUpdate", function()
 			if plate:GetAlpha() == 1 then
 				bright = bright + 1
 			end
-		elseif AZS_GetWorldAnchors and AZS_ProjectWorldAnchors then
+		elseif IsReborn() then
 			-- Remember that the native frame left Reborn's visible pool so its
 			-- next appearance starts with no stale occupant state.
 			overlay.wasVisible = nil
 		end
 	end
-	if AZS_GetWorldAnchors and AZS_ProjectWorldAnchors then
+	if IsReborn() then
 		readWait = readWait + arg1
 		if readWait >= READ_EVERY then
 			readWait = 0
@@ -1800,8 +1835,14 @@ end
 -- Each kind's command (all, friends: the earlier ones) and its name.
 local COMMAND_KINDS = { normal = "normal", all = "normal", elites = "elite", guardians = "guardian", bosses = "boss",
 	pets = "pet", friends = "pet", totems = "totem", party = "party", coop = "party" }
+-- Rift Bosses are a separate toggle, available only in Reborn.
+if IsReborn() then
+	COMMAND_KINDS.rift = "rift"
+end
 local KIND_NAMES = { normal = "The rank and file", elite = "Elites", guardian = "Guardians", boss = "Bosses",
 	pet = "Your pets and summons", totem = "Your totems", party = "Co-op members" }
+-- Include Rift in the Suggested setup only on Reborn.
+if IsReborn() then KIND_NAMES.rift = "Rift Bosses" end
 
 BINDING_HEADER_SURVIVORPLATES = "Survivor Plates"
 BINDING_NAME_SURVIVORPLATES_TOGGLE = "Nameplates on or off"
@@ -1959,6 +2000,7 @@ function SurvivorPlates_Defaults()
 	show.normal = false
 	show.elite, show.guardian, show.boss = true, true, true
 	show.pet, show.totem, show.party = true, true, true
+	if IsReborn() then show.rift = true end
 	settings.friendsChosen = true
 	settings.names = true
 	settings.targetPlate = false

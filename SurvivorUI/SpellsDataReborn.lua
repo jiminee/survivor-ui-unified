@@ -1,20 +1,16 @@
 -- Survivor UI - Reborn spell ranges for the per-class range indicator.
--- Source: spells.json in jiminee/survivor-ui-unified (data/reborn) (2026-11-30).
--- Includes every non-zero-range spell for the nine currently open classes,
--- except spells whose primary purpose is to apply a buff to the caster or party.
--- Healing, crowd-control, and utility spells are intentionally retained.
--- Each spell uses: key, English name, and its Reborn range in yards.
+-- Generated from the official Azeroth Survivors Reborn data API (spells.json).
+-- Preserves the established spell selection; entries use stable key, name, and range in yards.
 
 if SurvivorUI_Standby then return end
 
 SURVIVORUI_REBORN_SPELLS = {
-	-- Warrior spells.
 	WARRIOR = {
 		{ "cleave", "Cleave", 10 },
 		{ "whirlwind", "Whirlwind", 12 },
 		{ "thunder_clap", "Thunder Clap", 10 },
 		{ "mortal_strike", "Mortal Strike", 10 },
-		{ "execute", "Execute", 10 },
+		{ "execute", "Execute", 12 },
 		{ "demo_shout", "Demoralizing Shout", 14 },
 		{ "bloodthirst", "Bloodthirst", 10 },
 		{ "rend", "Rend", 10 },
@@ -24,22 +20,18 @@ SURVIVORUI_REBORN_SPELLS = {
 		{ "heroic_throw", "Heroic Throw", 30 },
 		{ "victory_rush", "Victory Rush", 10 },
 	},
-
-	-- Paladin spells.
 	PALADIN = {
 		{ "exorcism", "Exorcism", 25 },
 		{ "hammer_of_wrath", "Hammer of Wrath", 28 },
 		{ "holy_shock", "Holy Shock", 22 },
 		{ "holy_wrath", "Holy Wrath", 12 },
-		{ "judgement", "Judgement", 12 },
+		{ "judgement", "Judgement of Light", 12 },
 		{ "hammer_of_justice", "Hammer of Justice", 12 },
 		{ "divine_storm", "Divine Storm", 12 },
 		{ "hammer_of_the_righteous", "Hammer of the Righteous", 10 },
 		{ "avengers_shield", "Avenger's Shield", 30 },
 		{ "crusader_strike", "Crusader Strike", 10 },
 	},
-
-	-- Hunter spells.
 	HUNTER = {
 		{ "auto_shot", "Auto Shot", 32 },
 		{ "arcane_shot", "Arcane Shot", 32 },
@@ -50,7 +42,7 @@ SURVIVORUI_REBORN_SPELLS = {
 		{ "concussive_shot", "Concussive Shot", 30 },
 		{ "aimed_shot", "Aimed Shot", 35 },
 		{ "immolation_trap", "Immolation Trap", 10 },
-		{ "frost_trap", "Frost Trap", 10 },
+		{ "frost_trap", "Freezing Trap", 10 },
 		{ "hunters_mark", "Hunter's Mark", 35 },
 		{ "explosive_shot", "Explosive Shot", 30 },
 		{ "chimera_shot", "Chimera Shot", 35 },
@@ -59,8 +51,6 @@ SURVIVORUI_REBORN_SPELLS = {
 		{ "steady_shot", "Steady Shot", 32 },
 		{ "kill_command", "Kill Command", 30 },
 	},
-
-	-- Rogue spells.
 	ROGUE = {
 		{ "sinister_strike", "Sinister Strike", 10 },
 		{ "eviscerate", "Eviscerate", 10 },
@@ -76,8 +66,6 @@ SURVIVORUI_REBORN_SPELLS = {
 		{ "mutilate", "Mutilate", 10 },
 		{ "envenom", "Envenom", 10 },
 	},
-
-	-- Priest spells.
 	PRIEST = {
 		{ "smite", "Smite", 28 },
 		{ "sw_pain", "Shadow Word: Pain", 28 },
@@ -92,8 +80,6 @@ SURVIVORUI_REBORN_SPELLS = {
 		{ "mind_sear", "Mind Sear", 30 },
 		{ "vampiric_touch", "Vampiric Touch", 30 },
 	},
-
-	-- Shaman spells.
 	SHAMAN = {
 		{ "lightning_bolt", "Lightning Bolt", 30 },
 		{ "chain_lightning", "Chain Lightning", 28 },
@@ -108,8 +94,6 @@ SURVIVORUI_REBORN_SPELLS = {
 		{ "lava_lash", "Lava Lash", 10 },
 		{ "feral_spirit", "Feral Spirit", 30 },
 	},
-
-	-- Mage spells.
 	MAGE = {
 		{ "fireball", "Fireball", 30 },
 		{ "frostbolt", "Frostbolt", 30 },
@@ -130,8 +114,6 @@ SURVIVORUI_REBORN_SPELLS = {
 		{ "dragons_breath", "Dragon's Breath", 10 },
 		{ "mirror_image", "Mirror Image", 30 },
 	},
-
-	-- Warlock spells.
 	WARLOCK = {
 		{ "shadow_bolt", "Shadow Bolt", 30 },
 		{ "corruption", "Corruption", 30 },
@@ -143,15 +125,13 @@ SURVIVORUI_REBORN_SPELLS = {
 		{ "searing_pain", "Searing Pain", 26 },
 		{ "drain_life", "Drain Life", 22 },
 		{ "fear", "Fear", 20 },
-		{ "soul_fire", "Soulfire", 35 },
+		{ "soul_fire", "Soul Fire", 35 },
 		{ "chaos_bolt", "Chaos Bolt", 35 },
 		{ "haunt", "Haunt", 30 },
 		{ "unstable_affliction", "Unstable Affliction", 30 },
 		{ "shadowfury", "Shadowfury", 30 },
 		{ "shadowflame", "Shadowflame", 10 },
 	},
-
-	-- Druid spells.
 	DRUID = {
 		{ "wrath", "Wrath", 30 },
 		{ "moonfire", "Moonfire", 30 },
@@ -159,80 +139,75 @@ SURVIVORUI_REBORN_SPELLS = {
 		{ "hurricane", "Hurricane", 28 },
 		{ "insect_swarm", "Insect Swarm", 28 },
 		{ "entangling_roots", "Entangling Roots", 25 },
-		{ "swipe", "Swipe", 10 },
+		{ "swipe", "Swipe (Bear)", 10 },
 		{ "shred", "Shred", 10 },
 		{ "faerie_fire", "Faerie Fire", 30 },
 		{ "starfall", "Starfall", 30 },
 		{ "typhoon", "Typhoon", 12 },
-		{ "mangle", "Mangle", 10 },
+		{ "mangle", "Mangle (Bear)", 10 },
 		{ "lacerate", "Lacerate", 10 },
 	},
-
-    -- Death Knight spells.
-    DEATHKNIGHT = {
-        { "icy_touch", "Icy Touch", 10 },
-        { "plague_strike", "Plague Strike", 10 },
-        { "dk_death_coil", "Death Coil", 30 },
-        { "blood_boil", "Blood Boil", 12 },
-        { "death_and_decay", "Death and Decay", 30 },
-        { "howling_blast", "Howling Blast", 10 },
-        { "obliterate", "Obliterate", 10 },
-        { "heart_strike", "Heart Strike", 10 },
-        { "scourge_strike", "Scourge Strike", 10 },
-        { "pestilence", "Pestilence", 10 },
-        { "death_strike", "Death Strike", 10 },
-        { "chains_of_ice", "Chains of Ice", 20 },
-        { "frost_strike", "Frost Strike", 12 },
-        { "unholy_blight", "Unholy Blight", 10 },
-        { "summon_gargoyle", "Summon Gargoyle", 30 },
-    },
-
-    -- Monk spells.
-    MONK = {
-        { "jab", "Jab", 10 },
-        { "tiger_palm", "Tiger Palm", 10 },
-        { "blackout_kick", "Blackout Kick", 10 },
-        { "rising_sun_kick", "Rising Sun Kick", 10 },
-        { "fists_of_fury", "Fists of Fury", 12 },
-        { "chi_wave", "Chi Wave", 25 },
-        { "chi_burst", "Chi Burst", 18 },
-        { "touch_of_death", "Touch of Death", 10 },
-        { "strike_of_the_windlord", "Strike of the Windlord", 10 },
-        { "leg_sweep", "Leg Sweep", 10 },
-        { "black_ox_statue", "Summon Black Ox Statue", 10 },
-        { "keg_smash", "Keg Smash", 10 },
-        { "breath_of_fire", "Breath of Fire", 10 },
-        { "exploding_keg", "Exploding Keg", 30 },
-        { "hundred_hand_slap", "Hundred-Hand Slap", 10 },
-        { "chi_explosion", "Chi Explosion", 10 },
-        { "crackling_jade_lightning", "Crackling Jade Lightning", 25 },
-        { "whirling_dragon_punch", "Whirling Dragon Punch", 11 },
-        { "invoke_xuen", "Invoke Xuen, the White Tiger", 30 },
-        { "charging_ox_wave", "Charging Ox Wave", 16 },
-        { "song_of_chiji", "Song of Chi-Ji", 14 },
-    },
-
-    -- Demon Hunter spells.
-    DEMONHUNTER = {
-        { "demons_bite", "Demon's Bite", 10 },
-        { "chaos_strike", "Chaos Strike", 10 },
-        { "blade_dance", "Blade Dance", 12 },
-        { "eye_beam", "Eye Beam", 20 },
-        { "fel_rush", "Fel Rush", 14 },
-        { "throw_glaive", "Throw Glaive", 25 },
-        { "felblade", "Felblade", 15 },
-        { "chaos_nova", "Chaos Nova", 10 },
-        { "the_hunt", "The Hunt", 35 },
-        { "vengeful_retreat", "Vengeful Retreat", 10 },
-        { "shear", "Shear", 10 },
-        { "soul_cleave", "Soul Cleave", 12 },
-        { "spirit_bomb", "Spirit Bomb", 12 },
-        { "sigil_of_flame", "Sigil of Flame", 25 },
-        { "sigil_of_misery", "Sigil of Misery", 25 },
-        { "fiery_brand", "Fiery Brand", 20 },
-        { "fel_devastation", "Fel Devastation", 15 },
-        { "consume", "Consume", 25 },
-        { "void_ray", "Void Ray", 25 },
-        { "collapsing_star", "Collapsing Star", 25 },
-    },
+	DEATHKNIGHT = {
+		{ "icy_touch", "Icy Touch", 10 },
+		{ "plague_strike", "Plague Strike", 10 },
+		{ "dk_death_coil", "Death Coil", 30 },
+		{ "blood_boil", "Blood Boil", 12 },
+		{ "death_and_decay", "Death and Decay", 30 },
+		{ "howling_blast", "Howling Blast", 12 },
+		{ "obliterate", "Obliterate", 10 },
+		{ "heart_strike", "Heart Strike", 10 },
+		{ "scourge_strike", "Scourge Strike", 10 },
+		{ "pestilence", "Pestilence", 10 },
+		{ "death_strike", "Death Strike", 10 },
+		{ "chains_of_ice", "Chains of Ice", 20 },
+		{ "frost_strike", "Frost Strike", 12 },
+		{ "unholy_blight", "Unholy Blight", 10 },
+		{ "summon_gargoyle", "Summon Gargoyle", 30 },
+	},
+	MONK = {
+		{ "jab", "Jab", 10 },
+		{ "tiger_palm", "Tiger Palm", 10 },
+		{ "blackout_kick", "Blackout Kick", 10 },
+		{ "rising_sun_kick", "Rising Sun Kick", 10 },
+		{ "fists_of_fury", "Fists of Fury", 12 },
+		{ "chi_wave", "Chi Wave", 25 },
+		{ "chi_burst", "Chi Burst", 18 },
+		{ "touch_of_death", "Touch of Death", 10 },
+		{ "strike_of_the_windlord", "Strike of the Windlord", 10 },
+		{ "leg_sweep", "Leg Sweep", 10 },
+		{ "black_ox_statue", "Summon Black Ox Statue", 10 },
+		{ "keg_smash", "Keg Smash", 10 },
+		{ "breath_of_fire", "Breath of Fire", 10 },
+		{ "exploding_keg", "Exploding Keg", 30 },
+		{ "hundred_hand_slap", "Hundred-Hand Slap", 10 },
+		{ "chi_explosion", "Chi Explosion", 10 },
+		{ "crackling_jade_lightning", "Crackling Jade Lightning", 25 },
+		{ "whirling_dragon_punch", "Whirling Dragon Punch", 11 },
+		{ "invoke_xuen", "Invoke Xuen, the White Tiger", 30 },
+		{ "charging_ox_wave", "Charging Ox Wave", 16 },
+		{ "song_of_chiji", "Song of Chi-Ji", 14 },
+	},
+	DEMONHUNTER = {
+		{ "demons_bite", "Demon's Bite", 10 },
+		{ "chaos_strike", "Chaos Strike", 10 },
+		{ "blade_dance", "Blade Dance", 12 },
+		{ "eye_beam", "Eye Beam", 20 },
+		{ "fel_rush", "Fel Rush", 14 },
+		{ "throw_glaive", "Throw Glaive", 25 },
+		{ "felblade", "Felblade", 15 },
+		{ "chaos_nova", "Chaos Nova", 10 },
+		{ "spectral_sight", "Spectral Sight", 40 },
+		{ "the_hunt", "The Hunt", 35 },
+		{ "vengeful_retreat", "Vengeful Retreat", 10 },
+		{ "shear", "Shear", 10 },
+		{ "soul_cleave", "Soul Cleave", 12 },
+		{ "spirit_bomb", "Spirit Bomb", 12 },
+		{ "sigil_of_flame", "Sigil of Flame", 25 },
+		{ "sigil_of_misery", "Sigil of Misery", 25 },
+		{ "fiery_brand", "Fiery Brand", 20 },
+		{ "fel_devastation", "Fel Devastation", 15 },
+		{ "consume", "Consume", 25 },
+		{ "void_ray", "Void Ray", 25 },
+		{ "collapsing_star", "Collapsing Star", 25 },
+	},
 }

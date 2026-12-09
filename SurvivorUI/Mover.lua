@@ -1120,7 +1120,6 @@ local function KeepOver(name, on)
 	end
 end
 
-
 -- Convert a frame's bounds to screen shares, accounting for its own scale.
 local function ScreenRect(frame, wide, high)
 	local left, bottom = frame:GetLeft(), frame:GetBottom()
