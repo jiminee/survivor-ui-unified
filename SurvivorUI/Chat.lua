@@ -1,4 +1,6 @@
 -- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
+-- Modifications and Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Survivor UI: the chat's panel (the options, Chat: Look).
 --
 -- One dark panel holds the docked chat windows. Along its top, their names as

@@ -1,3 +1,6 @@
+-- Survivor UI - Copyright (C) 2026 jiminee - GPL-3.0
+-- Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- SurvivorUI - Custom banners.
 --
 -- Game banner events (including guardian deaths) come from

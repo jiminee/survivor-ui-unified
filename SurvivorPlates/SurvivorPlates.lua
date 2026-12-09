@@ -1,4 +1,6 @@
 -- Survivor Plates - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
+-- odifications and Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Survivor Plates: nameplates for Azeroth Survivors, in the manner of the old
 -- plates (SurvivorUI Classic's, brought here in v3.0.53 with its corners less
 -- round, Lucas 2026-11-02): a thin black line round the bar, the name over it,

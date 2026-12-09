@@ -101,6 +101,12 @@
 - 在副本地图中，客户端不提供英雄的位置，小地图上没有宝箱和巢穴标记，守护者也没有方向和距离。
 - 减益效果只能从当前目标读取，所以只有目标的姓名板显示它们。
 
+## 致谢
+
+Survivor UI 和 Survivor Plates 的原始版本由 **morderous** 制作（[github.com/morderous/survivor-ui](https://github.com/morderous/survivor-ui)）。
+
+**Azeroth Survivors Reborn 版本开发：jiminee**（[jiminee/survivor-ui-unified](https://github.com/jiminee/survivor-ui-unified)）。Reborn 专属功能、API 集成和适配工作由 jiminee 开发；原始插件仍归功于 morderous。
+
 ## 更新记录
 
 完整的说明和每个版本的更新记录见[英文 README](README.md#changes)。

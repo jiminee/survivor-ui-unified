@@ -1,4 +1,8 @@
+-- Survivor UI - Copyright (C) 2026 jiminee - GPL-3.0
+-- Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Survivor UI - Original spell ranges for the per-class range indicator.
+-- Catalog curation by jiminee; underlying spell data remains game data.
 -- Source: data/original/spells.json.
 -- Spell order and reach values are preserved from Options.lua (2026-11-04).
 -- Each spell uses: key, English name, yards, and optional "radius" or "cone".

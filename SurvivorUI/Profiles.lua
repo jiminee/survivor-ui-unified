@@ -1,4 +1,6 @@
--- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
+-- Survivor UI - Copyright (C) 2026 jiminee - GPL-3.0
+-- Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Local, edition-specific configuration profiles.
 --
 -- Profiles reuse the portable settings package format internally. This keeps

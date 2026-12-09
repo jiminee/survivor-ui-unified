@@ -1,4 +1,6 @@
 -- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
+-- Modifications and Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Survivor UI: marks on the world itself, from the game's 0.139.2 world
 -- anchors (AZS_GetWorldAnchors, AZS_ProjectWorldAnchors,
 -- AZS_GetDownedPartyMembers), each its own switch (the options, World
@@ -71,9 +73,9 @@ local RESPAWN = { 1.00, 0.28, 0.22 }  -- the guardian leash warning.
 local DEFAULTS = {
 	worldDowned = true, worldCaches = true, worldLairs = true, worldArrows = true,
 	worldOrbs = true, worldBars = false, markDrawn = true, worldBeams = true,
-	rangeMinimap = true, rangeWorld = true,
+	rangeMinimap = false, rangeWorld = false,
 	-- The guardians' rings (below, and MapPins.lua's on the minimap).
-	leashWake = true, leashReset = true, leashWarn = true, leashMinimap = true,
+	leashWake = true, leashReset = false, leashWarn = false, leashMinimap = false,
 }
 -- A cache's beam (Lucas, 2026-11-02, after the world markers of the game's
 -- live client): a column of light BEAM_TALL yards up and BEAM_WIDE across, a

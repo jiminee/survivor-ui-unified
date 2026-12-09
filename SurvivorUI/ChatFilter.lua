@@ -1,4 +1,6 @@
 -- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
+-- Modifications and Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Survivor UI: the chat filtered, the alerts kept (the options, Chat).
 --
 -- What a run fills the chat with, read off a run's chat: six lines in ten are

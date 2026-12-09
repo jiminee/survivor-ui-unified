@@ -1,5 +1,7 @@
--- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
--- Reborn's Divine Steed / Dash button, kept apart from the Original game's UI.
+-- Survivor UI - Copyright (C) 2026 jiminee - GPL-3.0
+-- Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
+-- Survivor UI: Reborn's Divine Steed / Dash button, kept apart from Original game's UI.
 --
 -- Reborn's Dash.lua owns the ability state and AZS_Dash() action. This module
 -- mirrors the public AZS_DASH snapshot and calls that same action; it never

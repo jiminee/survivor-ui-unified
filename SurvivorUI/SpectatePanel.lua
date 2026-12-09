@@ -1,5 +1,7 @@
--- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0
--- Reborn's co-op spectating panel, styled in place.
+-- Survivor UI - Copyright (C) 2026 jiminee - GPL-3.0
+-- Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
+-- Survivor UI: Reborn's co-op spectating panel, styled in place.
 --
 -- Azeroth Survivors owns the spectator state, camera, navigation and revive
 -- messaging. This module changes presentation only; it never replaces the

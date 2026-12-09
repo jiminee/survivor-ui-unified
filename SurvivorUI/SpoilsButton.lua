@@ -1,4 +1,6 @@
--- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
+-- Survivor UI - Copyright (C) 2026 jiminee - GPL-3.0
+-- Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Survivor UI: the game's short results countdown and its "Show results" button.
 --
 -- Azeroth Survivors creates this small, unnamed frame in Spoils.lua. Its frame,

@@ -1,4 +1,6 @@
 -- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
+-- Modifications and Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Survivor UI: the run tracker, after a Mythic+ timer.
 --
 -- Under the minimap, where a quest log would sit, centered: the zone, how the

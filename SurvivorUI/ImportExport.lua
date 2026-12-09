@@ -1,5 +1,7 @@
--- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
--- Portable settings packages: approved fields, serialization, validation and import.
+-- Survivor UI - Copyright (C) 2026 jiminee - GPL-3.0
+-- Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
+-- Survivor UI: Portable settings packages: approved fields, serialization, validation and import.
 
 if SurvivorUI_Standby then return end
 

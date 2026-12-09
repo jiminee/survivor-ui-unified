@@ -1,4 +1,6 @@
--- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
+-- Survivor UI - Copyright (C) 2026 jiminee - GPL-3.0
+-- Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Russian translation of Survivor UI's options window.
 -- The window's own words are translated here; the game's terms follow its
 -- Russian localization and Locale_ru.lua. {1} to {4} stand where a value

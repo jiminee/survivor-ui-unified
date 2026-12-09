@@ -1,4 +1,6 @@
 -- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
+-- Modifications and Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Survivor UI: the options panel, /sui opt (or the minimap button).
 --
 -- A window with a column of tabs on the left, in five groups, each tab in a
@@ -228,10 +230,10 @@ sideEdge:SetWidth(1)
 
 local title = Text(panel, 15, ACCENT)
 title:SetPoint("TOPLEFT", panel, "TOPLEFT", 14, -14)
-title:SetText("Survivor UI")
+title:SetText("Survivor UI Unified")
 
 local version = Text(panel, 9, MUTED)
-version:SetPoint("BOTTOMLEFT", title, "BOTTOMRIGHT", 7, 1)
+version:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -3)
 local versionNumber = GetAddOnMetadata and GetAddOnMetadata("SurvivorUI", "Version")
 version:SetText(versionNumber and ("v"..versionNumber) or "")
 
@@ -456,7 +458,7 @@ end
 -- The sidebar from its top down: the search box, then each group's head (an
 -- arrow, its name, how many tabs it holds), the open group's tabs under it,
 -- one group open at a time. Donate and Move UI stand at its foot.
-local GROUP_TOP, GROUP_HEIGHT, TAB_HEIGHT = -78, 24, 20
+local GROUP_TOP, GROUP_HEIGHT, TAB_HEIGHT = -88, 24, 20
 local group
 for index = 1, table.getn(TABS) do
 	local tab = TABS[index]
@@ -653,7 +655,7 @@ side.box = searchBox
 panel.box = searchBox
 searchBox:SetWidth(SIDEBAR - 20)
 searchBox:SetHeight(24)
-searchBox:SetPoint("TOPLEFT", panel, "TOPLEFT", 10, -42)
+searchBox:SetPoint("TOPLEFT", panel, "TOPLEFT", 10, -52)
 searchBox:SetAutoFocus(false)
 searchBox:SetFont(SurvivorUI_FONT, 11 + FONT_BUMP, "")
 searchBox:SetTextColor(TEXT[1], TEXT[2], TEXT[3])
@@ -10637,7 +10639,7 @@ Kit.Tiles(page, {
 Kit.Split(page)
 Kit.Section(page, "Text size")
 Kit.Stepper(page, nil, 8, 18, 1,
-	function() return SurvivorUI_ChatSize and SurvivorUI_ChatSize() or 8 end,
+	function() return SurvivorUI_ChatSize and SurvivorUI_ChatSize() or 10 end,
 	function(value) if SurvivorUI_SetChatSize then SurvivorUI_SetChatSize(value) end end, "%d pt")
 Kit.Right(page)
 -- The look's own: each look keeps its strength.
@@ -14062,7 +14064,11 @@ end
 local editButton = MakeMoveButton(panel)
 editButton:SetWidth(98)
 editButton:SetHeight(24)
-editButton:SetPoint("BOTTOMRIGHT", panel, "BOTTOMLEFT", SIDEBAR - 8, 46)
+if IsReborn() then
+	editButton:SetPoint("BOTTOM", panel, "BOTTOMLEFT", SIDEBAR / 2, 56)
+else
+	editButton:SetPoint("BOTTOMRIGHT", panel, "BOTTOMLEFT", SIDEBAR - 8, 56)
+end
 editButton.glow:SetWidth(140)
 table.insert(widgets, editButton)
 
@@ -14270,115 +14276,117 @@ credit:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 12, 8)
 credit:SetWidth(SIDEBAR - 18)
 credit:SetJustifyH("LEFT")
 credit:SetTextColor(0.42, 0.42, 0.47)
-credit:SetText("by morderous \194\183 GPL-3.0\ngithub.com/morderous/\nsurvivor-ui")
+credit:SetText("Original by morderous \194\183 GPL-3.0\nReborn development: jiminee\ngithub.com/jiminee/\nsurvivor-ui-unified")
 
--- Donate, for the Ko-fi, in a light blue. The game opens no link: it shows in
--- a box, selected, for Ctrl+C.
-local KOFI = "https://ko-fi.com/morderous"
-local DONATE_BLUE = { 0.62, 0.84, 1.00 }
+if not IsReborn() then
+	-- Donate, for the Ko-fi, in a light blue. The game opens no link: it shows in
+	-- a box, selected, for Ctrl+C.
+	local KOFI = "https://ko-fi.com/morderous"
+	local DONATE_BLUE = { 0.62, 0.84, 1.00 }
 
-local linkBox
-local function ShowLink(title, url)
-	if not linkBox then
-		linkBox = CreateFrame("Frame", "SurvivorUILinkBox", panel)
-		linkBox:SetWidth(380)
-		linkBox:SetHeight(104)
-		linkBox:SetPoint("CENTER", panel, "CENTER", 0, 40)
-		linkBox:SetFrameLevel(panel:GetFrameLevel() + 30)
-		linkBox:EnableMouse(true)
-		linkBox:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
-		linkBox:SetBackdropColor(0.03, 0.05, 0.08, 0.98)
-		linkBox:SetBackdropBorderColor(DONATE_BLUE[1] * 0.75, DONATE_BLUE[2] * 0.75, DONATE_BLUE[3] * 0.75, 1)
-		linkBox.title = Text(linkBox, 12, DONATE_BLUE)
-		linkBox.title:SetPoint("TOP", linkBox, "TOP", 0, -14)
-		linkBox.edit = CreateFrame("EditBox", nil, linkBox)
-		local edit = linkBox.edit
-		edit:SetWidth(340)
-		edit:SetHeight(24)
-		edit:SetPoint("TOP", linkBox, "TOP", 0, -40)
-		edit:SetAutoFocus(false)
-		edit:SetFont(SurvivorUI_FONT, 11 + FONT_BUMP, "OUTLINE")
-		edit:SetTextColor(1, 1, 1)
-		edit:SetTextInsets(8, 8, 0, 0)
-		edit:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
-		edit:SetBackdropColor(0, 0, 0, 0.85)
-		edit:SetBackdropBorderColor(0.28, 0.32, 0.38, 1)
-		-- The link stays as it is, whatever is typed; Enter or Escape closes.
-		edit:SetScript("OnTextChanged", function()
-			if this.url and this:GetText() ~= this.url then
-				this:SetText(this.url)
-				this:HighlightText()
-			end
-		end)
-		edit:SetScript("OnEnterPressed", function() linkBox:Hide() end)
-		edit:SetScript("OnEscapePressed", function() linkBox:Hide() end)
-		linkBox.hint = Text(linkBox, 9, MUTED)
-		linkBox.hint:SetPoint("TOP", edit, "BOTTOM", 0, -8)
-		linkBox.hint:SetText("Ctrl+C copies it; paste it in your browser.")
-		local shut = CreateFrame("Button", nil, linkBox)
-		shut:SetWidth(18)
-		shut:SetHeight(18)
-		shut:SetPoint("TOPRIGHT", linkBox, "TOPRIGHT", -4, -4)
-		shut.text = Text(shut, 11, MUTED)
-		shut.text:SetPoint("CENTER", shut, "CENTER", 0, 0)
-		shut.text:SetText("x")
-		shut:SetScript("OnClick", function() linkBox:Hide() end)
-		linkBox:SetScript("OnHide", function() this.edit:ClearFocus() end)
+	local linkBox
+	local function ShowLink(title, url)
+		if not linkBox then
+			linkBox = CreateFrame("Frame", "SurvivorUILinkBox", panel)
+			linkBox:SetWidth(380)
+			linkBox:SetHeight(104)
+			linkBox:SetPoint("CENTER", panel, "CENTER", 0, 40)
+			linkBox:SetFrameLevel(panel:GetFrameLevel() + 30)
+			linkBox:EnableMouse(true)
+			linkBox:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
+			linkBox:SetBackdropColor(0.03, 0.05, 0.08, 0.98)
+			linkBox:SetBackdropBorderColor(DONATE_BLUE[1] * 0.75, DONATE_BLUE[2] * 0.75, DONATE_BLUE[3] * 0.75, 1)
+			linkBox.title = Text(linkBox, 12, DONATE_BLUE)
+			linkBox.title:SetPoint("TOP", linkBox, "TOP", 0, -14)
+			linkBox.edit = CreateFrame("EditBox", nil, linkBox)
+			local edit = linkBox.edit
+			edit:SetWidth(340)
+			edit:SetHeight(24)
+			edit:SetPoint("TOP", linkBox, "TOP", 0, -40)
+			edit:SetAutoFocus(false)
+			edit:SetFont(SurvivorUI_FONT, 11 + FONT_BUMP, "OUTLINE")
+			edit:SetTextColor(1, 1, 1)
+			edit:SetTextInsets(8, 8, 0, 0)
+			edit:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
+			edit:SetBackdropColor(0, 0, 0, 0.85)
+			edit:SetBackdropBorderColor(0.28, 0.32, 0.38, 1)
+			-- The link stays as it is, whatever is typed; Enter or Escape closes.
+			edit:SetScript("OnTextChanged", function()
+				if this.url and this:GetText() ~= this.url then
+					this:SetText(this.url)
+					this:HighlightText()
+				end
+			end)
+			edit:SetScript("OnEnterPressed", function() linkBox:Hide() end)
+			edit:SetScript("OnEscapePressed", function() linkBox:Hide() end)
+			linkBox.hint = Text(linkBox, 9, MUTED)
+			linkBox.hint:SetPoint("TOP", edit, "BOTTOM", 0, -8)
+			linkBox.hint:SetText("Ctrl+C copies it; paste it in your browser.")
+			local shut = CreateFrame("Button", nil, linkBox)
+			shut:SetWidth(18)
+			shut:SetHeight(18)
+			shut:SetPoint("TOPRIGHT", linkBox, "TOPRIGHT", -4, -4)
+			shut.text = Text(shut, 11, MUTED)
+			shut.text:SetPoint("CENTER", shut, "CENTER", 0, 0)
+			shut.text:SetText("x")
+			shut:SetScript("OnClick", function() linkBox:Hide() end)
+			linkBox:SetScript("OnHide", function() this.edit:ClearFocus() end)
+		end
+		linkBox.title:SetText(title)
+		linkBox.edit.url = url
+		linkBox.edit:SetText(url)
+		linkBox:Show()
+		linkBox.edit:SetFocus()
+		linkBox.edit:HighlightText()
 	end
-	linkBox.title:SetText(title)
-	linkBox.edit.url = url
-	linkBox.edit:SetText(url)
-	linkBox:Show()
-	linkBox.edit:SetFocus()
-	linkBox.edit:HighlightText()
-end
 
--- The button: a box in the Run History's Left look, in a lighter blue, alive
--- as it is (RunHistory.lua's "donate": its glow breathing, its sparks
--- drifting out to the right), brighter under the mouse. A little smaller than
--- the window's other buttons (a scale, so its word shrinks with it); its place
--- in the window's own units.
-local SUPPORT_SCALE = 0.8
-local donate = CreateFrame("Button", nil, panel)
-donate:SetScale(SUPPORT_SCALE)
-donate:SetWidth(100)
-donate:SetHeight(24)
--- At the sidebar's foot beside Move UI, over the credit: the groups open
--- one at a time, so the list no longer reaches down there (v3.1).
-donate:SetPoint("LEFT", panel, "BOTTOMLEFT", 10 / SUPPORT_SCALE, (46 + 12) / SUPPORT_SCALE)
--- Set again each time the window opens: its width by the word in the font
--- worn by then (the global font comes after this file), the word in its
--- middle, and a burst of sparks.
-local function DressDonate()
-	if not donate.badge then
-		return
+	-- The button: a box in the Run History's Left look, in a lighter blue, alive
+	-- as it is (RunHistory.lua's "donate": its glow breathing, its sparks
+	-- drifting out to the right), brighter under the mouse. A little smaller than
+	-- the window's other buttons (a scale, so its word shrinks with it); its place
+	-- in the window's own units.
+	local SUPPORT_SCALE = 0.8
+	local donate = CreateFrame("Button", nil, panel)
+	donate:SetScale(SUPPORT_SCALE)
+	donate:SetWidth(100)
+	donate:SetHeight(24)
+	-- At the sidebar's foot beside Move UI, over the credit: the groups open
+	-- one at a time, so the list no longer reaches down there (v3.1).
+	donate:SetPoint("LEFT", panel, "BOTTOMLEFT", 10 / SUPPORT_SCALE, (56 + 12) / SUPPORT_SCALE)
+	-- Set again each time the window opens: its width by the word in the font
+	-- worn by then (the global font comes after this file), the word in its
+	-- middle, and a burst of sparks.
+	local function DressDonate()
+		if not donate.badge then
+			return
+		end
+		SurvivorUI_SetResultBadge(donate.badge, "donate", nil)
+		donate.badge.text:ClearAllPoints()
+		donate.badge.text:SetPoint("CENTER", donate.badge, "CENTER", 0, 0)
+		donate:SetWidth(donate.badge:GetWidth())
 	end
-	SurvivorUI_SetResultBadge(donate.badge, "donate", nil)
-	donate.badge.text:ClearAllPoints()
-	donate.badge.text:SetPoint("CENTER", donate.badge, "CENTER", 0, 0)
-	donate:SetWidth(donate.badge:GetWidth())
+	if SurvivorUI_ResultBadge then
+		donate.badge = SurvivorUI_ResultBadge(donate)
+		donate.badge:SetPoint("CENTER", donate, "CENTER", 0, 0)
+		DressDonate()
+	end
+	donate:SetScript("OnShow", DressDonate)
+	donate:SetScript("OnEnter", function()
+		if this.badge then
+			this.badge.hot = true
+		end
+		GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
+		GameTooltip:SetText(SurvivorUI_OT("If you want to support this love project, feel free."), DONATE_BLUE[1], DONATE_BLUE[2], DONATE_BLUE[3])
+		GameTooltip:Show()
+	end)
+	donate:SetScript("OnLeave", function()
+		if this.badge then
+			this.badge.hot = nil
+		end
+		GameTooltip:Hide()
+	end)
+	donate:SetScript("OnClick", function() ShowLink("Donate", KOFI) end)
 end
-if SurvivorUI_ResultBadge then
-	donate.badge = SurvivorUI_ResultBadge(donate)
-	donate.badge:SetPoint("CENTER", donate, "CENTER", 0, 0)
-	DressDonate()
-end
-donate:SetScript("OnShow", DressDonate)
-donate:SetScript("OnEnter", function()
-	if this.badge then
-		this.badge.hot = true
-	end
-	GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
-	GameTooltip:SetText(SurvivorUI_OT("If you want to support this love project, feel free."), DONATE_BLUE[1], DONATE_BLUE[2], DONATE_BLUE[3])
-	GameTooltip:Show()
-end)
-donate:SetScript("OnLeave", function()
-	if this.badge then
-		this.badge.hot = nil
-	end
-	GameTooltip:Hide()
-end)
-donate:SetScript("OnClick", function() ShowLink("Donate", KOFI) end)
 
 ------------------------------------------------------------------------------
 

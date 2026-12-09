@@ -1730,7 +1730,9 @@ The addons are free and open source, and will stay that way. If they made your r
 
 ## Credits
 
-Survivor UI and Survivor Plates are made by **morderous** ([github.com/morderous/survivor-ui](https://github.com/morderous/survivor-ui)).
+The original Survivor UI and Survivor Plates were created by **morderous** ([github.com/morderous/survivor-ui](https://github.com/morderous/survivor-ui)).
+
+**Azeroth Survivors Reborn development: jiminee** ([jiminee/survivor-ui-unified](https://github.com/jiminee/survivor-ui-unified)). Reborn-specific features, API integrations and adaptations are developed by jiminee, while the original addon remains credited to morderous.
 
 If you use, adapt or build on this code, please credit Survivor UI and link the repository. Suggestions and bug reports are welcome on the [issues page](https://github.com/morderous/survivor-ui/issues).
 

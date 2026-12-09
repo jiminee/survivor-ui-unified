@@ -1,4 +1,6 @@
--- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0
+-- Survivor UI - Copyright (C) 2026 jiminee - GPL-3.0
+-- Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Survivor UI: Reborn's native AZSInspect character pane.
 --
 -- Reborn keeps AZSInspect as the controller for its inspection data, model

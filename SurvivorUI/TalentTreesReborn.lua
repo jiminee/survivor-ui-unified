@@ -1,4 +1,8 @@
+-- Survivor UI - Copyright (C) 2026 jiminee - GPL-3.0
+-- Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Survivor UI - Reborn talent trees for Run History.
+-- Data integration by jiminee; source: official Azeroth Survivors Reborn API.
 -- Generated from the official Azeroth Survivors Reborn data API (talents.json); do not edit by hand.
 -- Rows and columns are zero-based, matching the Reborn talent menu.
 

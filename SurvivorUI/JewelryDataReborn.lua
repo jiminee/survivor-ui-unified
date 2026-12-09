@@ -1,7 +1,9 @@
-
--- Survivor UI - Reborn jewelry collection data.
+-- Survivor UI - Reborn data integration by jiminee.
+-- Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Source: jewelry.json, amulets.json, legends.json, spells.json and classes.json
 -- from jiminee/survivor-ui-unified (data/reborn).
+-- Survivor UI - Reborn jewelry collection data.
 --
 -- Ring and trinket rarity bonuses are intentionally absent because the source
 -- catalog does not define them. Jewelry.lua will continue learning bonuses

@@ -1,4 +1,6 @@
 -- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
+-- Modifications and Reborn development: jiminee.
+-- Unified source: https://github.com/jiminee/survivor-ui-unified
 -- Survivor UI: unit frames and an action bar for Azeroth Survivors, in the
 -- flat, dark manner of EllesmereUI. Everything sits in one centered row at the
 -- bottom of the screen:
@@ -171,7 +173,7 @@ local HEALTH_HEIGHT = BUTTON_SIZE - POWER_HEIGHT - 1
 
 local ENEMY = { 0.80, 0.22, 0.22 }
 
-local CHAT_SIZE = 8                             -- default; /sui chat N changes it
+local CHAT_SIZE = 10                            -- default; /sui chat N changes it
 
 -- Saved between sessions; the /sui command at the end of the file changes them.
 -- Every look the addon gives the game's interface can be switched off in the
@@ -3599,6 +3601,9 @@ globalFont:SetScript("OnEvent", function()
 			-- bosses (the boss bars off, BossBars.lua): the enemies' raid marks
 			-- drawn over them.
 			markBosses = true, markGuardians = true, markElites = true,
+			pace = false,                 -- Kill Pace
+			jewelry = false,              -- Jewelry Collection
+			hover = false,                -- White Outline
 		}
 		for key, value in pairs(look) do
 			if settings[key] == nil then
