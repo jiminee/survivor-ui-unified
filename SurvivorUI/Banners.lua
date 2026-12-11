@@ -53,7 +53,7 @@ local nativeErrorQueueDelay = 0.25
 -- Write useful handler-registration errors to the player's chat window.
 local function BannerLog(message)
 	if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-		DEFAULT_CHAT_FRAME:AddMessage("|cffffcc00[SurvivorUI Banners]|r " .. tostring(message))
+		DEFAULT_CHAT_FRAME:AddMessage("|cffff6666Survivor UI:|r " .. tostring(message))
 	end
 end
 
@@ -196,12 +196,6 @@ local function Enabled()
 	return DB().customBanners == true
 end
 
--- Reborn's compatibility API exposes AZS.On; the shared banner callback
--- alone is not a reliable game marker because the original game also has it.
-local function IsReborn()
-	return type(AZS) == "table" and type(AZS.On) == "function"
-end
-
 -- Keep Reborn categories and saved settings independent from original-game settings.
 local rebornKinds = {
 	elite = "bannersRebornElite",
@@ -242,7 +236,7 @@ end
 -- Check whether the active game's own saved settings allow this category.
 local function Allowed(kind)
 	-- Reborn has a separate category set; never reuse original-game settings.
-	if IsReborn() then
+	if SurvivorUI_IsReborn() then
 		return DB()[RebornSetting(kind)] ~= false
 	end
 
@@ -491,20 +485,20 @@ local function ShowBanner(banner)
 
 	-- Restore the saved Guardian name to Reborn defeat events when it is
 	-- already available; otherwise the delayed lookup below will supply it.
-	if IsReborn() and banner.kind == "guardian" and trackedGuardianName then
+	if SurvivorUI_IsReborn() and banner.kind == "guardian" and trackedGuardianName then
 		banner.name = trackedGuardianName
 	end
 
 	-- Reborn can send the arrival event before its lair table is updated.
 	-- Hold unnamed arrivals so the polling cycle can resolve them later.
-	if IsReborn() and banner.kind == "lair" and not trackedGuardianName then
+	if SurvivorUI_IsReborn() and banner.kind == "lair" and not trackedGuardianName then
 		table.insert(pendingRebornArrivals, { born = GetTime() })
 		return
 	end
 
 	-- Reborn can also send a defeat event before the lair changes to empty.
 	-- Keep the event pending rather than displaying an incorrect fallback name.
-	if IsReborn() and banner.kind == "guardian"
+	if SurvivorUI_IsReborn() and banner.kind == "guardian"
 		and (not banner.name or banner.name == "") and not trackedGuardianName then
 		table.insert(pendingRebornDefeats, { born = GetTime() })
 		return
@@ -655,7 +649,7 @@ end
 
 -- Track Guardian names by lair and resolve native Reborn events safely.
 RebornGuardianName = function(banner)
-	if type(banner) ~= "table" or not IsReborn()
+	if type(banner) ~= "table" or not SurvivorUI_IsReborn()
 		or (banner.kind ~= "lair" and banner.kind ~= "guardian") then
 		return nil
 	end
@@ -736,7 +730,7 @@ local function SeedLairStates()
 			lairStates[key] = lair.state
 
 			-- Preserve any Guardians already occupying lairs when tracking starts.
-			if IsReborn() and lair.state ~= "empty" and lair.name and lair.name ~= "" then
+			if SurvivorUI_IsReborn() and lair.state ~= "empty" and lair.name and lair.name ~= "" then
 				rebornGuardianLairs[key] = lair.name
 			end
 		end
@@ -764,9 +758,7 @@ end
 local function CheckLairs()
 	-- Reborn sends a native "lair" banner for guardian arrivals. Do not infer
 	-- a second arrival from polling the same lair state table.
-	if IsReborn() then
-		return
-	end
+	if SurvivorUI_IsReborn() then return end
 
 	local phase = AZS_GetPhase and AZS_GetPhase() or (AZS_RUN and AZS_RUN.ph)
 	if phase ~= "playing" then
@@ -809,7 +801,7 @@ end
 
 -- Retry pending Reborn arrivals after the lair table has time to update.
 local function ProcessPendingRebornArrivals()
-	if not IsReborn() or table.getn(pendingRebornArrivals) == 0 then
+	if not SurvivorUI_IsReborn() or table.getn(pendingRebornArrivals) == 0 then
 		return
 	end
 
@@ -839,7 +831,7 @@ end
 
 -- Retry pending Reborn defeats until the defeated Guardian's lair is empty.
 local function ProcessPendingRebornDefeats()
-	if not IsReborn() or table.getn(pendingRebornDefeats) == 0 then
+	if not SurvivorUI_IsReborn() or table.getn(pendingRebornDefeats) == 0 then
 		return
 	end
 
@@ -919,7 +911,7 @@ bannerEvents:SetScript("OnEvent", function()
 			if phase ~= "playing" then
 				-- Keep pending Reborn defeats through the choosing phase so the delayed
 				-- lair update can still identify the defeated Guardian.
-				local preservePendingDefeat = IsReborn() and phase == "choosing"
+				local preservePendingDefeat = SurvivorUI_IsReborn() and phase == "choosing"
 					and table.getn(pendingRebornDefeats) > 0
 				if not preservePendingDefeat then
 					lairStates = {}

@@ -37,7 +37,7 @@ local SLOTS = 6                 -- spell slots a run has
 local RACIAL_SLOT = 12          -- the action bar's last button carries the racial
 -- Original has room for two passive traits; Reborn has one selected passive.
 -- Keep every row the same height and let the panel bounds fit the full list.
-local REBORN = type(AZS_RequestAbilities) == "function"
+local REBORN = SurvivorUI_IsReborn()
 local PASSIVE_ROWS = REBORN and 1 or 2
 local ROW_COUNT = SLOTS + 1 + PASSIVE_ROWS
 local MUTED = { 0.45, 0.45, 0.45 }
@@ -1604,7 +1604,7 @@ end)
 
 -- Reborn does not populate AZS_ABILITIES until the addon asks for its snapshot.
 -- The server clears that table on a zone update, so request it again then.
-if REBORN and AZS and AZS.On then
+if REBORN then
 	AZS.On("AZSABILITIES", function()
 		-- Draw reads the newly supplied AZS_ABILITIES table on its next tick.
 	end)

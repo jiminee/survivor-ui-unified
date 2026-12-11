@@ -12,12 +12,8 @@ if SurvivorUI_Standby then return end
 local MAX_CUSTOM_PROFILES = 3
 local MAX_PROFILE_NAME = 24
 
-local function IsReborn()
-	return type(AZS) == "table" and type(AZS.On) == "function"
-end
-
 local function EditionKey()
-	return IsReborn() and "reborn" or "original"
+	return SurvivorUI_IsReborn() and "reborn" or "original"
 end
 
 local function Trim(value)

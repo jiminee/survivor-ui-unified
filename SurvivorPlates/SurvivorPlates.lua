@@ -83,6 +83,8 @@ if SurvivorPlates_Standby then return end
 
 -- Identify Reborn consistently with SurvivorUI's Options.lua.
 -- Keep Original on its existing nameplate discovery and classification paths.
+-- SurvivorPlates has its own model, thus its own .toc file
+-- keep this function local
 local function IsReborn()
 	return type(AZS) == "table" and type(AZS.On) == "function"
 end

@@ -16,10 +16,6 @@
 
 if SurvivorUI_Standby then return end
 
-local function IsReborn()
-	return type(AZS) == "table" and type(AZS.On) == "function"
-end
-
 local FLAT = "Interface\\ChatFrame\\ChatFrameBackground"
 local ICON = "Interface\\AddOns\\SurvivorUI\\Art\\SurvivorIconWhite"
 local ACCENT = SurvivorUI_ACCENT or { 1, 0.82, 0 }   -- the addon's own color, the class's
@@ -97,7 +93,7 @@ SurvivorUI_MAPBUTTON_COLORS = {
 -- its first color, its name }; and their first order, the first at the foot.
 local stack = {}
 local ORDER = { "options", "history", "effects", "sound", "range" }
-if not IsReborn() then
+if not SurvivorUI_IsReborn() then
 	table.insert(ORDER, "guide")
 end
 
@@ -338,18 +334,18 @@ local switches = {}
 
 -- No Spell Effects: on (effects drawn) unless "1".
 local function EffectsOn()
-    if AZS and AZS.On then return tonumber(GetCVar("azsCombatFxLimit")) ~= 4 end
+    if SurvivorUI_IsReborn() then return tonumber(GetCVar("azsCombatFxLimit")) ~= 4 end
     return GetCVar("noSpellEffects") ~= "1"
 end
 
 -- The sound effects' volume: on above nothing.
 local function SoundOn()
-    if AZS and AZS.On then return tonumber(GetCVar("Sound_EnableSFX")) ~= 0 end
+    if SurvivorUI_IsReborn() then return tonumber(GetCVar("Sound_EnableSFX")) ~= 0 end
     return (tonumber(GetCVar("SoundVolume")) or 1) > 0
 end
 
 local function FlipEffects()
-    if AZS and AZS.On then
+    if SurvivorUI_IsReborn() then
         SetCVar("azsCombatFxLimit", EffectsOn() and "4" or "0")
     else
         SetCVar("noSpellEffects", EffectsOn() and "1" or "0")
@@ -358,7 +354,7 @@ end
 
 -- Muted, the volume it had is kept for the way back.
 local function FlipSound()
-    if AZS and AZS.On then
+    if SurvivorUI_IsReborn() then
         SetCVar("Sound_EnableSFX", SoundOn() and "0" or "1")
         return
     end
@@ -529,7 +525,7 @@ guideButton.icon = guideButton:CreateTexture(nil, "ARTWORK")
 guideButton.icon:SetTexture(FLAT)
 guideButton.ownIcon = guideButton.icon
 Square(guideButton, guideButton.icon)
-if not IsReborn() then
+if not SurvivorUI_IsReborn() then
 	stack.guide = { frame = guideButton, option = "guideMapButton", color = "gold", title = "Guide" }
 end
 guideButton.mark = guideButton:CreateFontString(nil, "OVERLAY")

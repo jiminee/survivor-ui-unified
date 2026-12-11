@@ -30,7 +30,7 @@ if SurvivorUI_Standby then return end
 
 -- Reborn's guardian reset behavior is not verified. Keep its minimap
 -- free of the Original game's lair-based reset indicator.
-local REBORN = type(AZS) == "table" and type(AZS.On) == "function"
+local REBORN = SurvivorUI_IsReborn()
 local ART = "Interface\\AddOns\\SurvivorUI\\Art\\"
 local FONT_BUMP = SurvivorUI_FONT_BUMP or 0
 local PIN_SIZE = 16                -- a pin's size untouched; on the edge, 11 of each 16
@@ -44,13 +44,6 @@ local INSIDE_YARDS = { [0] = 300, [1] = 240, [2] = 180, [3] = 120, [4] = 80, [5]
 
 local function Enabled()
 	return not SurvivorUI_Feature or SurvivorUI_Feature("mapPins")
-end
-
--- Reborn exposes current guardian-lair anchors through its AZS API. Use those
--- live anchors instead of the saved lair coordinates, which may be stale after
--- randomized placement. Original continues to use its established lair data.
-local function IsReborn()
-	return type(AZS) == "table" and type(AZS.On) == "function"
 end
 
 local function Playing()
@@ -629,7 +622,10 @@ local function Update()
 					Place(pin, east, south, yardsAcross, cacheSize)
 				end
 			end
-			local reborn = IsReborn()
+			-- Reborn exposes current guardian-lair anchors through its AZS API. Use those
+			-- live anchors instead of the saved lair coordinates, which may be stale after
+			-- randomized placement. Original continues to use its established lair data.
+			local reborn = SurvivorUI_IsReborn()
 			local lairSize = SurvivorUI_PinSize("lair")
 			-- Original's lair timers count down from the last shared game update.
 			-- Reborn has no supported timer for a future randomized lair location.
@@ -818,7 +814,7 @@ end
 
 -- /sui pins: what the addon reads, to check the pins against the world.
 function SurvivorUI_PinsReport()
-	local say = function(text) DEFAULT_CHAT_FRAME:AddMessage("|cffffd100Survivor UI|r "..text) end
+	local say = function(text) DEFAULT_CHAT_FRAME:AddMessage("Survivor UI: "..text) end
 	say("zone: "..tostring(AZS_ZONE and AZS_ZONE.zone).." (map "..tostring(AZS_ZONE and AZS_ZONE.map)
 		.."); the client's: "..tostring(GetRealZoneText and GetRealZoneText()))
 	local chests = AZS_CHESTS or {}

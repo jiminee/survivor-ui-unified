@@ -342,12 +342,6 @@ local heroAt                     -- { x, y, z } from AZS_GetPlayerPosition, read
 local base                       -- an anchor that stays put, for spots by offset: { id, x, y, z }
 local rangeAnchor                -- Reborn's moving local-player anchor, used by its Character ring
 
--- Reborn has its own API table; its randomized lairs have no future refill
--- positions, so only lairs attached to a currently present guardian are used.
-local function IsReborn()
-	return type(AZS) == "table" and type(AZS.On) == "function"
-end
-
 local function Field(entry, name, index)
 	if entry[name] ~= nil then
 		return entry[name]
@@ -413,9 +407,9 @@ end
 
 local function ReadAll()
 	local entries = {}
-	local reborn = IsReborn()
+	local reborn = SurvivorUI_IsReborn()
 	Read({ kinds = SPECIAL }, entries)
-	local explosive = IsReborn() and On("worldOrbs") and SurvivorUI_RunAffixNames and Has(SurvivorUI_RunAffixNames(), "Explosive")
+	local explosive = SurvivorUI_IsReborn() and On("worldOrbs") and SurvivorUI_RunAffixNames and Has(SurvivorUI_RunAffixNames(), "Explosive")
 	if explosive then
 		local enemies = {}
 		Read({ kinds = { "enemy" }, states = { "alive" } }, enemies)
@@ -518,7 +512,7 @@ local function ReadAll()
 					name = entry.name, awake = entry.state == "awake" }
 			end
 		elseif entry.kind == "enemy" then
-			if IsReborn() and entry.name == ORB then
+			if SurvivorUI_IsReborn() and entry.name == ORB then
 				-- Reborn Explosive Orbs use their world position because
 				-- their overhead attachment can project offscreen.
 				spot = { anchor = entry.anchorId, attachment = "position", lift = 5.0, look = "orb" }
@@ -1135,7 +1129,7 @@ end
 do
     -- Reborn's guardian reset behavior is not verified. Do not draw the
     -- Original game's lair-based reset indicator in Reborn.
-    local REBORN = IsReborn()
+    local REBORN = SurvivorUI_IsReborn()
     local WAKE, LEASH, WARN = 20, 97.5, 10   -- HOME, 3 yards: ReadAll's
 	-- The screen reaches about 90 yards up from the hero (the camera looks
 	-- ahead, from behind): SEEN past that.
@@ -1337,7 +1331,7 @@ local function DrawRing()
 	local asks, count = {}, 0
 	-- Original uses a stationary world anchor and offsets from its position.
 	-- Reborn uses the moving player anchor and offsets directly from the hero.
-	local reborn = IsReborn()
+	local reborn = SurvivorUI_IsReborn()
 	local anchor = reborn and rangeAnchor or base
 	local ringOn = reach and anchor and heroAt and On("rangeWorld")
 

@@ -61,12 +61,6 @@ local function DB()
 	return SurvivorUIDB
 end
 
--- Reborn has a distinct API and randomized guardian-lair locations. Keep
--- its minimap options separate without changing Original's saved settings.
-local function IsReborn()
-	return type(AZS) == "table" and type(AZS.On) == "function"
-end
-
 -- Reborn's Character and Friends buttons, at the bottom right.
 -- This option belongs to SurvivorUI, not the game's own settings.
 local function ApplyCharFriendsButtons()
@@ -389,7 +383,7 @@ local paneOpenedHere
 local function CharacterPaneFor(key)
 	-- Reborn: open the native pane when its Options tab is selected.
 	-- Never close it when leaving the tab or closing Options.
-	if IsReborn() then
+	if SurvivorUI_IsReborn() then
 		local pane = getglobal("AZSInspect")
 		if key == "character" and pane and not pane:IsShown() then
 			if AZS_InspectUnit then
@@ -1904,7 +1898,7 @@ local function LoadSettings(includeLayout)
 			or SurvivorUI_T("These settings already match. No changes are needed.")
 
 		DEFAULT_CHAT_FRAME:AddMessage(
-			"|cff8cc7ffSurvivor UI:|r " .. message
+			"Survivor UI: " .. message
 		)
 		return
 	end
@@ -2240,7 +2234,7 @@ Note(page, "Each part also has a size of its own, on top of this one, in its own
 -- color and a size, with its touches; it changes as they are picked, so the
 -- cursor over the window is the preview.
 -- SetCursor doesn't work with Reborn (2026.12.01, so disabled for Reborn)
-if not IsReborn() then
+if not SurvivorUI_IsReborn() then
 	Subheader(page, "Mouse cursor")
 	Check(page, "Cursor in a color of yours", function() return SurvivorUI_CursorOn and SurvivorUI_CursorOn() end,
 		function() if SurvivorUI_SetCursorOn then SurvivorUI_SetCursorOn(not SurvivorUI_CursorOn()) end end,
@@ -2566,7 +2560,7 @@ local MODULES = {
 
 -- The Reborn API is present only in Reborn. Keep this option out of Original
 -- entirely rather than showing a control for a button that does not exist.
-if IsReborn() then
+if SurvivorUI_IsReborn() then
 	-- Apply after the Reborn buttons are created, and again when entering
 	-- the world. This also handles either addon's load order.
 	local buttonEvents = CreateFrame("Frame")
@@ -4107,7 +4101,7 @@ do
 
 	function TR.Sample()
 		local db = DB()
-		local reborn = SurvivorUI_TrackerIsReborn and SurvivorUI_TrackerIsReborn() or false
+		local reborn = SurvivorUI_IsReborn()
 		local m = {
 			zone = "Elwynn Forest",
 			heroic = 5,
@@ -4150,7 +4144,7 @@ do
 	-- Tracker.lua owns the live snapshot and its game-mode/health decisions;
 	-- this layer only supplies preview-specific lairs and display fallbacks.
 	function TR.Model()
-		local reborn = SurvivorUI_TrackerIsReborn and SurvivorUI_TrackerIsReborn() or false
+		local reborn = SurvivorUI_IsReborn()
 		local m
 
 		if reborn then
@@ -5332,7 +5326,7 @@ do
 			nil, TR.TagsOn)
 		TR.Row("Affixes", { { "icons", "Icons" }, { "words", "Words" }, { "off", "Off" } }, TR.AffixLook, TR.SetAffixLook, nil, TR.TagsOn)
 		local chips = {}
-		if not IsReborn() then
+		if not SurvivorUI_IsReborn() then
 			table.insert(chips, {
 				"Centered", OnlyIfOn("trackerTagsCentered"), function() DB().trackerTagsCentered = not DB().trackerTagsCentered or nil end,
 				"All the tags together in the middle. Off: the difficulty at the left, the affixes at the right.",
@@ -5344,15 +5338,15 @@ do
 				local db = DB()
 				db.trackerCompact = not db.trackerCompact or nil
 				-- Reborn: leaving Compact returns the tags to Centered.
-				if IsReborn() and db.trackerCompact ~= true then
+				if SurvivorUI_IsReborn() and db.trackerCompact ~= true then
 					db.trackerTagsCentered = true
 				end
 			end,
 			"The zone's name and the tags on one line, each tag as chosen. The name gives way when the line is too long (in full under the mouse); Victory, Paused or the lives left beside it when they fit, else under it. The title's Line up places the line.",
 			usable = TR.CompactUsable, why = "Only with the title and the tags on.",
-			noTooltip = IsReborn()
+			noTooltip = SurvivorUI_IsReborn()
 		})
-		if not IsReborn() then
+		if not SurvivorUI_IsReborn() then
 			table.insert(chips, {
 				"Apart", OnlyIfOn("trackerApart"), function() DB().trackerApart = not DB().trackerApart or nil end,
 				"In Compact, the zone's name at one end of the line and the tags at the other: the name at the left, or at the right with the title's Right. Victory, Paused or the lives left beside the name when they fit.",
@@ -5362,7 +5356,7 @@ do
 		end
 		Kit.Chips(tab, chips)
 		-- Only Original has a Centered chip whose explanation needs refreshing.
-		if not IsReborn() then
+		if not SurvivorUI_IsReborn() then
 			local chip = widgets[table.getn(widgets) - table.getn(chips) + 1]
 			local Shown = chip.Refresh
 			function chip:Refresh()
@@ -5572,7 +5566,7 @@ end
 -- Kill pace: the orb by the run tracker's clock (Pace.lua).
 
 page = pages.pace
-if IsReborn() then
+if SurvivorUI_IsReborn() then
 	Header(page, "Kill pace", "An orb right of the run tracker's clock: how fast the enemies die now, compared with your own runs on the same zone, modifiers and minute. Your histories are kept separate by game mode and run type. Hover the orb for the numbers.")
 else
 	Header(page, "Kill pace", "An orb right of the run tracker's clock: how fast the enemies die now, against your own runs on the same zone and modifiers at the same minute (a Hyper Mode run only against Hyper ones). Hover it for the numbers.")
@@ -5600,7 +5594,7 @@ Choice(page, {
 }, function() return DB().paceEffects or "full" end, function(choice) DB().paceEffects = choice end)
 
 Subheader(page, "Each boss's stretch")
-if IsReborn() then
+if SurvivorUI_IsReborn() then
 	Check(page, "A banner as each boss comes", OnUnlessOff("paceBanner"),
 		function() DB().paceBanner = DB().paceBanner == false end, "Shows how many enemies you killed on the stretch leading up to each boss. When individual boss names aren't available, encounters are tracked in sequence.")
 else
@@ -5660,7 +5654,7 @@ do
 	}
     -- Rift Bosses are a separate kind in Reborn, not regular bosses.
     -- Insert their row after Bosses; Original keeps its existing three rows.
-    if IsReborn() then
+    if SurvivorUI_IsReborn() then
         table.insert(BB.KINDS, 2, {
             group = "RiftBoss",
             name = "Rift boss",
@@ -6204,7 +6198,7 @@ end, function()
 	local on = DB().xpBarRate ~= false and not (DB().xpBarRate == nil and DB().xpBarEta == false)
 	DB().xpBarRate = not on
 end, "under the bar's right end, the recent pace")
-if not IsReborn() then
+if not SurvivorUI_IsReborn() then
 	Check(page, "Luck and the cards' odds", OnUnlessOff("xpBarLuck"), Flip("xpBarLuck"),
 		"your luck over the bar; hover the bar for every kind of pick, or a side's odds for its own")
 	Check(page, "The odds' ribbon under the bar", function() return DB().xpBarRibbon == true end,
@@ -6258,7 +6252,7 @@ Subheader(page, "Look")
 Check(page, "Background behind the list", OnUnlessOff("lootBackground"), Flip("lootBackground"), "off: the rows on the world itself")
 -- Reborn keeps each drop separately and allows a shorter viewport; Original's
 -- established setting and minimum remain unchanged.
-local rebornLootOptions = type(AZS_GEAR) == "table" or IsReborn()
+local rebornLootOptions = type(AZS_GEAR) == "table" or SurvivorUI_IsReborn()
 if rebornLootOptions then
 	Slider(page, "Lines shown", 1, 15, 1,
 		function() return DB().lootLinesReborn or 10 end,
@@ -7221,7 +7215,7 @@ do
 		local look, rows = SurvivorUI_BUILD_LOOK, {}
 		-- Ask BuildList.lua for the active racial and passives so this sample
 		-- cannot invent a different racial selection from the live module.
-		local reborn = type(AZS_RequestAbilities) == "function"
+		local reborn = SurvivorUI_IsReborn()
 		local racial, passives
 		if SurvivorUI_BuildRacialAbilities then
 			racial, passives = SurvivorUI_BuildRacialAbilities()
@@ -7521,7 +7515,7 @@ do
 		end
 		local showRange, showCooldown, showSymbol, showRank = Paint.BuildShows()
 		local liveRows = SurvivorUI_BuildRows and SurvivorUI_BuildRows()
-		local reborn = type(AZS_RequestAbilities) == "function"
+		local reborn = SurvivorUI_IsReborn()
 		local rows
 		if reborn then
 			-- Reborn's preview uses the same five illustrative spells as Original,
@@ -7952,7 +7946,7 @@ end
 page = pages.character
 Header(page, "Character pane", "The character pane laid out again: the hero and the slots, and the run's numbers beside them. It opens with this tab: drag it while the tab is open, or click it for its card.")
 
-if IsReborn() then
+if SurvivorUI_IsReborn() then
 	PanelHead(page, FeatureOn("characterPane"), FeatureToggle("characterPane"),
 		nil, nil, true, nil, {
 			font = false,
@@ -9347,16 +9341,16 @@ do
 	function Needs.Lairs()
 		-- Reborn always uses current guardian-lair anchors; its saved pinLairs
 		-- value is retained for Original and cannot disable those live pins.
-		return Needs.Pins() and (IsReborn() or DB().pinLairs ~= false)
+		return Needs.Pins() and (SurvivorUI_IsReborn() or DB().pinLairs ~= false)
 	end
 	-- Reborn exposes no supported future-lair timer; old saved values stay inert.
 	function Needs.Timers()
-		return not IsReborn() and Needs.Lairs() and DB().pinEmpty ~= "hide"
+		return not SurvivorUI_IsReborn() and Needs.Lairs() and DB().pinEmpty ~= "hide"
 	end
 	-- The lairs' size is the bosses' and the elites' too.
 	function Needs.Skulls()
 		local db = DB()
-		return Needs.Pins() and (IsReborn() or db.pinLairs ~= false or db.pinBosses ~= false or db.pinElites == true)
+		return Needs.Pins() and (SurvivorUI_IsReborn() or db.pinLairs ~= false or db.pinBosses ~= false or db.pinElites == true)
 	end
 	function Needs.Caches()
 		return Needs.Pins() and DB().pinCaches ~= false
@@ -9387,7 +9381,7 @@ do
 			return "Caches are off."
 		elseif usable == Needs.Any then
 			return "Every kind of pin is off."
-		elseif not IsReborn() and DB().pinLairs == false then
+		elseif not SurvivorUI_IsReborn() and DB().pinLairs == false then
 			return "Lairs are off."
 		end
 		return "Empty lairs are hidden: no pin to put the timer under."
@@ -9652,7 +9646,7 @@ do
 				end
 			end
 		end
-		local reborn = IsReborn()
+		local reborn = SurvivorUI_IsReborn()
 		if not reborn and db.pinLairs == false then
 			-- The game's flag stays with the lairs' pins off: it is the game's.
 			if flag == "game" then
@@ -9701,7 +9695,7 @@ do
 	local function Keys(self, db)
 		local x, y
 		local flag = SurvivorUI_GameFlag and SurvivorUI_GameFlag()
-		if IsReborn() then
+		if SurvivorUI_IsReborn() then
 			-- Reborn's only lair pins are live guardian anchors; there are no
 			-- empty-lair pins or countdowns to show in this preview.
 			x, y = Key(self, 1, 1, 2, "Guardian's lair", true)
@@ -9833,7 +9827,7 @@ do
 	Kit.Preview(tab, SIDE + 20, Paint.Minimap)
 
 	Kit.Section(tab, "Pins", "What a run puts on the minimap; hover one for what it is. A pin's tooltip, in the game, says what it is and how far.")
-	local reborn = IsReborn()
+	local reborn = SurvivorUI_IsReborn()
 	local pinOptions = {
 		{ "Pins on the minimap", FeatureOn("mapPins"), FeatureToggle("mapPins", true),
 			"All of them at once: the same as Minimap pins in Modules. Off, the game's flag is back, unless The game's is unticked there." },
@@ -10085,7 +10079,7 @@ do
 			-- when resetting this page in Reborn so switching back is lossless.
 			local keys = { "pinFollow", "pinBosses", "pinElites", "pinCaches", "pinEdge", "minimapClock", "clock12",
 				"heroMarkerSize", "heroMarkerColor" }
-			if not IsReborn() then
+			if not SurvivorUI_IsReborn() then
 				table.insert(keys, 1, "pinLairs")
 				table.insert(keys, 2, "pinEmpty")
 				table.insert(keys, 3, "pinTimers")
@@ -10203,7 +10197,7 @@ do
 		{ "sound", "Sound effects button", "Mutes spells, hits and clicks; the music stays." },
 		{ "range", "Range indicator button", "Your range on the minimap and round you." },
 	}
-	if not IsReborn() then
+	if not SurvivorUI_IsReborn() then
 		table.insert(BUTTONS, { "guide", "Guide button", "How the game's numbers work; a ! with a page unread." })
 	end
 	local LINES = {}
@@ -10745,7 +10739,7 @@ function Paint.Banners(self)
 	-- Keep the preview's sample messages aligned with the enabled categories.
 	local samples = {}
 	-- Select preview samples from only the active game's own saved categories.
-	local reborn = IsReborn()
+	local reborn = SurvivorUI_IsReborn()
 	if reborn then
 		-- Keep these preview RGB values in sync with Banners.lua's BannerColor palette.
 		local rebornSamples = {
@@ -10922,7 +10916,7 @@ Kit.Stepper(page, "Hold time", 2, 15, 1,
 Kit.Section(page, "Banner categories", "Choose which kinds of banners to display.")
 
 -- Reborn's categories have their own saved keys and do not share original-game switches.
-if IsReborn() then
+if SurvivorUI_IsReborn() then
 	local function RebornChip(label, key, hint)
 		-- Keep each chip's toggle behavior consistent with the existing options.
 		return { label, OnUnlessOff(key), function()
@@ -11770,7 +11764,7 @@ do
 	})
 	-- The looks both share, as in the Run tracker tab.
 	Kit.Split(tab)
-	if IsReborn() then
+	if SurvivorUI_IsReborn() then
 		Kit.Section(tab, "Coin", "Gold and shining while you can pay for it, dim while not.")
 		Kit.Chips(tab, {
 			{ "Cache coin", OnlyIfOn("trackerCoin"), function() DB().trackerCoin = not DB().trackerCoin end,
@@ -11788,7 +11782,7 @@ do
 		})
 	end
 	Kit.Right(tab)
-	if not IsReborn() then
+	if not SurvivorUI_IsReborn() then
 		-- Preserve Original's existing Elites controls.
 		Kit.Section(tab, "Elites", "At the top right: a green diamond and how many elites are alive, white once one is hurt.")
 		Kit.Switch(tab, (tab.left or 0) + tab.width - 62, tab.y + 20, OnUnlessOff("trackerElites"), Flip("trackerElites"))
@@ -12308,7 +12302,7 @@ do
 		}
 		-- Reborn has a separate Rift Boss plate in its preview; Original keeps
 		-- the original eight samples and three-row arrangement.
-		if IsReborn() then
+		if SurvivorUI_IsReborn() then
 			table.insert(Paint.PLATES, 6, { "rift", "Rift Boss", 0.74, "Rift boss", "rift" })
 			Paint.PLATE_ROWS = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } }
 		else
@@ -12602,7 +12596,7 @@ do
 		local gold = Look("elite")
 		Kit.Section(tab, "Enemies", "Within 20 yards of your hero, each kind in its color, the bosses' plates in front, then the guardians', then the elites'. A kind left out has no plate.")
 		local guardianHelp, bossHelp
-		if IsReborn() then
+		if SurvivorUI_IsReborn() then
 			bossHelp = "In orange, the final boss in pink, a horned skull over the name, in front of every other plate."
 		else
 			bossHelp = "In purple, the final boss in orange, a horned skull over the name, in front of every other plate."
@@ -12617,7 +12611,7 @@ do
 		}
 		-- Rift Bosses have their own plate toggle in Reborn only.
 		-- Insert before the target chip; Original keeps its original controls.
-		if IsReborn() then
+		if SurvivorUI_IsReborn() then
 			table.insert(enemyChips, 5, Kind("Rift Bosses", "rift", "rift",
 				"A separate Rift Boss classification, in purple with its own skull."))
 		end
@@ -12829,7 +12823,7 @@ do
 	Subheader(page, "The map")
 	WorldCheck("Caches", "worldCaches", "a chest over each cache still there, and how far")
 	WorldCheck("Light beams over caches", "worldBeams", "a column of gold light over each cache, its chest floating near the top; drawn over the world, it fades where you stand in front of it")
-	local lairNote = IsReborn()
+	local lairNote = SurvivorUI_IsReborn()
 		and "the guardian's name over its lair while it sleeps, grey; awake, over the guardian itself, orange, following it"
 		or "the guardian's name over its lair while it sleeps, grey; awake, over the guardian itself, orange, following it; slain, back over the lair with the time until it comes back"
 	WorldCheck("Lairs", "worldLairs", lairNote)
@@ -12869,7 +12863,7 @@ do
 	local tab = pages.range
 	-- Reborn's guardian reset behavior is not verified. Hide the Original
 	-- game's lair-based reset indicator and its options in Reborn.
-	local REBORN = IsReborn()
+	local REBORN = SurvivorUI_IsReborn()
 	-- The page's own, in one table (the file is near Lua 5.0's 200 locals):
 	-- the ring picked, the preview's pen and scale, each ring's sizes.
 	local RG = {
@@ -13437,11 +13431,11 @@ do
 	local tab = pages.rangespell
 	local SP = {
 		-- Select the spell catalog for the active game mode.
-		SPELLS = IsReborn() and (SURVIVORUI_REBORN_SPELLS or {})
+		SPELLS = SurvivorUI_IsReborn() and (SURVIVORUI_REBORN_SPELLS or {})
 			or (SURVIVORUI_ORIGINAL_SPELLS or {}),
 		-- Keep this page's class list separate from the shared Options list.
 		-- Reborn includes the three additional playable classes.
-		CLASSES = IsReborn() and {
+		CLASSES = SurvivorUI_IsReborn() and {
 			{ "WARRIOR", "Warrior" },
 			{ "PALADIN", "Paladin" },
 			{ "HUNTER", "Hunter" },
@@ -13799,7 +13793,7 @@ do
 				self.held = {}
 				local spells = AZS_SPELLS or {}
 				local racialSpellIndex
-				if IsReborn() and SurvivorUI_BuildRacialAbilities then
+				if SurvivorUI_IsReborn() and SurvivorUI_BuildRacialAbilities then
 					-- Use BuildList's exact racial detection. A separate
 					-- Reborn racial button is not an AZS_SPELLS entry.
 					local _, _, _, racialIndex = SurvivorUI_BuildRacialAbilities()
@@ -13809,8 +13803,8 @@ do
 					local key = spells[index].key or spells[index][1]
 					-- Original keeps its final-entry racial convention.
 					-- Reborn excludes only a racial actually found in AZS_SPELLS.
-					if key and (IsReborn() or index < table.getn(spells))
-						and (not IsReborn() or index ~= racialSpellIndex) then
+					if key and (SurvivorUI_IsReborn() or index < table.getn(spells))
+						and (not SurvivorUI_IsReborn() or index ~= racialSpellIndex) then
 						self.held[key] = true
 					end
 				end
@@ -13867,7 +13861,7 @@ do
 				local width = 6 + math.ceil(pill.label:GetStringWidth()) + 6
 				if yards and pill.spell then
 					width = width + 5 + math.ceil(pill.reach:GetStringWidth()) + 3
-					if not IsReborn() then width = width - math.ceil(math.ceil(pill.label:GetStringWidth()) * 0.2)  end
+					if not SurvivorUI_IsReborn() then width = width - math.ceil(math.ceil(pill.label:GetStringWidth()) * 0.2)  end
 					pill.reach:Show()
 				else
 					pill.reach:Hide()
@@ -14064,7 +14058,7 @@ end
 local editButton = MakeMoveButton(panel)
 editButton:SetWidth(98)
 editButton:SetHeight(24)
-if IsReborn() then
+if SurvivorUI_IsReborn() then
 	editButton:SetPoint("BOTTOM", panel, "BOTTOMLEFT", SIDEBAR / 2, 56)
 else
 	editButton:SetPoint("BOTTOMRIGHT", panel, "BOTTOMLEFT", SIDEBAR - 8, 56)
@@ -14278,7 +14272,7 @@ credit:SetJustifyH("LEFT")
 credit:SetTextColor(0.42, 0.42, 0.47)
 credit:SetText("Original by morderous \194\183 GPL-3.0\nReborn development: jiminee\ngithub.com/jiminee/\nsurvivor-ui-unified")
 
-if not IsReborn() then
+if not SurvivorUI_IsReborn() then
 	-- Donate, for the Ko-fi, in a light blue. The game opens no link: it shows in
 	-- a box, selected, for Ctrl+C.
 	local KOFI = "https://ko-fi.com/morderous"

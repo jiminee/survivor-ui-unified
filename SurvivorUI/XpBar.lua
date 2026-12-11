@@ -16,10 +16,6 @@
 
 if SurvivorUI_Standby then return end
 
-local function IsReborn()
-	return type(AZS) == "table" and type(AZS.On) == "function"
-end
-
 local FLAT = "Interface\\ChatFrame\\ChatFrameBackground"
 local FONT_BUMP = SurvivorUI_FONT_BUMP or 0
 
@@ -679,7 +675,7 @@ end
 -- The luck and the ribbon, as the run now has them; away with no luck told
 -- (a game before AZS_STATS) or switched off (XP bar tab).
 local function FillLuck(level)
-	if IsReborn() then
+	if SurvivorUI_IsReborn() then
 		panel.luck:Hide()
 		panel.ribbon:Hide()
 		hover:Hide()
@@ -798,7 +794,7 @@ end
 -- How far the odds beside the bar reach past it, each side: they stay on the
 -- screen with it.
 local function SideRoom()
-	return not IsReborn() and SidesOn() and sides[1]:GetWidth() + 8 or 0
+	return not SurvivorUI_IsReborn() and SidesOn() and sides[1]:GetWidth() + 8 or 0
 end
 
 local function SavePlace()

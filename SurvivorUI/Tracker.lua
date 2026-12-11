@@ -57,17 +57,6 @@ local function IsEndless(game)
 		or Num(game.endl) == 1 or Num(game.endless) == 1) or false
 end
 
--- One mode test shared by the live snapshot and the options preview. Reborn's
--- mode fields are supplied by the run; the API request function also lets the
--- preview identify a Reborn install before its first run begins.
-local function IsReborn(game)
-	return game and (game.nbm ~= nil or game.nbs ~= nil) or false
-end
-
-function SurvivorUI_TrackerIsReborn()
-	return IsReborn(AZS_RUN or {}) or type(AZS_RequestAbilities) == "function"
-end
-
 -- A list entry's field, by name or by place.
 local function Field(entry, name, index)
 	if entry[name] ~= nil then
@@ -1291,7 +1280,7 @@ end
 local function DrawTop(game, zone, zoneName, y, state)
 	local db = SurvivorUIDB or {}
 	local side, tagsOn = LineUp(db), db.trackerTags ~= false
-	local reborn = IsReborn(game)
+	local reborn = SurvivorUI_IsReborn()
 
 	if db.trackerTitle == false then
 		head.zone:Hide()
@@ -1395,7 +1384,7 @@ local function Draw(game, phase)
 	-- The Reborn API adds nbs/nbm; its run length is not an expected finish
 	-- time for the tracker. Show elapsed time alone in Reborn, while retaining
 	-- the original elapsed/length display for the original game.
-	local reborn = IsReborn(game)
+	local reborn = SurvivorUI_IsReborn()
 	local riftBased = game.nbm == "rift" and not endless
 	-- Reborn Compact removes the Next Boss row above the timeline.
 	local compactReborn = reborn and SurvivorUIDB and SurvivorUIDB.trackerCompact == true
@@ -2036,7 +2025,7 @@ head:SetScript("OnEnter", function()
 	GameTooltip:SetOwner(this, "ANCHOR_LEFT")
 	GameTooltip:SetText(name ~= "" and name or SurvivorUI_T("This run"), 1, 0.82, 0)
 	-- Reborn-only details for the first-row timer and miniboss counter.
-	if IsReborn(game) then
+	if SurvivorUI_IsReborn() then
 		local seconds = (AZS_GetRunTime and AZS_GetRunTime()) or Num(game.t)
 		local target = not IsEndless(game) and Num(game.target) or 0
 		local hunted, goal = string.match(tostring(game.hunt), "^(%d+),(%d+)$")

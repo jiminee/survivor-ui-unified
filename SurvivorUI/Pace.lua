@@ -36,12 +36,6 @@
 
 if SurvivorUI_Standby then return end
 
--- Whether the Reborn API is present.
-local function IsReborn()
-	return type(AZS_GetWorldAnchors) == "function"
-		and type(AZS_ProjectWorldAnchors) == "function"
-end
-
 local ART = "Interface\\AddOns\\SurvivorUI\\Art\\"
 local FONT_BUMP = SurvivorUI_FONT_BUMP or 0
 
@@ -149,7 +143,7 @@ function SurvivorUI_IsHyper(zone)
 
 	-- Reborn must explicitly identify Hyper Mode.
 	-- Do not infer it from run length as Original does.
-	if IsReborn() then
+	if SurvivorUI_IsReborn() then
 		return zone.hyper == true or tonumber(zone.hyper) == 1
 	end
 
@@ -196,7 +190,7 @@ local function RunKey()
 
 	-- Keep Reborn runs separate from Original runs.
 	-- Endless has a separate history because its boss progression differs.
-	if IsReborn() then
+	if SurvivorUI_IsReborn() then
 		key = "reborn:"..key
 		if AZS_RUN and tonumber(AZS_RUN.endl) == 1 then
 			key = key..":endless"
@@ -326,7 +320,7 @@ local function StartRun(time, kills)
 			local state = Field(entry, "state", 5) or "due"
 			local at = tonumber(Field(entry, "at", 2))
 
-			if IsReborn() then
+			if SurvivorUI_IsReborn() then
 				if state ~= "due" then
 					spawned[Field(entry, "index", 1)] = true
 				end
@@ -338,7 +332,7 @@ local function StartRun(time, kills)
 
 	-- Start Reborn Endless from the countdown as it stands.
 	-- This avoids announcing a boss that was already active at startup.
-	if IsReborn() and AZS_RUN and tonumber(AZS_RUN.endl) == 1 then
+	if SurvivorUI_IsReborn() and AZS_RUN and tonumber(AZS_RUN.endl) == 1 then
 		endlessCountdown = tonumber(AZS_RUN.nb)
 		lastMark = kills
 	end
@@ -377,7 +371,7 @@ local function Bosses(time, kills)
 		local state = Field(entry, "state", 5) or "due"
 
 		local arrived
-		if IsReborn() then
+		if SurvivorUI_IsReborn() then
 			arrived = index and state == "up"
 		else
 			arrived = index and at and state ~= "due" and time >= at - 5
@@ -453,7 +447,7 @@ local function Sample()
 	if fresh then
 		StartRun(time, kills)
 	end
-	if IsReborn() and tonumber(AZS_RUN.endl) == 1 then
+	if SurvivorUI_IsReborn() and tonumber(AZS_RUN.endl) == 1 then
 		EndlessBosses(kills)
 	else
 		Bosses(time, kills)
@@ -626,7 +620,7 @@ end
 
 -- The boss to come next: { index, name }.
 local function NextBoss()
-	if IsReborn() and AZS_RUN and tonumber(AZS_RUN.endl) == 1 then
+	if SurvivorUI_IsReborn() and AZS_RUN and tonumber(AZS_RUN.endl) == 1 then
 		if lastMark then
 			return {
 				index = "endless:"..(endlessBosses + 1),

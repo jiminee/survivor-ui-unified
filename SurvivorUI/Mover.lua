@@ -567,7 +567,7 @@ local gameRestores = {}
 if ChatFrame1 then
 	-- Reborn provides AZS_WorldToScreen; the original game does not.
 	-- Let the chat move offscreen only in Reborn.
-	local isReborn = type(AZS_WorldToScreen) == "function"
+	local isReborn = SurvivorUI_IsReborn()
 	local save, restore = Keep(ChatFrame1, "chatLeft", "chatBottom", "BOTTOM", not isReborn)
 	-- Its first place: low in the bottom left corner (since v3.0.6; the stock
 	-- one stood higher, 32, 95).
@@ -585,8 +585,7 @@ if ChatFrame1 then
 
 		-- Reapply the Reborn-only unclamped setting after restoring the chat.
 		-- The game may re-enable clamping during its startup positioning.
-		if type(AZS_WorldToScreen) == "function"
-			and ChatFrame1.SetClampedToScreen then
+		if SurvivorUI_IsReborn() and ChatFrame1.SetClampedToScreen then
 			ChatFrame1:SetClampedToScreen(false)
 		end
 	end)
@@ -1048,7 +1047,7 @@ local OVER_TIPS = { "GameTooltip", "ShoppingTooltip1", "ShoppingTooltip2", "Surv
 local OVER_WITH = { ChatFrame1 = { "SurvivorUIChatPanel" }, }
 -- Original keeps its existing companion behavior. Only Reborn needs the
 -- separate Combat Log registration.
-if type(AZS_WorldToScreen) == "function" then table.insert(OVER_WITH.ChatFrame1, "ChatFrame2") end
+if SurvivorUI_IsReborn() then table.insert(OVER_WITH.ChatFrame1, "ChatFrame2") end
 local over = {}                 -- [name] = true: kept over the cards by the game
 
 -- What can show over the cards, each by its pieces' names ("Damage meter 2"

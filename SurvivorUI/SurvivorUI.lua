@@ -38,6 +38,11 @@ SurvivorUI_CanStandBy = true
 SurvivorUI_Standby = SurvivorUIClassicDB and SurvivorUIClassicDB.use == "classic" or nil
 if SurvivorUI_Standby then return end
 
+-- Reborn has its own distinct API; will be used to keep Original behavior separate.
+function SurvivorUI_IsReborn()
+    return type(AZS) == "table" and type(AZS.On) == "function"
+end
+
 -- The hero as the run has it (Lucas, 2026-11-03): the game's UnitClass and
 -- UnitRace on "player" keep the hero it opened with (seen in the test game:
 -- opened on a Troll Shaman, run as a Tauren Warrior, the game said Shaman and
@@ -1420,7 +1425,7 @@ do
 	-- positively identified. The original game's client does not register
 	-- the "Cooldown" frame type, so it must never execute this call.
 	racial.ensureCooldown = function()
-		if racial.button.cooldown or not (AZS and AZS.On) then
+		if racial.button.cooldown or not SurvivorUI_IsReborn() then
 			return racial.button.cooldown
 		end
 		racial.button.cooldown = CreateFrame("Cooldown", nil, racial.button)
@@ -1435,7 +1440,7 @@ do
 		-- Respect the same master switch as the six native action buttons.
 		-- The separate racial display belongs only to Reborn, whose API exposes
 		-- AZS.On and AZS_ABILITIES. The original game keeps its native = button.
-		if not Feature("actionBar") or not (AZS and AZS.On) then
+		if not Feature("actionBar") or not SurvivorUI_IsReborn() then
 			racial.button:Hide()
 			return
 		end
@@ -1485,7 +1490,7 @@ do
 
 	-- Register once the Reborn API is available, including late addon loading.
 	racial.register = function()
-		if racial.registered or not AZS or not AZS.On then
+		if racial.registered or not SurvivorUI_IsReborn() then
 			return
 		end
 		AZS.On("AZSABILITIES", racial.update)
@@ -1501,7 +1506,7 @@ do
 	racial.watcher = CreateFrame("Frame")
 	racial.watcher:RegisterEvent("ADDON_LOADED")
 	racial.watcher:SetScript("OnEvent", function()
-		if arg1 == "AzerothSurvivorsAPI" or (AZS and AZS.On) then
+		if arg1 == "AzerothSurvivorsAPI" or SurvivorUI_IsReborn() then
 			racial.register()
 		end
 	end)
@@ -1624,7 +1629,7 @@ local function LayoutBar()
 	-- Reborn has no native action in slot 12: its seventh position is the
 	-- separate racial display. The original game still uses slot 12 for =.
 	for position = 1, table.getn(BAR_BUTTONS) do
-		if position < 7 or not (AZS and AZS.On) then
+		if position < 7 or not SurvivorUI_IsReborn() then
 			positions[BAR_BUTTONS[position]] = position
 		end
 	end
@@ -1868,7 +1873,7 @@ if CooldownFrame_SetTimer and not OmniCC_OnUpdate then
 	-- icons grey, so restore their normal color after that stock update. This
 	-- is limited to buttons confirmed against the current AZS_SPELLS snapshot.
 	local function KeepRebornActionIconBright(button)
-		if not (AZS and AZS.On and button and button.survivorRebornSpell) then
+		if not (SurvivorUI_IsReborn() and button and button.survivorRebornSpell) then
 			return
 		end
 		local name = button.GetName and button:GetName() or ""
@@ -1885,7 +1890,7 @@ if CooldownFrame_SetTimer and not OmniCC_OnUpdate then
 	-- hook the specific stock color updater as well. Original-game buttons
 	-- always retain the stock function and its original icon tinting.
 	local stockActionButtonUpdateUsable = ActionButton_UpdateUsable
-	if stockActionButtonUpdateUsable and AZS and AZS.On then
+	if stockActionButtonUpdateUsable and SurvivorUI_IsReborn() then
 		-- The Reborn compatibility layer calls this updater with the button
 		-- as its explicit `self` argument. Preserve that argument when chaining
 		-- to the stock function; calling it without `self` breaks ActionButton.lua.
@@ -1901,7 +1906,7 @@ if CooldownFrame_SetTimer and not OmniCC_OnUpdate then
 	-- Resolve the spell currently assigned to a native action button. The
 	-- action slot must be paged first; the button's fixed number is not its slot.
 	local function RebornActionSpell(button)
-		if not (button and button.GetName and AZS and AZS.On) then
+		if not (button and button.GetName and SurvivorUI_IsReborn()) then
 			return nil
 		end
 		local buttonName = button:GetName() or ""
@@ -1973,7 +1978,7 @@ if CooldownFrame_SetTimer and not OmniCC_OnUpdate then
 	local function RefreshRebornRacialCooldown()
 		local button = getglobal("SurvivorUIRacialButton")
 		local ability = button and button.ability
-		if not (button and button.cooldown and AZS and AZS.On and ability
+		if not (button and button.cooldown and SurvivorUI_IsReborn() and ability
 			and ability.kind == "racial" and not ability.passive) then
 			if button then
 				ClearRebornCooldown(button)
@@ -2145,7 +2150,7 @@ if CooldownFrame_SetTimer and not OmniCC_OnUpdate then
 	-- AzerothSurvivorsUI implementation. Small snapshot jitter must not restart
 	-- a cooldown; a meaningful change (>0.3 s) updates it once.
 	local function RefreshRebornActionCooldowns()
-		if not (AZS and AZS.On and type(AZS_SPELLS) == "table") then
+		if not (SurvivorUI_IsReborn() and type(AZS_SPELLS) == "table") then
 			return
 		end
 		if AZS_RUN and AZS_RUN.ph == "paused" then
@@ -2244,7 +2249,7 @@ if CooldownFrame_SetTimer and not OmniCC_OnUpdate then
 	-- the server has had a brief moment to record the cooldown.
 	local racialCastWatcher
 	local function RegisterRebornRacialCastRefresh()
-		if racialCastWatcher or not (AZS and AZS.On) then
+		if racialCastWatcher or not SurvivorUI_IsReborn() then
 			return
 		end
 
@@ -2314,7 +2319,7 @@ if CooldownFrame_SetTimer and not OmniCC_OnUpdate then
 	end
 
 	local function RegisterRebornCooldownRefresh()
-		if rebornRegistered or not (AZS and AZS.On) then
+		if rebornRegistered or not SurvivorUI_IsReborn() then
 			return
 		end
 		rebornRegistered = true
@@ -2380,7 +2385,7 @@ if CooldownFrame_SetTimer and not OmniCC_OnUpdate then
 	CooldownFrame_SetTimer = function(cooldown, start, duration, enable)
 		local parent = cooldown and cooldown:GetParent()
 		local buttonName = parent and parent.GetName and parent:GetName() or ""
-		local isRebornButton = AZS and AZS.On and string.find(buttonName, "^ActionButton[1-6]$")
+		local isRebornButton = SurvivorUI_IsReborn() and string.find(buttonName, "^ActionButton[1-6]$")
 		if isRebornButton and type(AZS_SPELLS) == "table" then
 			-- Native timer callbacks cannot override the authoritative server
 			-- snapshot; they only ask us to apply the cached state if needed.
@@ -3221,7 +3226,7 @@ local function StyleChat()
 	-- SELECTED_CHAT_FRAME.editBox leaves Combat Log with the stock border.
 	-- Original keeps its established single-selected-edit-box behavior.
 	local editBoxes = {}
-	if AZS and type(AZS.On) == "function" then
+	if SurvivorUI_IsReborn() then
 		for index = 1, NUM_CHAT_WINDOWS or 7 do
 			local name = "ChatFrame"..index
 			local chat = getglobal(name)
@@ -3265,7 +3270,7 @@ local function StyleChat()
 		end
 
 			-- Keep Original's previous focus initialization; Reborn has one box per tab.
-		local editFocused = (AZS and type(AZS.On) == "function" and edit.survivorEditFocused) and true or false
+		local editFocused = (SurvivorUI_IsReborn() and edit.survivorEditFocused) and true or false
 
 		-- Update the typing background based on this box's focus state.
 		local function UpdateEditBackground()
@@ -3292,7 +3297,7 @@ local function StyleChat()
 
 		-- Reborn's per-window boxes need the same font and height explicitly;
 		-- Original still receives these through Chat.lua's existing DressEdit.
-		if AZS and type(AZS.On) == "function" then
+		if SurvivorUI_IsReborn() then
 			edit:SetFont(SurvivorUI_FONT, Settings().chatSize)
 			edit:SetHeight(Settings().chatSize + 20)
 			local header = getglobal("ChatFrameEditBoxHeader")

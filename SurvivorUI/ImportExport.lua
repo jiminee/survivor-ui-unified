@@ -248,7 +248,7 @@ function SurvivorUI_ExportSettingsPackage()
 	local tokens = {}
 	ExportValue(settings, tokens, {}, 0)
 
-	local reborn = type(AZS) == "table" and type(AZS.On) == "function"
+	local reborn = SurvivorUI_IsReborn()
 	local edition = reborn and "reborn" or "original"
 	local header = "SURVIVORUI_SETTINGS:" .. EXPORT_VERSION .. ":" .. edition
 
@@ -425,7 +425,7 @@ local function ParseSettingsPackage(package)
 		ImportError("This settings package uses an unsupported version.")
 	end
 
-	local reborn = type(AZS) == "table" and type(AZS.On) == "function"
+	local reborn = SurvivorUI_IsReborn()
 	local currentEdition = reborn and "reborn" or "original"
 	if edition ~= "original" and edition ~= "reborn" then
 		ImportError("The package has an unknown game edition.")

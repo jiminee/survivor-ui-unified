@@ -43,12 +43,6 @@ local KINDS = {
 	legion   = { order = 5.5, color = { 0.00, 0.48, 0.31 }, tag = "Legion Portal", group = "Elite" },
 }
 
--- Reborn has a distinct API and randomized guardian-lair locations. Keep
--- its minimap options separate without changing Original's saved settings.
-local function IsReborn()
-	return type(AZS) == "table" and type(AZS.On) == "function"
-end
-
 local function Settings()
 	SurvivorUIDB = SurvivorUIDB or {}
 	-- On on a new install from v3.0.12 (off before, the run tracker showing
@@ -121,7 +115,7 @@ local function Shape(shape)
 		kind.size = Clamp(db["bossBars"..group.."Size"], 0.5, 2, 1)
 	end
 	shape.kinds.Boss.on = db.bossBarsBosses ~= false
-	shape.kinds.RiftBoss.on = IsReborn() and db.bossBarsRiftBosses ~= false
+	shape.kinds.RiftBoss.on = SurvivorUI_IsReborn() and db.bossBarsRiftBosses ~= false
 	shape.kinds.Guardian.on = db.bossBarsGuardians ~= false
 	shape.kinds.Elite.on = db.bossBarsElites ~= false
 	return shape
@@ -332,7 +326,7 @@ end
 local function Mine(debuff)
 	-- Reborn: prefer exact spell-ID matching. Use names only when the
 	-- debuff does not provide a usable numeric spell ID.
-	if IsReborn() then
+	if SurvivorUI_IsReborn() then
 		local keys, ids = RebornMineKeys()
 		local spell, name = debuff.spell, debuff.name
 		local id = tostring(spell or "").."|"..tostring(name or "")
@@ -766,7 +760,7 @@ local function Fill(bar, unit, shape)
 
     -- Reborn Legion Portals use NPC ID 9054.
     -- Match the creature portion of the GUID; ignore the spawn-specific suffix.
-    if IsReborn() and kind == "elite" and type(guid) == "string"
+    if SurvivorUI_IsReborn() and kind == "elite" and type(guid) == "string"
         and string.sub(guid, 1, 12) == "0xF13000235E" then
         kind = "legion"
     end
@@ -778,7 +772,7 @@ local function Fill(bar, unit, shape)
 	local hpm = tonumber(Field(unit, "hpm", 5)) or 0
 	local state = tonumber(Field(unit, "state", 6)) or 0
 	local share = hpm > 0 and hp / hpm or 0
-	local outOfRange = IsReborn() and Field(unit, "outOfRange") == true
+	local outOfRange = SurvivorUI_IsReborn() and Field(unit, "outOfRange") == true
 
 	bar.unitName, bar.hp, bar.hpm = name, hp, hpm
 	bar.unitId = Field(unit, "id", 2)
@@ -859,7 +853,7 @@ end
 local function Wanted(unit, shape)
 	local kind = Field(unit, "kind", 1)
 	-- Rift Bosses are a Reborn-only unit kind.
-	if kind == "rift" and not IsReborn() then return false end
+	if kind == "rift" and not SurvivorUI_IsReborn() then return false end
 	local style = KINDS[kind or ""]
 	if not (style and shape.kinds[style.group].on) then
 		return false
@@ -901,7 +895,7 @@ end
 local function UnitsWithRebornGuardians(units)
 	-- GetPlayerBuff is part of the Original client API and is absent on Reborn.
 	-- Returning the original list here preserves the Original path exactly.
-	if not IsReborn() or not AZS_GetGuardians then
+	if not SurvivorUI_IsReborn() or not AZS_GetGuardians then
 		return units
 	end
 
@@ -1414,7 +1408,7 @@ end
 -- Every living Elite anchor gets a record, even before a native nameplate
 -- has been matched. Native nameplate health is cached by GUID when found.
 local function UnitsWithRebornElites(units)
-	if not IsReborn() or not AZS_GetWorldAnchors or not AZS_ProjectWorldAnchors then
+	if not SurvivorUI_IsReborn() or not AZS_GetWorldAnchors or not AZS_ProjectWorldAnchors then
 		return units
 	end
 

@@ -10,14 +10,10 @@
 
 if SurvivorUI_Standby then return end
 
-local function IsReborn()
-	return type(AZS) == "table" and type(AZS.On) == "function"
-end
-
 -- SurvivorUIDB is populated by the SurvivorUI ADDON_LOADED event. Do not
 -- inspect the feature toggle or create the pane host before that event.
 local function InitializeRebornPane()
-	if not IsReborn() then return end
+	if not SurvivorUI_IsReborn() then return end
 
 	local panel = getglobal("AZSInspect")
 	if not panel then return end
@@ -620,7 +616,7 @@ local SHOWN_AS = { Armor = "Dmg Reduction" }
 -- local table, which is populated immediately afterward.
 local REBORN_STAT_SECTIONS
 
-if IsReborn() then
+if SurvivorUI_IsReborn() then
 	function SurvivorUI_StatName(label, english)
 		if english then
 			return SHOWN_AS[label] or label
@@ -683,7 +679,7 @@ REBORN_STAT_SECTIONS = {
 -- Reborn standalone Stats Panel.
 -- This is deliberately independent of AZSInspect and the Character Pane toggle.
 local function InitializeRebornStatsPanel()
-	if not IsReborn() then return end
+	if not SurvivorUI_IsReborn() then return end
 	if getglobal("SurvivorUIStatsPanel") then
 		-- ADDON_LOADED runs once, but keep initialization safe if invoked again.
 		return

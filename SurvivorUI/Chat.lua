@@ -127,7 +127,7 @@ hider:Hide()
 local function Shown()
 	-- Reborn may select a per-window frame without updating the dock pointer.
 	-- Prefer that explicit selection there; Original retains its old lookup.
-	if AZS and type(AZS.On) == "function" and SELECTED_CHAT_FRAME then
+	if SurvivorUI_IsReborn() and SELECTED_CHAT_FRAME then
 		return SELECTED_CHAT_FRAME
 	end
 	return SELECTED_DOCK_FRAME or DEFAULT_CHAT_FRAME or ChatFrame1
@@ -144,7 +144,7 @@ end
 -- Keep both main chat frames on exactly the same exterior bounds; the filter
 -- row is repositioned separately inside the SurvivorUI panel below.
 local function AlignRebornCombatFrame()
-	if not (AZS and type(AZS.On) == "function" and ChatFrame1 and ChatFrame2) then
+	if not (SurvivorUI_IsReborn() and ChatFrame1 and ChatFrame2) then
 		return
 	end
 	-- Both frames may extend past the screen edge, just as the movable General
@@ -231,7 +231,7 @@ end
 -- shared exterior bounds. Their row gets an opaque backing so chat text never
 -- bleeds through it, and the Additional Filters dropdown sits at the far end.
 local function AlignRebornCombatFilters()
-	if not (AZS and type(AZS.On) == "function" and panel and panel:IsShown()
+	if not (SurvivorUI_IsReborn() and panel and panel:IsShown()
 		and CombatLogQuickButtonFrame_Custom) then
 		return
 	end
@@ -391,7 +391,7 @@ local function TabClick()
 	end
 	-- Re-run the chat module's panel/edit-box placement for the newly
 	-- selected Reborn window; Original keeps its existing General-only panel.
-	if AZS and type(AZS.On) == "function" and SurvivorUI_StyleChatPanel then
+	if SurvivorUI_IsReborn() and SurvivorUI_StyleChatPanel then
 		SurvivorUI_StyleChatPanel()
 	elseif Fit then
 		Fit()
@@ -464,7 +464,7 @@ local function StockAway(away)
 			-- Reborn's Combat Log may not report itself as docked even though
 			-- its stock selected-tab highlight remains visible. Hide that stock
 			-- tab too; SurvivorUI draws the shared General/Combat Log tabs.
-			local rebornCombat = AZS and type(AZS.On) == "function" and window == ChatFrame2
+			local rebornCombat = SurvivorUI_IsReborn() and window == ChatFrame2
 			local hidden = away and (window.isDocked or rebornCombat)
 			if hidden then
 				stock:SetParent(hider)
@@ -904,7 +904,7 @@ local function Build()
 	grip = Grip()
 	ChatFrame1:SetResizable(true)
 	-- General and Combat Log must share the same off-screen movement behavior.
-	if AZS and type(AZS.On) == "function" and ChatFrame1.SetClampedToScreen then
+	if SurvivorUI_IsReborn() and ChatFrame1.SetClampedToScreen then
 		ChatFrame1:SetClampedToScreen(false)
 		ChatFrame2:SetClampedToScreen(false)
 	end
@@ -928,7 +928,7 @@ local function Build()
 			stockDockUpdate()
 			-- Reborn can switch to a per-window Combat Log frame. Re-apply
 			-- the shared panel and selected input styling after the dock moves.
-			if AZS and type(AZS.On) == "function" and SurvivorUI_StyleChatPanel then
+			if SurvivorUI_IsReborn() and SurvivorUI_StyleChatPanel then
 				SurvivorUI_StyleChatPanel()
 			else
 				Refresh()

@@ -27,7 +27,7 @@ local REBORN_MAX_LINES = 15
 -- The API and generated gear table identify Reborn without changing Original.
 local function RebornLootMode()
 	return type(AZS_GEAR) == "table"
-		or (AZS and type(AZS.On) == "function" and type(AZS_Fields) == "function")
+		or (SurvivorUI_IsReborn() and type(AZS_Fields) == "function")
 end
 
 local function Settings()
@@ -1200,7 +1200,7 @@ end
 
 -- Listen for every Reborn loot event, not just events that can be matched to
 -- a chat line. The event's name is enough to show the drop; rarity improves it.
-if AZS and AZS.On and AZS_Fields then
+if SurvivorUI_IsReborn() and type(AZS_Fields) == "function" then
 	AZS.On("AZSLOOT", function(msg)
 		-- Respect the Loot list option just like the chat-message path does.
 		if not Settings().lootLog then return end

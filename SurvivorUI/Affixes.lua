@@ -181,7 +181,7 @@ end
 local function FoundWrong()
 	if SurvivorUIDB and not Broken() then
 		SurvivorUIDB.affixesWrongIn = VERSION
-		DEFAULT_CHAT_FRAME:AddMessage("|cffffd100Survivor UI:|r "..SurvivorUI_T("the game picks its affixes another way now: the run tracker shows only the ones seen, until Survivor UI is updated."))
+		DEFAULT_CHAT_FRAME:AddMessage("|cffffcc00Survivor UI:|r "..SurvivorUI_T("the game picks its affixes another way now: the run tracker shows only the ones seen, until Survivor UI is updated."))
 	end
 end
 

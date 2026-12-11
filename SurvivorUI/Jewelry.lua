@@ -39,13 +39,8 @@ local function ClassName()
 	return class or "UNKNOWN", name or "?"
 end
 
--- Detect Reborn using the shared edition check.
-local function IsReborn()
-    return type(AZS) == "table" and type(AZS.On) == "function"
-end
-
 -- Cache the edition for the jewelry module's initial catalog selection.
-local REBORN = IsReborn()
+local REBORN = SurvivorUI_IsReborn()
 
 -- Select the jewelry catalog loaded for this game edition.
 -- The Original catalog remains the fallback for the existing behavior.

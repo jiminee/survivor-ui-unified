@@ -5,7 +5,7 @@
 ## X-Website: https://github.com/morderous/survivor-ui
 ## X-Reborn-Developer: jiminee
 ## X-Source: https://github.com/jiminee/survivor-ui-unified
-## Version: 3.0.68
+## Version: 1.0.1
 ## Notes: Flat, Plater-style nameplates for Azeroth Survivors: health percent, execute marker, elite and boss styles.
 ## OptionalDeps: SurvivorUIClassic
 ## SavedVariables: SurvivorPlatesDB

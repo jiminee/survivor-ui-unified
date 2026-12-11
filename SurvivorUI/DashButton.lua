@@ -11,7 +11,7 @@ if SurvivorUI_Standby then return end
 
 -- The Reborn API is the reliable game-mode gate. Do not even look up the
 -- native AZSDashButton unless this addon is running in Reborn.
-if not (AZS and AZS.On) then return end
+if not SurvivorUI_IsReborn() then return end
 
 local FLAT = "Interface\\ChatFrame\\ChatFrameBackground"
 local SIZE = 34

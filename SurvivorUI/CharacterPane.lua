@@ -11,12 +11,8 @@
 
 if SurvivorUI_Standby then return end
 
-local function IsReborn()
-	return type(AZS) == "table" and type(AZS.On) == "function"
-end
-
 -- Reborn has its own character pane and styling module.
-if IsReborn() then return end
+if SurvivorUI_IsReborn() then return end
 
 local FLAT = "Interface\\ChatFrame\\ChatFrameBackground"
 local FONT_BUMP = SurvivorUI_FONT_BUMP or 0

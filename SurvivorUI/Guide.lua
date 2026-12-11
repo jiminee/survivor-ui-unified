@@ -633,7 +633,7 @@ window:SetHeight(HEIGHT)
 window:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
 -- Reborn's Game Menu uses DIALOG, while SurvivorUI Options uses
 -- FULLSCREEN_DIALOG. Keep Guides between them without changing Original.
-if AZS and type(AZS.On) == "function" then
+if SurvivorUI_IsReborn() then
 	window:SetFrameStrata("FULLSCREEN")
 else
 	window:SetFrameStrata("DIALOG")

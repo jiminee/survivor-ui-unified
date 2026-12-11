@@ -11,7 +11,7 @@ if SurvivorUI_Standby then return end
 
 -- This module is Reborn-only. Original does not expose the Reborn API and
 -- must never have its native interface inspected or changed by this file.
-if not (AZS and AZS.On) then return end
+if not SurvivorUI_IsReborn() then return end
 
 local FLAT = "Interface\\ChatFrame\\ChatFrameBackground"
 local ACCENT = SurvivorUI_ACCENT or { 1, 0.82, 0 }
