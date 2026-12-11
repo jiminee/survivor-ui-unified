@@ -1,4 +1,4 @@
-{"schema":1,"content":"6887cba1f83b766c","files":{
+{"schema":1,"content":"b6790479082f1642","files":{
 "classes.json":{"count":12,"bytes":6031,"fields":["id","key","token","name","color","open","races","health","damage_pct","taken_pct","pickup_pct","starter","spells"]},
 "spells.json":{"count":242,"bytes":41100,"fields":["key","class","id","name","icon","school","hit","cooldown","range","legendary"]},
 "talents.json":{"count":474,"bytes":155068,"fields":["class","tree","tree_name","tree_icon","key","name","icon","row","col","ranks","value","text","requires","exclusive"]},
@@ -6,7 +6,7 @@
 "amulets.json":{"count":22,"bytes":5552,"fields":["key","name","icon","rarity","classes","growth","effects","special","world","needs"]},
 "legends.json":{"count":238,"bytes":76937,"fields":["key","spell","class","name","head","icon","template","form","effects","growth","fixed"]},
 "caps.json":{"count":5,"bytes":892,"fields":["key","name","percent","text","raised_by"]},
-"set_bonuses.json":{"count":152,"bytes":45176,"fields":["key","class","tier","pieces","text","v","v2","v3"]},
+"set_bonuses.json":{"count":152,"bytes":45174,"fields":["key","class","tier","pieces","text","v","v2","v3"]},
 "zones.json":{"count":62,"bytes":35925,"fields":["key","order","name","subtitle","icon","page","health_factor","late_factor","gold_factor","gear_rarity","bosses"]},
 "i18n/deDE.json":{"count":1534,"bytes":167692,"fields":[]},
 "i18n/frFR.json":{"count":1531,"bytes":169252,"fields":[]},

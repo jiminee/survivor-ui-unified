@@ -6,9 +6,9 @@ Reference data used by SurvivorUI for **Azeroth Survivors Reborn**. JSON files a
 
 | Detail | Value |
 |---|---|
-| Last confirmed game version | 0.8.15 (last confirmed reference; the API manifest does not publish a game-version field) |
-| Snapshot date | December 8, 2026 |
-| Official API content revision | `6887cba1f83b766c` |
+| Last confirmed game version | 0.8.16 (last confirmed reference; the API manifest does not publish a game-version field) |
+| Snapshot date | December 11, 2026 |
+| Official API content revision | `b6790479082f1642` |
 | API schema | 1 |
 
 The content revision is the `content` value in the official `index.json` manifest. The API manifest does not identify a game release version, so the version above is retained as the last confirmed reference rather than inferred from the content hash.
