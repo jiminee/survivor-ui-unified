@@ -43,6 +43,33 @@ function SurvivorUI_IsReborn()
     return type(AZS) == "table" and type(AZS.On) == "function"
 end
 
+-- Reborn's displayed difficulty string takes precedence, including new tiers
+-- such as Mythic. Unknown or absent strings fall back to the numeric Heroic field.
+-- Used by Tracker.lua and Dial.lua
+function SurvivorUI_RebornDifficulty(diff, heroic)
+    if type(diff) == "string" then
+        local value = string.gsub(diff, "^%s*(.-)%s*$", "%1")
+        local lower = string.lower(value)
+        if lower == "mythic" then
+            return "Mythic", "M", "heroic"
+        elseif lower == "normal" then
+            return "Normal", "N", "normal"
+        else
+            local tier = string.match(value, "^[Hh][Ee][Rr][Oo][Ii][Cc]%s+([IVXivx]+)$")
+            if tier then
+                tier = string.upper(tier)
+                return "Heroic "..tier, tier, "heroic"
+            end
+        end
+    end
+
+    heroic = tonumber(heroic)
+    if heroic ~= nil then
+        return SurvivorUI_HeroicName(heroic), SurvivorUI_HeroicShort(heroic),
+            heroic > 0 and "heroic" or "normal"
+    end
+end
+
 -- The hero as the run has it (Lucas, 2026-11-03): the game's UnitClass and
 -- UnitRace on "player" keep the hero it opened with (seen in the test game:
 -- opened on a Troll Shaman, run as a Tauren Warrior, the game said Shaman and
@@ -1239,11 +1266,11 @@ end
 local player = UnitFrame("player", "SurvivorUIPlayer", "LEFT", "PlayerFrameDropDown")
 local target = UnitFrame("target", "SurvivorUITarget", "RIGHT", "TargetFrameDropDown")
 
--- The target's debuffs, in a row above its frame until moved on their own
--- (Mover.lua): its child, so they come and go with it.
+-- The target's debuffs have their own holder and scale, like the buffs.
+-- Their default place is above the target; Move UI can put them elsewhere.
 local DEBUFFS = 8
 local debuffs = {}
-local debuffRow = CreateFrame("Frame", "SurvivorUITargetDebuffs", target)
+local debuffRow = CreateFrame("Frame", "SurvivorUITargetDebuffs", UIParent)
 debuffRow:SetWidth(DEBUFFS * 21 - 3)
 debuffRow:SetHeight(18)
 debuffRow:SetPoint("BOTTOMLEFT", target, "TOPLEFT", 0, 4)
@@ -1605,7 +1632,26 @@ end
 local nativeMicroButtonWatch = CreateFrame("Frame")
 nativeMicroButtonWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
 nativeMicroButtonWatch:RegisterEvent("ADDON_LOADED")
-nativeMicroButtonWatch:SetScript("OnEvent", SuppressNativeMicroButtons)
+-- Reborn can expose the native Shapeshift Bar when a form ability is active.
+-- Hide its container rather than disabling an individual spell button.
+function SurvivorUI_SuppressRebornShapeshiftBar()
+	if not SurvivorUI_IsReborn() then
+		return
+	end
+	local frame = getglobal("ShapeshiftBarFrame")
+	if frame then
+		if not frame.survivorUIHidden then
+			frame.Show = function() end
+			frame.survivorUIHidden = true
+		end
+		frame:Hide()
+	end
+end
+
+nativeMicroButtonWatch:SetScript("OnEvent", function()
+	SuppressNativeMicroButtons()
+	SurvivorUI_SuppressRebornShapeshiftBar()
+end)
 local nativeMicroButtonElapsed = 0
 nativeMicroButtonWatch:SetScript("OnUpdate", function()
 	nativeMicroButtonElapsed = nativeMicroButtonElapsed + arg1
@@ -1614,6 +1660,7 @@ nativeMicroButtonWatch:SetScript("OnUpdate", function()
 	end
 	nativeMicroButtonElapsed = 0
 	SuppressNativeMicroButtons()
+	SurvivorUI_SuppressRebornShapeshiftBar()
 end)
 
 local function LayoutBar()

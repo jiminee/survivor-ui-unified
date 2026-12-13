@@ -3340,20 +3340,28 @@ end
 
 -- Fine settings, two to a row: each its name and value over its bar.
 -- items: { { label, low, high, step, get, set, format }, ... }.
+-- Make each fine slider's setter in its own function scope. In the game's
+-- Lua runtime, closing over the loop's item can make a slider call another
+-- row's setter; capture the setter itself before the loop advances.
+local function FineSliderSetter(setter, page)
+	return function(value)
+		setter(value)
+		if page.preview then
+			page.preview:Refresh()
+		end
+	end
+end
+
 function Kit.Fine(page, items)
 	local left, width = Span(page)
 	local column = math.floor((width - 24) / 2)
 	for index = 1, table.getn(items) do
 		local item = items[index]
 		local slot = math.mod(index - 1, 2)
+		local set = FineSliderSetter(item[6], page)
 		-- The page's preview follows each one.
 		SizeSlider(page, left + slot * (column + 24), page.y, column,
-			item[1], item[2], item[3], item[4], item[5], function(value)
-				item[6](value)
-				if page.preview then
-					page.preview:Refresh()
-				end
-			end, item[7])
+			item[1], item[2], item[3], item[4], item[5], set, item[7])
 		if slot == 1 or index == table.getn(items) then
 			page.y = page.y - 36
 		end
@@ -8970,13 +8978,17 @@ do
 			return SurvivorUI_GetScale and SurvivorUI_GetScale(key) or 1
 		end
 		local frames, bar, buffs = Size("frames"), Size("bar"), Size("buffs")
+		local targetDebuffs = Size("targetDebuffs")
 		local frameWide = (R.button + 1 + R.bar + R.apart) * frames
 		local barWide = (table.getn(Paint.BAR) * (R.button + R.gap) - R.gap) * bar
 		local zoom = math.min(1, (PAGE_WIDTH - 24) / (barWide + 2 * frameWide))
 		local rowHigh = math.max(R.button * frames, R.button * bar) * zoom
 		local auraHigh = math.max(On("buffs") and (R.aura + 5) * buffs or 0, On("unitFrames") and 22 * frames or 0) * zoom
-		local spare = math.max(0, self:GetHeight() - 26 - auraHigh - rowHigh)
-		local middle = math.floor(-18 - auraHigh - spare / 2 - rowHigh / 2 + 0.5)
+		-- Debuffs sit above the target frame: reserve their own icon height and
+		-- the frame-scaled gap, while their icons use their independent size.
+		local debuffHigh = On("unitFrames") and (4 * frames + 18 * targetDebuffs) * zoom or 0
+		local spare = math.max(0, self:GetHeight() - 26 - auraHigh - debuffHigh - rowHigh)
+		local middle = math.floor(-18 - auraHigh - debuffHigh - spare / 2 - rowHigh / 2 + 0.5)
 		local x = math.floor((PAGE_WIDTH - (barWide + 2 * frameWide) * zoom) / 2 + 0.5)
 		local frameTop = math.floor(middle + R.button * frames * zoom / 2 + 0.5)
 		local barX = x + math.floor(frameWide * zoom + 0.5)
@@ -8984,7 +8996,7 @@ do
 		if On("unitFrames") then
 			Paint.UnitFrame(self, Paint.UnitData("player"), x, frameTop, frames * zoom, true)
 			Paint.UnitFrame(self, Paint.UnitData("target"), targetX, frameTop, frames * zoom, false)
-			Paint.Debuffs(self, targetX, frameTop + math.floor(4 * frames * zoom + 0.5), frames * zoom)
+			Paint.Debuffs(self, targetX, frameTop + math.floor(4 * frames * zoom + 0.5), targetDebuffs * zoom)
 		else
 			for _, at in pairs({ x, targetX }) do
 				local off = self:Word(SurvivorUI_FONT, 9 + FONT_BUMP, "", MUTED[1], MUTED[2], MUTED[3], "Unit frames off: the game's")
@@ -9085,11 +9097,30 @@ do
 			end, "Player and target frames move with the action bar." },
 	})
 
-	Kit.Section(tab, "Size", "Each part's own, on top of the whole interface's (Global). The whole center bar sizes the other three together, each still with its own on top.")
-	Kit.Fine(tab, {
-		PartSize("middle", "Whole center bar"), PartSize("bar", "Action bar"),
-		PartSize("frames", "Player and target"), PartSize("buffs", "Buffs"),
-	})
+	Kit.Section(tab, "Size", "Each part's own, on top of the whole interface's (Global). The whole center bar sizes its members together, each still with its own size on top.")
+	-- These five controls are placed individually rather than through
+	-- Kit.Fine's item loop. Each slider gets its own getter and setter closure.
+	local sizeLeft, sizeWidth = Span(tab)
+	local sizeColumn = math.floor((sizeWidth - 24) / 2)
+	local function CenterPartSize(x, y, key, label)
+		local part = PartSize(key, label)
+		SizeSlider(tab, x, y, sizeColumn, part[1], part[2], part[3], part[4],
+			part[5], function(value)
+				part[6](value)
+				if tab.preview then
+					tab.preview:Refresh()
+				end
+			end, part[7])
+	end
+	local sizeY = tab.y
+	CenterPartSize(sizeLeft, sizeY, "middle", "Whole center bar")
+	CenterPartSize(sizeLeft + sizeColumn + 24, sizeY, "bar", "Action bar")
+	sizeY = sizeY - 36
+	CenterPartSize(sizeLeft, sizeY, "frames", "Player and target")
+	CenterPartSize(sizeLeft + sizeColumn + 24, sizeY, "targetDebuffs", "Target debuffs")
+	sizeY = sizeY - 36
+	CenterPartSize(sizeLeft, sizeY, "buffs", "Buffs")
+	tab.y = sizeY - 36
 
 	-- The row's places: the bar back under the hero, the frames, the buffs and
 	-- the target's debuffs back where the bar puts them.
@@ -9299,7 +9330,7 @@ do
 			end
 			features.cooldownNumbers, features.hideKeys = nil, nil
 			if SurvivorUI_SetPartScale then
-				for key, size in pairs({ middle = 0.9, bar = 0.85, frames = 1, buffs = 1 }) do
+				for key, size in pairs({ middle = 0.9, bar = 0.85, frames = 1, targetDebuffs = 1, buffs = 1 }) do
 					SurvivorUI_SetPartScale(key, size)
 				end
 			end
@@ -9339,9 +9370,7 @@ do
 		return Needs.Pins()
 	end
 	function Needs.Lairs()
-		-- Reborn always uses current guardian-lair anchors; its saved pinLairs
-		-- value is retained for Original and cannot disable those live pins.
-		return Needs.Pins() and (SurvivorUI_IsReborn() or DB().pinLairs ~= false)
+		return Needs.Pins() and DB().pinLairs ~= false
 	end
 	-- Reborn exposes no supported future-lair timer; old saved values stay inert.
 	function Needs.Timers()
@@ -9350,7 +9379,7 @@ do
 	-- The lairs' size is the bosses' and the elites' too.
 	function Needs.Skulls()
 		local db = DB()
-		return Needs.Pins() and (SurvivorUI_IsReborn() or db.pinLairs ~= false or db.pinBosses ~= false or db.pinElites == true)
+		return Needs.Pins() and (db.pinLairs ~= false or db.pinBosses ~= false or db.pinElites == true)
 	end
 	function Needs.Caches()
 		return Needs.Pins() and DB().pinCaches ~= false
@@ -9378,10 +9407,10 @@ do
 		elseif usable == Needs.Skulls then
 			return "Lairs, Bosses and Elites are all off."
 		elseif usable == Needs.Caches then
-			return "Caches are off."
+			return SurvivorUI_IsReborn() and "Chests are off." or "Caches are off."
 		elseif usable == Needs.Any then
 			return "Every kind of pin is off."
-		elseif not SurvivorUI_IsReborn() and DB().pinLairs == false then
+		elseif DB().pinLairs == false then
 			return "Lairs are off."
 		end
 		return "Empty lairs are hidden: no pin to put the timer under."
@@ -9647,9 +9676,9 @@ do
 			end
 		end
 		local reborn = SurvivorUI_IsReborn()
-		if not reborn and db.pinLairs == false then
-			-- The game's flag stays with the lairs' pins off: it is the game's.
-			if flag == "game" then
+		if db.pinLairs == false then
+			-- Original can retain the game's flag even with lair pins off.
+			if not reborn and flag == "game" then
 				Needs.GameFlag()
 			end
 			return
@@ -9661,7 +9690,7 @@ do
 			-- their timers, and ignore the old Original-only visibility switches.
 			if not (reborn and empty) then
 				local x, y, size, alpha = spot[2], spot[3]
-				if spot[4] == "awake" and db.pinFollow ~= false then
+				if spot[4] == "awake" and (reborn or db.pinFollow ~= false) then
 					x, y = spot[6], spot[7]
 				end
 				x, y, size, alpha = Reach(x, y, lair)
@@ -9696,12 +9725,15 @@ do
 		local x, y
 		local flag = SurvivorUI_GameFlag and SurvivorUI_GameFlag()
 		if SurvivorUI_IsReborn() then
-			-- Reborn's only lair pins are live guardian anchors; there are no
-			-- empty-lair pins or countdowns to show in this preview.
-			x, y = Key(self, 1, 1, 2, "Guardian's lair", true)
-			Lair(false, 12, x, y)
-			x, y = Key(self, 1, 2, 2, db.pinFollow ~= false and "Awake: where it goes" or "Awake: at its lair", true)
-			Lair(false, 12, x, y)
+			-- Reborn shows only live lair anchors, and always follows an awake guardian.
+			if db.pinLairs ~= false then
+				x, y = Key(self, 1, 1, 2, "Guardian's lair", true)
+				Lair(false, 12, x, y)
+				x, y = Key(self, 1, 2, 2, "Awake: where it goes", true)
+				Lair(false, 12, x, y)
+			else
+				Key(self, 1, 1, 2, "Lairs: off", false)
+			end
 		elseif db.pinLairs == false then
 			-- Off, but the game's own flag (when chosen) still on the flagged one.
 			Key(self, 1, 1, 2, "Lairs: off", false)
@@ -9726,9 +9758,10 @@ do
 			x, y = Key(self, 1, 4, 4, db.pinFollow ~= false and "Awake: where it goes" or "Awake: at its lair", true)
 			Lair(false, 12, x, y)
 		end
+		local reborn = SurvivorUI_IsReborn()
 		local caches, bosses, elites, edge = db.pinCaches ~= false, db.pinBosses ~= false, db.pinElites == true, db.pinEdge ~= "hide"
-		x, y = Key(self, 2, 1, 5, caches and "Cache" or "Caches: off", caches)
-		Put(ART.."PinCache", 12, x, y, caches and 1 or 0.4)
+		x, y = Key(self, 2, 1, reborn and 7 or 5, caches and (reborn and "Chests" or "Cache") or (reborn and "Chests: off" or "Caches: off"), caches)
+		Put(ART..(reborn and "RebornPinCache" or "PinCache"), 12, x, y, caches and 1 or 0.4)
 		x, y = Key(self, 2, 2, 5, bosses and "Boss" or "Bosses: off", bosses)
 		Put(ART.."PinBoss", 12, x, y, bosses and 1 or 0.4)
 		x, y = Key(self, 2, 3, 5, bosses and "Final boss" or "Final boss: off", bosses)
@@ -9740,8 +9773,15 @@ do
 		Put(ART.."PinElite", 12, x, y, elites and 1 or 0.4)
 		-- Out of reach lit only while a pin of some kind shows.
 		local reach = edge and Needs.Any()
-		x, y = Key(self, 2, 5, 5, edge and "Out of reach: on the edge" or "Out of reach: hidden", reach)
+		x, y = Key(self, 2, 5, reborn and 7 or 5, edge and "Out of reach: on the edge" or "Out of reach: hidden", reach)
 		Put(ART.."PinCache", 8, x, y, reach and 0.7 or 0.3)
+		if reborn then
+			local party, rift = db.pinParty ~= false, db.pinRift ~= false
+			x, y = Key(self, 2, 6, 7, party and "Party: Downed Player" or "Party: off", party)
+			Put(ART.."RebornPinDowned", 12, x, y, party and 1 or 0.4)
+			x, y = Key(self, 2, 7, 7, rift and "Rift markers" or "Rift: off", rift)
+			Put(ART.."RebornPinPortalOpen", 12, x, y, rift and 1 or 0.4)
+		end
 	end
 
 	-- You in its middle, in a frame over the pins: the game's arrow (pale,
@@ -9832,22 +9872,29 @@ do
 		{ "Pins on the minimap", FeatureOn("mapPins"), FeatureToggle("mapPins", true),
 			"All of them at once: the same as Minimap pins in Modules. Off, the game's flag is back, unless The game's is unticked there." },
 	}
+	table.insert(pinOptions, { "Lairs", OnUnlessOff("pinLairs"), Flip("pinLairs"),
+		"A horned skull on each guardian's lair, bright while it holds it, dimmed once empty.", usable = Needs.Pins })
 	if not reborn then
-		-- These saved switches remain available to Original exactly as before.
-		table.insert(pinOptions, { "Lairs", OnUnlessOff("pinLairs"), Flip("pinLairs"),
-			"A horned skull on each guardian's lair, bright while it holds it, dimmed once empty.", usable = Needs.Pins })
+		-- Timers and the follow switch remain Original-only.
 		table.insert(pinOptions, { "Lair timers", OnlyIfOn("pinTimers"), function() DB().pinTimers = not DB().pinTimers end,
 			"Under an empty lair's pin, how long till its guardian is back.", usable = Needs.Timers })
+		table.insert(pinOptions, { "Lairs follow their guardian", OnUnlessOff("pinFollow"), Flip("pinFollow"),
+			"An awake guardian's pin goes where it goes, back to the lair once slain (the game's 0.139.2 on).", usable = Needs.Lairs })
 	end
-	table.insert(pinOptions, { "Lairs follow their guardian", OnUnlessOff("pinFollow"), Flip("pinFollow"),
-		"An awake guardian's pin goes where it goes, back to the lair once slain (the game's 0.139.2 on).", usable = Needs.Lairs })
 	table.insert(pinOptions, { "Bosses", OnUnlessOff("pinBosses"), Flip("pinBosses"),
 		"A horned skull on each boss, where it is, 4 px larger than a lair's; the final boss in an orange glow (the game's 0.139.2 on).", usable = Needs.Pins })
 	table.insert(pinOptions, { "Elites", OnlyIfOn("pinElites"), function() DB().pinElites = not DB().pinElites end,
 		"A bone skull on each elite, where it is, 2 px smaller than a lair's.", usable = Needs.Pins })
-	table.insert(pinOptions, { "Caches", OnUnlessOff("pinCaches"), Flip("pinCaches"), "A chest for each one on the field.", usable = Needs.Pins })
+	table.insert(pinOptions, { reborn and "Chests" or "Caches", OnUnlessOff("pinCaches"), Flip("pinCaches"),
+		reborn and "Caches, boss chests and cursed chests on the minimap." or "A chest for each one on the field.", usable = Needs.Pins })
+	if reborn then
+		table.insert(pinOptions, { "Party", OnUnlessOff("pinParty"), Flip("pinParty"),
+			"Show the Downed Player marker on the minimap when a party member is downed.", usable = Needs.Pins })
+		table.insert(pinOptions, { "Rift", OnUnlessOff("pinRift"), Flip("pinRift"),
+			"Rift crystals, sealed and open portals, and Goblin Treasury markers on the minimap.", usable = Needs.Pins })
+	end
 	Kit.Chips(tab, pinOptions)
-	Needs.Chips(reborn and 5 or 7)
+	Needs.Chips(7)
 
 	Kit.Split(tab)
 	if reborn then
@@ -10071,16 +10118,16 @@ do
 	Kit.Join(tab)
 
 	Kit.Foot(tab, { reset = Asked("Minimap back to default?",
-		reborn and "Every live guardian pin on, following its guardian, elites off, pins out of reach on the edge, the game's arrow in the middle, the first sizes. The square minimap and Pins on the minimap stay, and where it stands: Back to its place for that."
+		reborn and "Lairs and other pins on, following each awake guardian, elites off, pins out of reach on the edge, the game's arrow in the middle, the first sizes. The square minimap and Pins on the minimap stay, and where it stands: Back to its place for that."
 			or "Every pin on but the elites and the lair timers, an empty lair dimmed, pins out of reach on the edge, our glow on the flagged lair, the clock in 24 hours, the game's arrow in the middle, the first sizes. The square minimap and Pins on the minimap stay, and where it stands: Back to its place for that.", "Back to default",
 		function()
 			local db = DB()
-			-- These three switches belong to Original. Keep their saved values
-			-- when resetting this page in Reborn so switching back is lossless.
-			local keys = { "pinFollow", "pinBosses", "pinElites", "pinCaches", "pinEdge", "minimapClock", "clock12",
+			-- pinFollow is Original-only now; preserve its saved value in Reborn
+			-- so switching back does not change Original's behavior.
+			local keys = { "pinLairs", "pinBosses", "pinElites", "pinCaches", "pinEdge", "minimapClock", "clock12",
 				"heroMarkerSize", "heroMarkerColor" }
 			if not SurvivorUI_IsReborn() then
-				table.insert(keys, 1, "pinLairs")
+				table.insert(keys, 1, "pinFollow")
 				table.insert(keys, 2, "pinEmpty")
 				table.insert(keys, 3, "pinTimers")
 			end
@@ -12823,11 +12870,12 @@ do
 	Subheader(page, "The map")
 	WorldCheck("Caches", "worldCaches", "a chest over each cache still there, and how far")
 	WorldCheck("Light beams over caches", "worldBeams", "a column of gold light over each cache, its chest floating near the top; drawn over the world, it fades where you stand in front of it")
-	local lairNote = SurvivorUI_IsReborn()
-		and "the guardian's name over its lair while it sleeps, grey; awake, over the guardian itself, orange, following it"
-		or "the guardian's name over its lair while it sleeps, grey; awake, over the guardian itself, orange, following it; slain, back over the lair with the time until it comes back"
-	WorldCheck("Lairs", "worldLairs", lairNote)
-	WorldCheck("Arrows", "worldArrows", "for friends down, caches and lairs out of sight: an arrow on a ring round you toward the nearest few, with how far")
+	if not SurvivorUI_IsReborn() then
+		WorldCheck("Lairs", "worldLairs", "the guardian's name over its lair while it sleeps, grey; awake, over the guardian itself, orange, following it; slain, back over the lair with the time until it comes back")
+	end
+	WorldCheck("Arrows", "worldArrows", SurvivorUI_IsReborn()
+		and "for friends down, caches, bosses, elites and awake guardians out of sight: an arrow on a ring round you toward the nearest few, with how far"
+		or "for friends down, caches and lairs out of sight: an arrow on a ring round you toward the nearest few, with how far")
 	-- The guardians' rings (WorldMarks.lua on the ground, MapPins.lua on the
 	-- minimap), by the game's rule as its 0.139.2 has it: set in Range ring.
 	Subheader(page, "Guardians")

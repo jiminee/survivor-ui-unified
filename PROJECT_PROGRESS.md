@@ -1,8 +1,8 @@
 # SurvivorUI Unified — Project Progress & Roadmap
 
 **Document created:** November 20, 2026
-**Last updated:** December 8, 2026
-**Project status as of:** December 8, 2026
+**Last updated:** December 12, 2026
+**Project status as of:** December 12, 2026
 **Repository:** https://github.com/jiminee/survivor-ui-unified
 **Current branch:** `main`
 
@@ -603,11 +603,82 @@ The requested Range Indicator defaults still need source verification: Guardian 
 The intended project author attribution is `jiminee`, with the GitHub source link included. The original author's name and source attribution must remain; the new attribution is additive. This is a release-preparation task and has not yet been implemented.
 
 
+
+## 4.36 Reborn Minimap Icon Artwork and Categories
+
+Introduced a coordinated set of custom Reborn minimap pin and ping icons, giving important world objects and encounters clearer, consistent visual identities.
+
+Work included:
+
+- Added dedicated icon artwork for the Reborn minimap's pin and ping presentations.
+- Added distinct visual identities for key categories, including bosses, final bosses, elites, Guardian Lairs, caches, chests, portals, Rift Crystals, vaults, and downed players.
+- Kept Boss and Final Boss artwork distinct.
+- Updated Guardian artwork to use the Lair Awake design.
+- Added category controls for Lairs, Bosses, Elites, Chests, Party, and Rift.
+- Refined icon masking and flicker behavior.
+
+The new icon set is a central visual update in the v2.0.0 release. Existing fallback behavior remains important when custom SurvivorUI textures are unavailable.
+
+## 4.37 Reborn World Marks and Chest Markers
+
+Expanded Reborn World Marks to identify and communicate more of the activity visible in the world.
+
+Work included:
+
+- Added enemy markers and labels for Elite, Guardian, Boss, Final Boss, and Rift Boss classifications.
+- Added Guardian Lair awake/asleep indicators.
+- Added dedicated chest marker handling for Cache, Boss Chest, and Cursed Chest.
+- Improved off-screen directional arrows and marker positioning.
+- Refined raid-mark handling and default marker behavior.
+- Added and localized the related marker descriptions and settings.
+
+The chest-marker path was already functional before the latest icon pass; the subsequent work aligned its presentation and localization with the broader marker system.
+
+## 4.38 Nameplate Icon Updates
+
+Updated SurvivorPlates icon presentation to align with the newer Reborn minimap artwork.
+
+- Updated the Final Boss icon presentation.
+- Updated Guardian icon presentation to use the Lair Awake artwork.
+- Kept the existing Boss and Elite icon identities.
+- Retained the separate Rift Boss classification path using the Reborn `riftBoss` world-anchor field.
+
+The Rift Boss identification behavior had previously been confirmed working in-game. The visual icon changes are recorded separately from that API compatibility fix.
+
+## 4.39 Reborn End Run Prompt Styling
+
+Added `SurvivorUI/EndRunPrompt.lua` to restyle the Reborn End Run Prompt using the established SurvivorUI visual treatment, consistent with the Spoils button styling work.
+
+The change styles the existing game prompt rather than replacing its underlying game behavior. No new localization was required for this styling change.
+
+## 4.40 Target Debuff Size Control and Layout Fix
+
+Refined the Target debuff size control so that changing the slider affects the debuff icons themselves rather than resizing the Target Frame or Player Frame.
+
+Work included:
+
+- Corrected the sizing target and layout behavior for Target debuffs.
+- Used the working Buffs-bar sizing behavior as the implementation reference.
+- Updated the relevant edit-card, Options, mover, and core UI coordination.
+- Reviewed and cleaned up the related Options revisions after testing.
+
+Files involved in the task included `EditCard.lua`, `Options.lua`, `Mover.lua`, and `SurvivorUI.lua`.
+
+The intended result is an independently resizable Target debuff display without unintended changes to either unit frame's dimensions.
+
+## 4.41 Localization for the New Marker and Icon Work
+
+Updated the Russian and Simplified Chinese localization for the newly added or revised marker and icon settings.
+
+The localization pass covered the relevant World Marks and minimap category labels, descriptions, and Guardian-related wording. The End Run Prompt styling did not require localization.
+
 # 5. Current Local Change Set
 
-The most recently confirmed push to `origin/main` is commit `f8e1761` on December 8, 2026. The development work recorded in Sections 4.31–4.35 was discussed or completed after the prior project-progress snapshot, but the exact current local working-tree inventory has not been independently verified here.
+The most recently confirmed push to `origin/main` remains commit `f8e1761` on December 8, 2026. Sections 4.31–4.41 record subsequent development and release-preparation work. The exact current local working-tree inventory has not been independently verified here.
 
-Before the next push, use `git status -sb` and review the actual local changes. Do not use the December 3 file inventory from the previous version of this document as a current file list.
+The intended next release version is **v2.0.0**. This is a release target, not confirmation that the version metadata has already been changed, committed, pushed, or published.
+
+Before the user performs the next push, use `git status -sb` and review the actual local changes. Do not use the older file inventories in this document as a current file list.
 
 # 6. Current Git and Review Status — December 8, 2026
 
@@ -617,6 +688,8 @@ The latest confirmed published commit on `jiminee/survivor-ui-unified` is:
 - Pushed to `origin/main` on December 8, 2026.
 
 The local working-tree state and its divergence from `origin/main` have not been checked as part of this documentation update. Fetch and compare immediately before the next push; do not assume the local and remote branches are still aligned.
+
+The next intended release is v2.0.0. Version metadata, release notes, final package contents, and the local Git diff still need the user's final review.
 
 The user performs all Git operations. The assistant must not commit, push, create pull requests, or modify the main project repository.
 
@@ -668,13 +741,16 @@ The following checklist tracks remaining work. Items should only be marked compl
 - [ ] Test boss and guardian debuffs.
 - [ ] Test nameplate debuffs.
 - [ ] Test target and player frame behavior.
+- [ ] Verify Target debuff sizing changes only the debuff icons and does not resize either unit frame.
 - [ ] Test Build List racial and passive abilities.
 - [ ] Verify racial ability icons and tooltips.
 - [ ] Test Loot Log in both variants.
 - [ ] Test Chat panel, Reborn tab switching, and edit-box focus styling.
 - [ ] Test Reborn chat filters and confirm unrelated Combat Log messages remain visible.
 - [ ] Test Party.
-- [ ] Test Marks and World Marks.
+- [ ] Test Marks and World Marks, including Elite, Guardian, Boss, Final Boss, Rift Boss, and chest marker variants.
+- [ ] Verify minimap pin and ping artwork, category visibility controls, icon masking, and flicker behavior.
+- [ ] Verify updated Final Boss and Guardian nameplate icons while retaining Boss and Elite icons.
 - [ ] Test Dial and Dot Counter.
 - [ ] Test Run Tracker in Original and Reborn.
 - [ ] Test Run Tracker in Campaign and Endless.
@@ -728,6 +804,7 @@ The following checklist tracks remaining work. Items should only be marked compl
 - [ ] Verify Reborn Character Pane and Jewelry, including class-specific legendary amulets.
 - [ ] Verify Monk, Death Knight, and Demon Hunter cursor artwork at Large, Medium, and Small sizes.
 - [ ] Verify Spoils button behavior and TOC load registration.
+- [ ] Verify Reborn End Run Prompt styling and TOC load registration.
 - [ ] Verify Original and Reborn Range Indicator marker placement and range behavior.
 
 - [ ] Perform a clean test session in Original Azeroth Survivors.
@@ -872,6 +949,43 @@ Suggested format:
 - Review local Git status and staged changes before the next user-performed push.
 
 ---
+
+
+### Milestone — Reborn Minimap Icons, World Marks, and UI Refinements
+
+**Date:** December 9–12, 2026
+**Commit:** Pending; the latest confirmed push remains `f8e1761`.
+
+**Objective:**
+- Complete a coordinated visual and usability pass for Reborn markers and prompts, and correct Target debuff resizing behavior ahead of the v2.0.0 release.
+
+**Changes:**
+- Added a coordinated set of Reborn minimap pin and ping icons for important enemies, objectives, chests, portals, and player states.
+- Added minimap category controls and refined icon masking/flicker behavior.
+- Expanded Reborn World Marks for enemy classifications, Guardian Lair states, and chest types; improved off-screen arrows and marker placement.
+- Updated nameplate Final Boss and Guardian icon artwork while retaining the existing Boss and Elite identities.
+- Localized the new and revised marker/icon settings in Russian and Simplified Chinese.
+- Added Reborn End Run Prompt styling consistent with the addon's existing visual design.
+- Fixed Target debuff sizing so the size control changes the debuff display rather than the Target or Player Frame; reviewed related Options cleanup.
+
+**Files affected:**
+- Minimap icon assets and related minimap/options code.
+- `SurvivorUI/WorldMarks.lua` and related localization files.
+- `SurvivorPlates/SurvivorPlates.lua`.
+- `SurvivorUI/EndRunPrompt.lua` and TOC registration.
+- `EditCard.lua`, `Options.lua`, `Mover.lua`, and `SurvivorUI.lua` for Target debuff sizing.
+
+**Testing:**
+- World Mark functionality was exercised in-game during development.
+- The End Run Prompt styling was tested in-game and confirmed working.
+- Target debuff sizing was tested through multiple iterations; the final Options cleanup was reviewed after the updated files were supplied.
+- A complete Original/Reborn release regression pass remains outstanding.
+
+**Follow-up:**
+- Complete the targeted checks in Section 7, especially minimap icon/category behavior, World Marks, nameplate icons, and Target debuff sizing.
+- Confirm all new assets and modules are included in the release package and TOC as applicable.
+- Update version metadata to v2.0.0, finalize release notes, and review the local Git diff.
+- The user alone performs all Git operations and publishes the release.
 
 # 9. Useful Git Commands
 

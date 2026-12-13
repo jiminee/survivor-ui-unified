@@ -735,7 +735,18 @@ local function Dress(overlay, kind)
 	end
 	if style.skull and overlay.named then
 		local size = style.skullSize * scale
-		overlay.skull:SetTexture(ART..style.skull)
+		local skullArt = ART..style.skull
+		-- Reborn uses the new SurvivorUI pin artwork for Guardians and the
+		-- Final Boss. Keep the existing Elite and Boss skulls, and leave
+		-- Original's nameplate artwork unchanged.
+		if IsReborn() then
+			if kind == "guardian" then
+				skullArt = "Interface\\AddOns\\SurvivorUI\\Art\\RebornPinLairAwake"
+			elseif kind == "final" then
+				skullArt = "Interface\\AddOns\\SurvivorUI\\Art\\RebornPinFinalBoss"
+			end
+		end
+		overlay.skull:SetTexture(skullArt)
 		overlay.skull:SetWidth(size)
 		overlay.skull:SetHeight(size)
 		overlay.skull:Show()

@@ -1348,4 +1348,17 @@ SurvivorUI_OPTION_WORDS.ru = {
     ["The settings import system is not available."] = "Система импорта настроек недоступна.",
     ["The profile contains invalid settings."] = "Профиль содержит недопустимые настройки.",
     ["The profile could not be loaded."] = "Не удалось загрузить профиль.",
+
+	-- Reborn minimap and world-marker localization.
+	["Chests"] = "Сундуки",
+	["Chests: off"] = "Сундуки: выкл.",
+	["Party: Downed Player"] = "Группа: павший игрок",
+	["Party: off"] = "Группа: выкл.",
+	["Rift"] = "Разлом",
+	["Rift markers"] = "Метки разлома",
+	["Rift: off"] = "Разлом: выкл.",
+	["Caches, boss chests and cursed chests on the minimap."] = "Тайники, сундуки боссов и проклятые сундуки на мини-карте.",
+	["Show the Downed Player marker on the minimap when a party member is downed."] = "Показывать на мини-карте метку павшего участника группы.",
+	["Rift crystals, sealed and open portals, and Goblin Treasury markers on the minimap."] = "Метки кристаллов разлома, закрытых и открытых порталов, а также сокровищницы гоблинов на мини-карте.",
+	["for friends down, caches, bosses, elites and awake guardians out of sight: an arrow on a ring round you toward the nearest few, with how far"] = "Для павших союзников, тайников, боссов, элитных противников и пробуждённых стражей вне поля зрения: стрелки на кольце вокруг вас указывают направление к ближайшим целям и расстояние до них.",
 }

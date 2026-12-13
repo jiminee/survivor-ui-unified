@@ -31,7 +31,7 @@ local PIECES = {
 	["Action bar"] = { part = "bar", places = { "rowX", "rowY" } },
 	["Player frame"] = { part = "frames", places = { "playerLeft", "playerTop" } },
 	["Target frame"] = { part = "frames", places = { "targetLeft", "targetTop" } },
-	["Target debuffs"] = { part = "frames", places = { "targetDebuffsLeft", "targetDebuffsBottom" } },
+	["Target debuffs"] = { part = "targetDebuffs", places = { "targetDebuffsLeft", "targetDebuffsBottom" } },
 	["Buffs"] = { part = "buffs", places = { "buffsLeft", "buffsBottom" } },
 	["Chat"] = { places = { "chatLeft", "chatBottom" }, gameFont = true },
 	["Minimap"] = { part = "minimap", places = { "mapRight", "mapTop" }, gameFont = true },

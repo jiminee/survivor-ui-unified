@@ -1409,4 +1409,9 @@ SurvivorUI_WORDS.zh = {
     ["The package must contain both SurvivorUI and SurvivorPlates settings."] = "设置包必须同时包含 SurvivorUI 和 SurvivorPlates 设置。",
     ["The Overlapping setting must be true or false."] = "Overlapping 设置必须为 true 或 false。",
 	["The package contains an unknown settings section."] = "设置包包含未知的设置部分。",
+
+	-- Reborn minimap and world-marker localization.
+	["Guardian's lair: {1}"] = "守护者的巢穴：{1}",
+	["A guardian holds this lair"] = "守护者占据着这个巢穴",
+	["Empty lair"] = "空巢穴",
 }

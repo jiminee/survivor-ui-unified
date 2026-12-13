@@ -668,10 +668,13 @@ local PARTS = {
 		"BonusActionButton7", "BonusActionButton8", "BonusActionButton9", "BonusActionButton10", "BonusActionButton11", "BonusActionButton12" },
 		places = {}, extra = { "rowX", "rowY" }, restore = function() Restore() end, default = 0.85 },
 	{ key = "frames", section = "Center bar", label = "Player and target", group = "middle", frames = { "SurvivorUIPlayer", "SurvivorUITarget" },
-		places = { { "playerLeft", "playerTop", "TOPLEFT", "SurvivorUIPlayer" }, { "targetLeft", "targetTop", "TOPLEFT", "SurvivorUITarget" },
-			{ "targetDebuffsLeft", "targetDebuffsBottom", "BOTTOMLEFT", "SurvivorUITargetDebuffs" } } },
+		places = { { "playerLeft", "playerTop", "TOPLEFT", "SurvivorUIPlayer" }, { "targetLeft", "targetTop", "TOPLEFT", "SurvivorUITarget" } } },
 	{ key = "buffs", section = "Center bar", label = "Buffs", group = "middle", frames = { "SurvivorUIBuffs" },
 		places = { { "buffsLeft", "buffsBottom", "BOTTOMLEFT" } } },
+	-- Target debuffs sit above the target by default, but have their own size
+	-- and saved position, independent of the player and target frames.
+	{ key = "targetDebuffs", section = "Center bar", label = "Target debuffs", group = "middle", frames = { "SurvivorUITargetDebuffs" },
+		places = { { "targetDebuffsLeft", "targetDebuffsBottom", "BOTTOMLEFT" } } },
 	-- Under the minimap now: a size of its own, out of the center bar's.
 	{ key = "tally", section = "Run", label = "Kills and gold line", frames = { "SurvivorUITallyFrame" },
 		places = { { "tallyX", "tallyTop", "TOP" } } },
@@ -931,6 +934,13 @@ local function MigrateScale()
 			local parts = PartScales()
 			parts.tally = Clamp(math.floor((parts.tally or 1) * Own("middle") * 100 + 0.5) / 100)
 		end
+	end
+	-- 4: target debuffs move out of the frames scale and get their own part.
+	-- Carry the old frames scale across so their on-screen size does not jump.
+	if SurvivorUIDB.scaleVersion < 4 then
+		SurvivorUIDB.scaleVersion = 4
+		local parts = PartScales()
+		parts.targetDebuffs = Clamp(math.floor((parts.targetDebuffs or 1) * Own("frames") * 100 + 0.5) / 100)
 	end
 end
 

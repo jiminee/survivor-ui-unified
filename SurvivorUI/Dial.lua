@@ -872,6 +872,7 @@ local function Read(game, phase)
 	M.rift = math.max(0, math.min(100, Num(game.rift)))
 
 	M.heroic = zone.heroic
+	M.diff = zone.diff
 	M.hyper = SurvivorUI_IsHyper and SurvivorUI_IsHyper(zone) or nil
 
 	local schedule = AZS_SCHEDULE or {}
@@ -1380,19 +1381,22 @@ local function Tags()
 	S.tagRow:ClearAllPoints()
 	S.tagRow:SetPoint("CENTER", hub, "CENTER", 0, M.reborn and 42 or 34)
 	local shown = db.trackerDialDifficulty ~= false
-	local heroic = shown and tonumber(M.heroic) or nil
-	if heroic then
-		tags.difficulty.tip = SurvivorUI_HeroicName and SurvivorUI_HeroicName(heroic) or nil
+	local name, shortName, kind
+	if shown then
 		if M.reborn then
-			-- Use the same short difficulty numeral as the Tracker.
-			table.insert(row, { tags.difficulty, PaintTag(tags.difficulty,
-				SurvivorUI_HeroicShort and SurvivorUI_HeroicShort(heroic)
-					or tostring(heroic), heroic > 0 and "heroic" or "normal") })
+			name, shortName, kind = SurvivorUI_RebornDifficulty(M.diff, M.heroic)
 		else
-			table.insert(row, { tags.difficulty, PaintTag(tags.difficulty,
-				SurvivorUI_HeroicShort and SurvivorUI_HeroicShort(heroic)
-					or tostring(heroic), heroic > 0 and "heroic" or "normal") })
+			local heroic = tonumber(M.heroic)
+			if heroic then
+				name = SurvivorUI_HeroicName and SurvivorUI_HeroicName(heroic) or nil
+				shortName = SurvivorUI_HeroicShort and SurvivorUI_HeroicShort(heroic) or tostring(heroic)
+				kind = heroic > 0 and "heroic" or "normal"
+			end
 		end
+	end
+	if name then
+		tags.difficulty.tip = name
+		table.insert(row, { tags.difficulty, PaintTag(tags.difficulty, shortName, kind) })
 	else
 		tags.difficulty:Hide()
 	end

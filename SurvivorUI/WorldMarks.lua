@@ -61,13 +61,17 @@ local MOST_ARROWS = 6
 -- Include the player's own anchor so Reborn's Character range ring
 -- does not depend on a cache or guardian lair being present.
 local SPECIAL = { "elite", "guardian", "boss", "finalBoss", "cache", "guardianLair", "downedPartyMember", "localPlayer" }
+local REBORN_SPECIAL = { "elite", "guardian", "boss", "finalBoss", "riftBoss", "cache", "guardianLair", "downedPartyMember", "localPlayer" }
 local ORB = "Explosive Orb"
 -- Each kind's color, for its bar and its name.
 local COLORS = {
 	elite = { 0.40, 0.90, 0.45 }, guardian = { 1.00, 0.62, 0.22 },
 	boss = { 0.78, 0.48, 1.00 }, finalBoss = { 1.00, 0.45, 0.20 },
+	riftBoss = { 0.78, 0.48, 1.00 },
 }
-local MARK_KIND = { elite = "elite", guardian = "guardian", boss = "boss", finalBoss = "boss" }
+local MARK_KIND = { elite = "elite", guardian = "guardian", boss = "boss", finalBoss = "boss", riftBoss = "boss" }
+local REBORN_ENEMY_ICONS = { elite = "PinElite", guardian = "RebornPinLairAwake", boss = "PinBoss",
+	finalBoss = "RebornPinFinalBoss", riftBoss = "PinBoss" }
 local GOLD = { 1.00, 0.82, 0.00 }
 local RESPAWN = { 1.00, 0.28, 0.22 }  -- the guardian leash warning.
 local DEFAULTS = {
@@ -392,23 +396,49 @@ end
 
 -- An enemy's spot: its mark drawn, its bar, or both, over its head.
 local function EnemySpot(entry, health)
+	local reborn = SurvivorUI_IsReborn()
+	-- When Survivor Plates are enabled, let its nameplates show the enemies.
+	-- World Marks provide names and icons only while the master toggle is off.
+	if reborn and SurvivorPlatesDB and SurvivorPlatesDB.hidden ~= true then
+		return nil
+	end
+	-- The per-enemy visibility check in Draw() remains an additional safeguard.
 	local kind = MARK_KIND[entry.kind]
-	local mark = kind and SurvivorUI_MarksDrawn() and SurvivorUI_AutoMarkOn and SurvivorUI_AutoMarkOn(kind)
+	local marksDrawn = SurvivorUI_MarksDrawn and SurvivorUI_MarksDrawn()
+	local mark = kind and marksDrawn and SurvivorUI_AutoMarkOn and SurvivorUI_AutoMarkOn(kind)
 		and SurvivorUI_AutoMarkIcon and SurvivorUI_AutoMarkIcon(kind)
+	-- Keep the Reborn fallback unless this enemy actually has a raid mark.
+	-- The global marks switch can be on while this kind has no mark assigned.
+	local defaultIcon = reborn and not mark and REBORN_ENEMY_ICONS[entry.kind] or nil
 	local bar = On("worldBars") and COLORS[entry.kind] ~= nil
-	if not mark and not bar then
+	if not mark and not defaultIcon and not bar then
 		return nil
 	end
 	local unit = entry.unitId and health[tonumber(entry.unitId)]
-	return { anchor = entry.anchorId, attachment = "overhead", lift = 0.4, look = "enemy", kind = entry.kind,
-		mark = mark, bar = bar, name = entry.name, hp = unit and unit[1], hpm = unit and unit[2],
+	-- Reborn enemy overhead attachments can project offscreen; use the
+	-- entity world position, as with Reborn Explosive Orbs.
+	local attachment = reborn and "position" or "overhead"
+	local lift = 0.4
+	if reborn then
+		-- Lift large enemies higher so their markers clear the model silhouette.
+		if entry.kind == "elite" then
+			lift = 5.5
+		else
+			-- Guardian, Boss, Final Boss, and Rift Boss share one height.
+			lift = 12.0
+		end
+	end
+	return { anchor = entry.anchorId, attachment = attachment, lift = lift, look = "enemy", kind = entry.kind,
+		mark = mark, defaultIcon = defaultIcon, bar = bar, showName = reborn,
+		arrow = reborn and (mark or defaultIcon) ~= nil,
+		name = entry.name, hp = unit and unit[1], hpm = unit and unit[2],
 		unit = entry.unitId and tostring(entry.unitId) }
 end
 
 local function ReadAll()
 	local entries = {}
 	local reborn = SurvivorUI_IsReborn()
-	Read({ kinds = SPECIAL }, entries)
+	Read({ kinds = reborn and REBORN_SPECIAL or SPECIAL }, entries)
 	local explosive = SurvivorUI_IsReborn() and On("worldOrbs") and SurvivorUI_RunAffixNames and Has(SurvivorUI_RunAffixNames(), "Explosive")
 	if explosive then
 		local enemies = {}
@@ -441,14 +471,27 @@ local function ReadAll()
 			end
 		end
 	end
+	-- Sleeping guardians are represented by their lair anchor, not as enemies.
+	-- Keep their unit record so the guardian rings can still find the occupant.
+	local sleepingGuardians = {}
+	if reborn then
+		for index = 1, table.getn(entries) do
+			local entry = entries[index]
+			if entry.kind == "guardianLair" and entry.state == "asleep" and entry.occupantUnitId then
+				sleepingGuardians[tonumber(entry.occupantUnitId)] = true
+			end
+		end
+	end
 	-- The enemies first, each by its unit, so a lair's guardian is found.
 	local units = {}
 	for index = 1, table.getn(entries) do
 		local entry = entries[index]
 		if COLORS[entry.kind] and entry.state == "alive" then
-			local spot = EnemySpot(entry, health)
+			local unitId = tonumber(entry.unitId)
+			local sleeping = reborn and entry.kind == "guardian" and sleepingGuardians[unitId]
+			local spot = not sleeping and EnemySpot(entry, health) or nil
 			if entry.unitId then
-				units[tonumber(entry.unitId)] = { entry = entry, spot = spot }
+				units[unitId] = { entry = entry, spot = spot }
 			end
 			if spot then
 				spot.x, spot.y, spot.z = entry.x, entry.y, entry.z
@@ -468,7 +511,7 @@ local function ReadAll()
 			if entry.state == "present" and On("worldCaches") then
 				local beam = On("worldBeams")
 				spot = { anchor = entry.anchorId, attachment = "position", lift = beam and BEAM_TALL * 0.8 or 1.2,
-					look = "cache", arrow = true, beam = beam }
+					look = "cache", cacheKind = entry.cacheKind or "normal", arrow = true, beam = beam }
 			end
 		elseif entry.kind == "guardianLair" then
 			local occupant = entry.occupantUnitId and units[tonumber(entry.occupantUnitId)]
@@ -484,10 +527,12 @@ local function ReadAll()
 						home = away <= 3, gx = gx, gy = gy, away = away })
 				end
 			end
-			-- Asleep, over the lair; awake, over the guardian, which leaves it
-			-- to fight (with its own mark or bar, its name goes with them).
+			-- Original retains its separate lair marker. Reborn uses the same
+			-- enemy marker as every other enemy kind; sleeping guardians stay hidden.
 			local guardian = entry.state == "awake" and occupant
-			if not On("worldLairs") then
+			if reborn then
+				spot = nil
+			elseif not On("worldLairs") then
 				spot = nil
 			elseif entry.state == "empty" then
 				-- Original keeps its established slain-lair marker and timer.
@@ -689,6 +734,8 @@ local function Yards(value)
 	return SurvivorUI_TF and SurvivorUI_TF("{1} yd", math.floor(value + 0.5)) or (math.floor(value + 0.5).." yd")
 end
 
+local CACHE_ICONS = { normal = "RebornPinCache", boss = "RebornPinBossChest", cursed = "RebornPinCursedChest" }
+
 -- Each look's mark and words. A mark is placed by its middle at x, y.
 local function Paint(mark, spot, x, y, yards)
 	local icon, name, back, fill = mark.icon, mark.name, mark.back, mark.fill
@@ -725,11 +772,28 @@ local function Paint(mark, spot, x, y, yards)
 			name:Show()
 			top = 16
 		end
-		if spot.mark and SurvivorUI_SetRaidMarkTexture then
-			SurvivorUI_SetRaidMarkTexture(icon, spot.mark)
+		if spot.mark or spot.defaultIcon then
+			if spot.mark and SurvivorUI_SetRaidMarkTexture then
+				SurvivorUI_SetRaidMarkTexture(icon, spot.mark)
+			else
+				icon:SetTexture(ART..spot.defaultIcon)
+			end
 			icon:SetWidth(20)
 			icon:SetHeight(20)
 			icon:SetPoint("BOTTOM", mark, "CENTER", 0, top + 2)
+			icon:Show()
+		end
+		if spot.showName then
+			name:SetText(spot.name or "")
+			local color = COLORS[spot.kind] or GOLD
+			name:SetTextColor(color[1], color[2], color[3])
+			name:ClearAllPoints()
+			if icon:IsShown() then
+				name:SetPoint("BOTTOM", icon, "TOP", 0, 1)
+			else
+				name:SetPoint("BOTTOM", mark, "CENTER", 0, 2)
+			end
+			name:Show()
 		end
 		-- A guardian awake, out of its lair: its name over it (the bar has it already).
 		if spot.lair and not spot.bar then
@@ -751,7 +815,8 @@ local function Paint(mark, spot, x, y, yards)
 		icon:SetPoint("CENTER", mark, "CENTER", 0, 0)
 		icon:Show()
 	elseif look == "cache" then
-		icon:SetTexture(ART.."PinCache")
+		local texture = SurvivorUI_IsReborn() and CACHE_ICONS[spot.cacheKind or "normal"] or "PinCache"
+		icon:SetTexture(ART..(texture or CACHE_ICONS.normal))
 		icon:SetWidth(20)
 		icon:SetHeight(20)
 		icon:SetPoint("CENTER", mark, "CENTER", 0, 0)
@@ -784,7 +849,7 @@ local function Paint(mark, spot, x, y, yards)
 		end
 	elseif look == "downed" then
 		local pulse = 1 + 0.12 * math.sin(GetTime() * 5)
-		icon:SetTexture(ART.."HealCross")
+		icon:SetTexture(SurvivorUI_IsReborn() and ART.."RebornPinDowned" or ART.."HealCross")
 		icon:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 1)
 		icon:SetWidth(26 * pulse)
 		icon:SetHeight(26 * pulse)
@@ -807,6 +872,17 @@ local function Paint(mark, spot, x, y, yards)
 end
 
 local ICONS = { cache = "PinCache", lair = "PinLair", downed = "HealCross" }
+
+local function SpotIcon(spot)
+	if spot.look == "downed" and SurvivorUI_IsReborn() then
+		return ART.."RebornPinDowned"
+	elseif spot.look == "enemy" then
+		return spot.mark or (spot.defaultIcon and ART..spot.defaultIcon)
+	elseif spot.look == "cache" and SurvivorUI_IsReborn() then
+		return ART..(CACHE_ICONS[spot.cacheKind or "normal"] or CACHE_ICONS.normal)
+	end
+	return ART..(ICONS[spot.look] or "PinCache")
+end
 
 -- An arrow on a ring round the hero's spot (hx, hy), where the line toward
 -- dx, dy meets it: the screen's edge is where the panels stand, and the
@@ -831,7 +907,11 @@ local function PaintArrow(arrow, spot, hx, hy, dx, dy, yards)
 		arrow.point:SetVertexColor(1, 0.82, 0.2, 1)
 		arrow.icon:SetVertexColor(1, 1, 1, 1)
 	end
-	arrow.icon:SetTexture(ART..(ICONS[spot.look] or "PinCache"))
+	if spot.look == "enemy" and spot.mark and SurvivorUI_SetRaidMarkTexture then
+		SurvivorUI_SetRaidMarkTexture(arrow.icon, spot.mark)
+	else
+		arrow.icon:SetTexture(SpotIcon(spot))
+	end
 	arrow.icon:ClearAllPoints()
 	-- The icon and the yards on the inner side, toward the middle.
 	arrow.icon:SetPoint("CENTER", arrow, "CENTER", -dx * 24, -dy * 24)

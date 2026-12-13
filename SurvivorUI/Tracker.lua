@@ -457,7 +457,7 @@ local function LateTag(tags, frame)
 end
 
 -- hyper: Hyper Mode on (the game's 0.143), its tag after the difficulty's.
-local function TagList(tags, frame, heroic, endless, affixes, short, hyper)
+local function TagList(tags, frame, heroic, endless, affixes, short, hyper, diff)
 	local words = not short and SurvivorUIDB and SurvivorUIDB.trackerTagWords == true
 	local named = not short and SurvivorUIDB and SurvivorUIDB.trackerAffixWords == true
 	-- Either side put away (Off): the difficulty with endless mode and Hyper
@@ -470,11 +470,20 @@ local function TagList(tags, frame, heroic, endless, affixes, short, hyper)
 	end
 	-- Each tag in its words or symbol, and its width; then where it stands.
 	local row = {}
-	heroic = tonumber(heroic)
-	if heroic then
-		tags.difficulty.tip = SurvivorUI_HeroicName(heroic)
+	local name, shortName, kind
+	if SurvivorUI_IsReborn() then
+		name, shortName, kind = SurvivorUI_RebornDifficulty(diff, heroic)
+	else
+		heroic = tonumber(heroic)
+		if heroic then
+			name, shortName, kind = SurvivorUI_HeroicName(heroic), SurvivorUI_HeroicShort(heroic),
+				heroic > 0 and "heroic" or "normal"
+		end
+	end
+	if name then
+		tags.difficulty.tip = name
 		table.insert(row, { tag = tags.difficulty, width = PaintTag(tags.difficulty,
-			words and SurvivorUI_HeroicName(heroic) or SurvivorUI_HeroicShort(heroic), heroic > 0 and "heroic" or "normal") })
+			words and name or shortName, kind) })
 	else
 		tags.difficulty:Hide()
 	end
@@ -520,8 +529,8 @@ local function TagList(tags, frame, heroic, endless, affixes, short, hyper)
 	return row, leftCount, wide
 end
 
-function SurvivorUI_TagRow(tags, frame, heroic, endless, affixes, left, right, y, centered, short, hyper)
-	local row, leftCount, wide = TagList(tags, frame, heroic, endless, affixes, short, hyper)
+function SurvivorUI_TagRow(tags, frame, heroic, endless, affixes, left, right, y, centered, short, hyper, diff)
+	local row, leftCount, wide = TagList(tags, frame, heroic, endless, affixes, short, hyper, diff)
 	local total = table.getn(row)
 	local x = left
 	if centered or (SurvivorUIDB and SurvivorUIDB.trackerTagsCentered == true) then
@@ -1136,12 +1145,12 @@ local function DrawTags(game, zone, y, state, side)
 	local x, any
 	if side == "center" then
 		x, any = SurvivorUI_TagRow(head.tags, head, zone.heroic, IsEndless(game), affixes, 0, 0, y - 1, nil, nil,
-			SurvivorUI_IsHyper(zone))
+			SurvivorUI_IsHyper(zone), zone.diff)
 	else
 		-- Line up Left or Right (the options, Run tracker: Title): all the
 		-- tags together at that end, first to last; how the run stands after
 		-- them, or before them at the right.
-		local row, _, wide = TagList(head.tags, head, zone.heroic, IsEndless(game), affixes, nil, SurvivorUI_IsHyper(zone))
+		local row, _, wide = TagList(head.tags, head, zone.heroic, IsEndless(game), affixes, nil, SurvivorUI_IsHyper(zone), zone.diff)
 		local total = table.getn(row)
 		any = total > 0
 		x = side == "right" and WIDTH - wide or 0

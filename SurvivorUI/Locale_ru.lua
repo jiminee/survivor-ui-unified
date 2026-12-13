@@ -1414,4 +1414,9 @@ SurvivorUI_WORDS.ru = {
     ["The package must contain both SurvivorUI and SurvivorPlates settings."] = "Пакет должен содержать настройки и SurvivorUI, и SurvivorPlates.",
     ["The Overlapping setting must be true or false."] = "Параметр Overlapping должен иметь значение true или false.",
     ["The package contains an unknown settings section."] = "Пакет содержит неизвестный раздел настроек.",
+
+	-- Reborn minimap and world-marker localization.
+	["Guardian's lair: {1}"] = "Логово стража: {1}",
+	["A guardian holds this lair"] = "Страж занимает это логово",
+	["Empty lair"] = "Пустое логово",
 }

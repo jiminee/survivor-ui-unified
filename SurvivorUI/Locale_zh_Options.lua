@@ -1353,4 +1353,17 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["The settings import system is not available."] = "设置导入系统不可用。",
 	["The profile contains invalid settings."] = "配置档案包含无效设置。",
 	["The profile could not be loaded."] = "无法加载配置档案。",
+
+	-- Reborn minimap and world-marker localization.
+	["Chests"] = "宝箱",
+	["Chests: off"] = "宝箱：关闭",
+	["Party: Downed Player"] = "队伍：倒地玩家",
+	["Party: off"] = "队伍：关闭",
+	["Rift"] = "裂隙",
+	["Rift markers"] = "裂隙标记",
+	["Rift: off"] = "裂隙：关闭",
+	["Caches, boss chests and cursed chests on the minimap."] = "在小地图上显示宝箱、首领宝箱和诅咒宝箱。",
+	["Show the Downed Player marker on the minimap when a party member is downed."] = "队伍成员倒地时，在小地图上显示倒地玩家标记。",
+	["Rift crystals, sealed and open portals, and Goblin Treasury markers on the minimap."] = "在小地图上显示裂隙水晶、已封闭和已开启的传送门，以及哥布林宝库标记。",
+	["for friends down, caches, bosses, elites and awake guardians out of sight: an arrow on a ring round you toward the nearest few, with how far"] = "对于视野外倒地的队友、宝箱、首领、精英和已苏醒的守护者：在你周围的环形边缘显示箭头，指向最近的目标并标示距离。",
 }

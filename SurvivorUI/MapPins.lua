@@ -585,9 +585,163 @@ local function Clock(seconds)
 	return string.format("%d:%02d", math.floor(seconds / 60), math.mod(seconds, 60))
 end
 
+------------------------------------------------------------------------------
+-- Reborn's game-owned minimap pins and pings.
+--
+-- These are the game's own frames (Chests.lua, Rift.lua, Revive.lua and
+-- Ping.lua), not SurvivorUI's pins above. Keep their placement, arrows,
+-- pulses, rims, visibility and timing; replace only their icon textures.
+-- Original is deliberately untouched.
+
+local REBORN_PIN_ART = {
+	cache = ART.."RebornPinCache",
+	bossChest = ART.."RebornPinBossChest",
+	cursedChest = ART.."RebornPinCursedChest",
+	riftCrystal = ART.."RebornPinRiftCrystal",
+	portalSealed = ART.."RebornPinPortalSealed",
+	portalOpen = ART.."RebornPinPortalOpen",
+	vault = ART.."RebornPinVault",
+	downed = ART.."RebornPinDowned",
+}
+
+local REBORN_PING_ART = {
+	here = ART.."RebornPingHere",
+	danger = ART.."RebornPingDanger",
+	boss = ART.."RebornPingBoss",
+	loot = ART.."RebornPingLoot",
+	help = ART.."RebornPingHelp",
+	group = ART.."RebornPingGroup",
+	enemy = ART.."RebornPingEnemy",
+	elite = ART.."RebornPingElite",
+	rift = ART.."RebornPingRift",
+	portal = ART.."RebornPingPortal",
+	rune = ART.."RebornPingRune",
+}
+
+local function SetNamedTexture(name, path)
+	local texture = name and getglobal and getglobal(name)
+	if texture and texture.SetTexture and texture:GetTexture() ~= path then
+		texture:SetTexture(path)
+		texture:SetTexCoord(0, 1, 0, 1)
+	end
+end
+
+local function SetNamedMarkerShown(name, shown)
+	local texture = name and getglobal and getglobal(name)
+	local marker = texture and texture.GetParent and texture:GetParent()
+	if marker then
+		if shown then marker:Show() else marker:Hide() end
+	end
+end
+
+local downedScanAt = 0
+local downedRegions = {}
+local function RefreshDownedMinimapIcons()
+	local now = GetTime()
+	if now - downedScanAt < 0.5 then
+		return
+	end
+	downedScanAt = now
+	if not (Minimap and Minimap.GetChildren) then
+		return
+	end
+	local show = Settings().pinParty ~= false
+	local children = { Minimap:GetChildren() }
+	for i = 1, table.getn(children) do
+		local regions = { children[i]:GetRegions() }
+		for j = 1, table.getn(regions) do
+			local region = regions[j]
+			if region and region.GetTexture and region.SetTexture then
+				local path = region:GetTexture()
+				if path == "Interface\\Icons\\Spell_Holy_Resurrection"
+					or path == "Interface\\AddOns\\AzerothSurvivorsUI\\Assets\\icon_skull_dead" then
+					region:SetTexture(REBORN_PIN_ART.downed)
+					region:SetTexCoord(0, 1, 0, 1)
+					downedRegions[region] = true
+				elseif path == REBORN_PIN_ART.downed then
+					downedRegions[region] = true
+				end
+				if downedRegions[region] and region.SetAlpha then
+					region:SetAlpha(show and 1 or 0)
+				end
+			end
+		end
+	end
+end
+
+local function RefreshGameOwnedPins()
+	if not REBORN then
+		return
+	end
+
+	local settings = Settings()
+	local showChests = settings.pinCaches ~= false
+	for index = 1, table.getn(AZS_CHESTS or {}) do
+		local chest = AZS_CHESTS[index]
+		local kind = tonumber(chest.boss) or 0
+		local path = kind == 1 and REBORN_PIN_ART.bossChest
+			or kind == 2 and REBORN_PIN_ART.cursedChest or REBORN_PIN_ART.cache
+		local name = "AZSChestPin"..index.."Icon"
+		SetNamedTexture(name, path)
+		SetNamedMarkerShown(name, showChests)
+	end
+
+	-- Rift.lua reuses pin frames by visible order, not source-list index.
+	-- Read each actual frame's current kind after the game has laid it out.
+	local showRift = settings.pinRift ~= false
+	for index = 1, table.getn(AZS_RIFT and AZS_RIFT.marks or {}) do
+		local name = "AZSRiftPin"..index.."Icon"
+		local texture = getglobal and getglobal(name)
+		local mark = texture and texture.GetParent and texture:GetParent()
+		local kind = mark and mark.kind
+		local path
+		if kind == "c" then
+			path = REBORN_PIN_ART.riftCrystal
+		elseif kind == "o" then
+			path = REBORN_PIN_ART.portalOpen
+		elseif kind == "v" then
+			path = REBORN_PIN_ART.vault
+		elseif kind then
+			path = REBORN_PIN_ART.portalSealed
+		end
+		if path then
+			SetNamedTexture(name, path)
+			-- Rift.lua refreshes and shows each marker every 0.05 seconds, so
+			-- hiding the parent frame causes flicker. Hide every visual layer
+			-- instead: the icon, its optional coloured rim, and the rim arrow.
+			if mark then
+				local alpha = showRift and 1 or 0
+				if mark.icon then mark.icon:SetAlpha(alpha) end
+				if mark.rim then mark.rim:SetAlpha(alpha) end
+				if mark.arrow then mark.arrow:SetAlpha(alpha) end
+			end
+		end
+	end
+
+	for _, ping in pairs(AZS_PINGS or {}) do
+		local path = REBORN_PING_ART[ping.kind]
+		if path then
+			if ping.marker then
+				SetNamedTexture(ping.marker.iconName, path)
+			end
+			if ping.pin then
+				SetNamedTexture(ping.pin.iconName, path)
+			end
+		end
+	end
+
+	local wheelKinds = { "here", "danger", "boss", "loot", "help", "group" }
+	for index = 1, table.getn(wheelKinds) do
+		SetNamedTexture("AZSPingSlot"..index.."Icon", REBORN_PING_ART[wheelKinds[index]])
+	end
+
+	RefreshDownedMinimapIcons()
+end
+
 local pinsWere                  -- the pins on or off at the last look
 
 local function Update()
+	RefreshGameOwnedPins()
 	local shown, ringed = 0, false
 	flaggedPin = nil
 	-- The pins switched on or off (Modules, at once): the game's flag follows.
@@ -603,6 +757,7 @@ local function Update()
 			span = heroX and Span()
 		end
 		if px or span then
+			local reborn = SurvivorUI_IsReborn()
 			local settings = Settings()
 			local yardsAcross = MinimapYards()
 			local chests = settings.pinCaches ~= false and AZS_CHESTS or {}
@@ -613,7 +768,9 @@ local function Update()
 				if east then
 					shown = shown + 1
 					local pin = Pin(shown)
-					pin.art:SetTexture(ART.."PinCache")
+					local chestKind = tonumber(chest.boss) or 0
+					local chestArt = reborn and ({ [0] = "RebornPinCache", [1] = "RebornPinBossChest", [2] = "RebornPinCursedChest" })[chestKind] or "PinCache"
+					pin.art:SetTexture(ART..chestArt)
 					pin.art:SetTexCoord(0, 1, 0, 1)
 					pin.art:SetVertexColor(1, 1, 1)
 					pin.glow:Hide()
@@ -625,7 +782,6 @@ local function Update()
 			-- Reborn exposes current guardian-lair anchors through its AZS API. Use those
 			-- live anchors instead of the saved lair coordinates, which may be stale after
 			-- randomized placement. Original continues to use its established lair data.
-			local reborn = SurvivorUI_IsReborn()
 			local lairSize = SurvivorUI_PinSize("lair")
 			-- Original's lair timers count down from the last shared game update.
 			-- Reborn has no supported timer for a future randomized lair location.
@@ -641,7 +797,7 @@ local function Update()
 			-- This prevents old randomized coordinates from producing stale pins.
 			local lairs
 			if reborn then
-				lairs = liveLairs
+				lairs = settings.pinLairs ~= false and liveLairs or {}
 			else
 				lairs = settings.pinLairs ~= false and AZS_GetLairs and AZS_GetLairs() or {}
 			end
@@ -660,7 +816,7 @@ local function Update()
 					-- Only awake/asleep anchors represent a current guardian lair.
 					lair = record.lair
 					active = lair.state == "awake" or lair.state == "asleep"
-					if settings.pinFollow ~= false and px then
+					if px then
 						guardian = record.guardian
 					end
 				else
@@ -679,7 +835,8 @@ local function Update()
 					shown = shown + 1
 					local pin = Pin(shown)
 					-- The skull is bright for a current guardian and dim for an empty Original lair.
-					pin.art:SetTexture(ART.."PinLair")
+					local lairArt = reborn and (lair.state == "awake" and "RebornPinLairAwake" or "RebornPinLairAsleep") or "PinLair"
+					pin.art:SetTexture(ART..lairArt)
 					pin.art:SetTexCoord(0, 1, 0, 1)
 					if active then
 						pin.art:SetVertexColor(1, 1, 1)
@@ -689,9 +846,13 @@ local function Update()
 					if guardian then
 						pin.note = SurvivorUI_TF("Awake: {1}, on the move", guardian.name or lair.name or "?")
 					elseif active then
-						pin.note = "Guardian's lair: "..(lair.name and lair.name ~= "" and lair.name or "a guardian holds it")
+						if lair.name and lair.name ~= "" then
+							pin.note = SurvivorUI_TF("Guardian's lair: {1}", lair.name)
+						else
+							pin.note = SurvivorUI_T("A guardian holds this lair")
+						end
 					else
-						pin.note = "Empty lair"
+						pin.note = SurvivorUI_T("Empty lair")
 					end
 					pin.title = SurvivorUI_T("Lair")
 
@@ -736,7 +897,8 @@ local function Update()
 				if on and x and y then
 					shown = shown + 1
 					local pin = Pin(shown)
-					pin.art:SetTexture(ART..look.art)
+					local unitArt = reborn and unit.kind == "finalBoss" and "RebornPinFinalBoss" or look.art
+					pin.art:SetTexture(ART..unitArt)
 					pin.art:SetTexCoord(0, 1, 0, 1)
 					pin.art:SetVertexColor(1, 1, 1)
 					pin.title = SurvivorUI_T(look.title)

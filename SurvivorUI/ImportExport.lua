@@ -56,7 +56,7 @@ nowMeter nowMeterLines nowMeterMode nowMeterWidth
 numberFont numberFontSize optionsAdvanced
 pace paceBanner paceBannerHold paceClassOnly paceEffects paceMinRuns paceWindow
 pieceFonts panelScale partScale partyBuffSide partyBuffs partyDown partyRange perf
-pinBosses pinCaches pinEdge pinElites pinEmpty pinFollow pinLairs pinTimers
+pinBosses pinCaches pinEdge pinElites pinEmpty pinFollow pinLairs pinParty pinRift pinTimers
 playerHealth rangeMinimap rangeSpells rangeWorld recordFxByClass
 reviveBar shieldText shortCooldowns
 statColors statHidden statOrder statsByClass statsGroupTitles
