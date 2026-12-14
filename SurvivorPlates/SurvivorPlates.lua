@@ -434,7 +434,7 @@ local function Claim()
 	end
 	local requests = {}
 	for index = 1, count do
-		requests[index] = { anchorId = anchors[index].id, attachment = "overhead", offset = { x = 0, y = 0, z = 0 } }
+		requests[index] = { anchorId = anchors[index].id, attachment = anchors[index].kind == "elite" and "position" or "overhead", offset = { x = 0, y = 0, z = 0 } }
 	end
 	local ok, result = pcall(AZS_ProjectWorldAnchors, requests)
 	local entries = ok and result and result.entries

@@ -1,8 +1,8 @@
 # SurvivorUI Unified — Project Progress & Roadmap
 
 **Document created:** November 20, 2026
-**Last updated:** December 12, 2026
-**Project status as of:** December 12, 2026
+**Last updated:** December 13, 2026
+**Project status as of:** December 13, 2026
 **Repository:** https://github.com/jiminee/survivor-ui-unified
 **Current branch:** `main`
 
@@ -378,9 +378,6 @@ The expanded `SurvivorUI.lua` work also includes the integration and coordinatio
 - Minimap presentation and clock handling.
 - Update timing and compatibility behavior.
 
----
-
-
 ## 4.14 Run History — Reborn Talent Trees
 
 Added a separate Reborn talent-history path while retaining the existing Original talent parser and renderer.
@@ -495,7 +492,6 @@ Updated `SurvivorUI/SurvivorUI.toc` to:
 
 The reviewed file order places the new modules in the addon's load sequence. The TOC is included in the local change set.
 
-
 ## 4.24 Character Pane — Reborn Adaptation
 
 Added a separate Reborn Character Pane implementation while retaining the shared/original path.
@@ -602,8 +598,6 @@ The requested Range Indicator defaults still need source verification: Guardian 
 
 The intended project author attribution is `jiminee`, with the GitHub source link included. The original author's name and source attribution must remain; the new attribution is additive. This is a release-preparation task and has not yet been implemented.
 
-
-
 ## 4.36 Reborn Minimap Icon Artwork and Categories
 
 Introduced a coordinated set of custom Reborn minimap pin and ping icons, giving important world objects and encounters clearer, consistent visual identities.
@@ -672,33 +666,84 @@ Updated the Russian and Simplified Chinese localization for the newly added or r
 
 The localization pass covered the relevant World Marks and minimap category labels, descriptions, and Guardian-related wording. The End Run Prompt styling did not require localization.
 
+## 4.42 v2.0.1 — Reborn Minimap Pin Sizing, Visibility, and Elite Projection
+
+**Date:** December 13, 2026
+**Release status:** Tested development changes; v2.0.1 is not yet published.
+
+Continued the Reborn minimap and nameplate refinement work after the v2.0.0 release. The user tested the current candidate changes and confirmed the behavior; no further code review was requested.
+
+**Changes:**
+- Added shared Chest and Rift pin sizing so the relevant minimap markers respond to the same size control.
+- Connected the Chest and Rift size control to the Live Preview as well as the actual minimap markers.
+- Added Party pin sizing.
+- Added Downed Player marker handling and sizing.
+- Refined Rift marker visibility behavior.
+- Updated the relevant minimap pin artwork.
+- Adjusted the Rift icon inset so the icon renders slightly larger within its rim.
+- Changed Elite nameplate anchor projection to use the Elite's position attachment, while retaining overhead attachment for other anchor types. This addresses the onscreen/offscreen projection behavior; it did not resolve the separate same-named Elite/Guardian classification issue.
+
+**Files represented by the tested candidate changes:**
+- `SurvivorUI/MapPins.lua`
+- `SurvivorUI/Options.lua`
+- `SurvivorPlates/SurvivorPlates.lua`
+- Russian and Simplified Chinese Options localization files, where applicable.
+
+**Testing:**
+- Chest and Rift size slider: user confirmed that both the actual minimap markers and Live Preview now update correctly.
+- The broader candidate changes in the temp-files versions of MapPins and Options, including Party sizing, Downed Player handling, Rift visibility, and replacement artwork: user confirmed tested.
+- Elite position projection: user tested the change. It did not fix the separate same-named Elite/Guardian issue, but the position-based projection correctly addresses the onscreen/offscreen behavior and is being retained.
+- No claim is made here that a complete Original/Reborn regression pass has been performed.
+
+**Not included in this milestone:**
+- The World Marks / SurvivorPlates mutual-exclusion behavior was already present in v2.0.0 and is not a new v2.0.1 change.
+- Nameplate icon mappings were already included in v2.0.0.
+- Same-named Elite/Guardian classification remains unresolved.
+- The proposed Rift Boss Tracker row-background adjustment is not recorded as implemented.
+
+**Follow-up:**
+- Integrate the tested candidate changes into the user's local unified working copy.
+- Update the SurvivorUI TOC version to 2.0.1 in that local working copy.
+- Review the actual local working-tree diff and package contents.
+- Prepare v2.0.1 release notes and package.
+- The user performs all Git operations and publishes the release.
+
 # 5. Current Local Change Set
 
-The most recently confirmed push to `origin/main` remains commit `f8e1761` on December 8, 2026. Sections 4.31–4.41 record subsequent development and release-preparation work. The exact current local working-tree inventory has not been independently verified here.
+The most recently confirmed published state of `jiminee/survivor-ui-unified` is the v2.0.0 release on December 13, 2026:
 
-The intended next release version is **v2.0.0**. This is a release target, not confirmation that the version metadata has already been changed, committed, pushed, or published.
+- Commit: `092e71b7e72caf3142587f85153479edd377b0f0`
+- Commit message: `Release v2.0.0`
+- Release tag: `v2.0.0`
 
-Before the user performs the next push, use `git status -sb` and review the actual local changes. Do not use the older file inventories in this document as a current file list.
+Sections 4.31–4.41 document the work leading into v2.0.0. Section 4.42 records the subsequent tested v2.0.1 candidate work.
 
-# 6. Current Git and Review Status — December 8, 2026
+The next intended release is **v2.0.1**. It is a development target, not a published release. The tested candidate changes have not been confirmed as integrated into the user's local unified working copy, and this document does not claim that the local TOC, package, or Git working tree has been updated.
 
-The latest confirmed published commit on `jiminee/survivor-ui-unified` is:
+Before any user-performed commit or push, inspect the actual local state with `git status -sb` and review the current diff. Do not use the historical file inventories in this document as a current working-tree inventory.
 
-- `f8e1761` — `Update Reborn compatibility and project data`
-- Pushed to `origin/main` on December 8, 2026.
+# 6. Current Git and Review Status — December 13, 2026
 
-The local working-tree state and its divergence from `origin/main` have not been checked as part of this documentation update. Fetch and compare immediately before the next push; do not assume the local and remote branches are still aligned.
+The latest confirmed published state on `jiminee/survivor-ui-unified` is:
 
-The next intended release is v2.0.0. Version metadata, release notes, final package contents, and the local Git diff still need the user's final review.
+- `092e71b7e72caf3142587f85153479edd377b0f0` — `Release v2.0.0`
+- Published on December 13, 2026.
+- Release asset: `SurvivorUI-Unified-v2.0.0.zip`.
 
-The user performs all Git operations. The assistant must not commit, push, create pull requests, or modify the main project repository.
+The v2.0.1 changes recorded in Section 4.42 are user-tested candidate changes. They are not represented as committed, pushed, tagged, or released.
+
+The local working-tree state has not been checked as part of this documentation update. The assistant has not modified the unified repository or performed any Git operation there.
+
+The user performs all Git operations for the unified repository. The assistant must not write to that repository, commit, push, create tags, or publish releases.
 
 ## Review and Testing Status
 
-Confirmed during the latest development:
+Confirmed during development:
 - Reborn Rift boss identification using the updated `riftBoss` world-anchor field was confirmed working in-game.
 - The Profiles list refresh fix was confirmed working after reload.
-- Profile management was exercised during development.
+- Chest and Rift pin sizing now updates both the actual minimap markers and their Live Preview; the user confirmed the fix.
+- The broader current MapPins/Options candidate changes, including Party pin sizing, Downed Player handling, Rift visibility behavior, and replacement artwork, were tested and approved by the user.
+- The Elite position projection change was tested. It improves the onscreen/offscreen projection behavior but does not resolve same-named Elite/Guardian classification.
 
 Still requiring explicit verification:
 - Complete in-game settings export/import round-trip.
@@ -749,7 +794,7 @@ The following checklist tracks remaining work. Items should only be marked compl
 - [ ] Test Reborn chat filters and confirm unrelated Combat Log messages remain visible.
 - [ ] Test Party.
 - [ ] Test Marks and World Marks, including Elite, Guardian, Boss, Final Boss, Rift Boss, and chest marker variants.
-- [ ] Verify minimap pin and ping artwork, category visibility controls, icon masking, and flicker behavior.
+- [ ] Test the v2.0.1 candidate's Chest/Rift shared sizing and Live Preview synchronization; user confirmed working. The broader Party/Downed Player/Rift visibility/artwork candidate changes were also user-tested. A full category-by-category regression remains separate.
 - [ ] Verify updated Final Boss and Guardian nameplate icons while retaining Boss and Elite icons.
 - [ ] Test Dial and Dot Counter.
 - [ ] Test Run Tracker in Original and Reborn.
@@ -806,6 +851,7 @@ The following checklist tracks remaining work. Items should only be marked compl
 - [ ] Verify Spoils button behavior and TOC load registration.
 - [ ] Verify Reborn End Run Prompt styling and TOC load registration.
 - [ ] Verify Original and Reborn Range Indicator marker placement and range behavior.
+- [ ] Test Elite position-based projection for onscreen/offscreen behavior; same-named Elite/Guardian classification remains unresolved.
 
 - [ ] Perform a clean test session in Original Azeroth Survivors.
 - [ ] Perform a clean test session in Azeroth Survivors Reborn.
@@ -948,13 +994,11 @@ Suggested format:
 - Implement release attribution without removing original author/source credits.
 - Review local Git status and staged changes before the next user-performed push.
 
----
-
 
 ### Milestone — Reborn Minimap Icons, World Marks, and UI Refinements
 
 **Date:** December 9–12, 2026
-**Commit:** Pending; the latest confirmed push remains `f8e1761`.
+**Release:** Included in v2.0.0, published December 13, 2026.
 
 **Objective:**
 - Complete a coordinated visual and usability pass for Reborn markers and prompts, and correct Target debuff resizing behavior ahead of the v2.0.0 release.
@@ -984,8 +1028,9 @@ Suggested format:
 **Follow-up:**
 - Complete the targeted checks in Section 7, especially minimap icon/category behavior, World Marks, nameplate icons, and Target debuff sizing.
 - Confirm all new assets and modules are included in the release package and TOC as applicable.
-- Update version metadata to v2.0.0, finalize release notes, and review the local Git diff.
-- The user alone performs all Git operations and publishes the release.
+- v2.0.0 was subsequently published on December 13, 2026 (commit `092e71b7e72caf3142587f85153479edd377b0f0`).
+- Follow-up minimap sizing/visibility and Elite projection work is tracked separately in Section 4.42 for v2.0.1.
+- The user alone performs all Git operations and publishes releases.
 
 # 9. Useful Git Commands
 

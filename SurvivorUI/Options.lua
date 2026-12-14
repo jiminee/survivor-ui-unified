@@ -9384,6 +9384,13 @@ do
 	function Needs.Caches()
 		return Needs.Pins() and DB().pinCaches ~= false
 	end
+	function Needs.ChestRift()
+		local db = DB()
+		return Needs.Pins() and (db.pinCaches ~= false or (SurvivorUI_IsReborn() and db.pinRift ~= false))
+	end
+	function Needs.Party()
+		return SurvivorUI_IsReborn() and Needs.Pins() and DB().pinParty ~= false
+	end
 	function Needs.Any()
 		return Needs.Skulls() or Needs.Caches()
 	end
@@ -9408,6 +9415,8 @@ do
 			return "Lairs, Bosses and Elites are all off."
 		elseif usable == Needs.Caches then
 			return SurvivorUI_IsReborn() and "Chests are off." or "Caches are off."
+		elseif usable == Needs.Party then
+			return "Party pins are off."
 		elseif usable == Needs.Any then
 			return "Every kind of pin is off."
 		elseif DB().pinLairs == false then
@@ -9565,8 +9574,12 @@ do
 	end
 
 	-- A lair's pin: the skull, dimmed while empty (MapPins.lua's).
-	local function Lair(empty, size, x, y, alpha)
-		local pin = Put(ART.."PinLair", size, x, y, alpha)
+	local function Lair(empty, size, x, y, alpha, awake)
+		local art = ART.."PinLair"
+		if SurvivorUI_IsReborn() then
+			art = ART..(awake and "RebornPinLairAwake" or "RebornPinLairAsleep")
+		end
+		local pin = Put(art, size, x, y, alpha)
 		if empty then
 			pin:SetVertexColor(0.45, 0.45, 0.45, 1)
 		end
@@ -9658,9 +9671,10 @@ do
 			local x, y, size, alpha
 			if kind == "cache" then
 				if db.pinCaches ~= false then
-					x, y, size, alpha = Reach(unit[2], unit[3], PinSize("cache"))
+					local chestSize = PinSize(SurvivorUI_IsReborn() and "chestRift" or "cache")
+					x, y, size, alpha = Reach(unit[2], unit[3], chestSize)
 					if x then
-						Put(ART.."PinCache", size * ZOOM, x * ZOOM, y * ZOOM, alpha)
+						Put(ART..(SurvivorUI_IsReborn() and "RebornPinCache" or "PinCache"), size * ZOOM, x * ZOOM, y * ZOOM, alpha)
 					end
 				end
 			elseif (kind == "elite" and db.pinElites == true) or (kind ~= "elite" and db.pinBosses ~= false) then
@@ -9671,8 +9685,19 @@ do
 					if kind == "finalBoss" then
 						Glow(base * 2.2 * ZOOM, 1, 0.5, 0, 0.8, x * ZOOM, y * ZOOM)
 					end
-					Put(ART..(kind == "elite" and "PinElite" or "PinBoss"), size * ZOOM, x * ZOOM, y * ZOOM, alpha)
+					Put(ART..(kind == "elite" and "PinElite" or (kind == "finalBoss" and SurvivorUI_IsReborn() and "RebornPinFinalBoss" or "PinBoss")), size * ZOOM, x * ZOOM, y * ZOOM, alpha)
 				end
+			end
+		end
+
+		-- Reborn-only sample markers: fixed positions make the two newer
+		-- categories visible in the preview, and their switches control them.
+		if SurvivorUI_IsReborn() then
+			if db.pinRift ~= false then
+				Put(ART.."RebornPinPortalOpen", PinSize("chestRift") * ZOOM, 46 * ZOOM, 38 * ZOOM)
+			end
+			if db.pinParty ~= false then
+				Put(ART.."RebornPinDowned", PinSize("party") * ZOOM, 46 * ZOOM, -34 * ZOOM)
 			end
 		end
 		local reborn = SurvivorUI_IsReborn()
@@ -9696,7 +9721,7 @@ do
 				x, y, size, alpha = Reach(x, y, lair)
 				if x and (reborn or not (empty and db.pinEmpty == "hide")) then
 					x, y, size = x * ZOOM, y * ZOOM, size * ZOOM
-					local pin = Lair(empty, size, x, y, alpha)
+					local pin = Lair(empty, size, x, y, alpha, spot[4] == "awake")
 					if not reborn and spot[5] and flag == "ours" then
 						Glow(size * 2.4, 1, 0.82, 0.2, 0.75, x, y)
 					elseif not reborn and spot[5] and flag == "game" then
@@ -9728,9 +9753,9 @@ do
 			-- Reborn shows only live lair anchors, and always follows an awake guardian.
 			if db.pinLairs ~= false then
 				x, y = Key(self, 1, 1, 2, "Guardian's lair", true)
-				Lair(false, 12, x, y)
+				Lair(false, 12, x, y, nil, false)
 				x, y = Key(self, 1, 2, 2, "Awake: where it goes", true)
-				Lair(false, 12, x, y)
+				Lair(false, 12, x, y, nil, true)
 			else
 				Key(self, 1, 1, 2, "Lairs: off", false)
 			end
@@ -9762,19 +9787,19 @@ do
 		local caches, bosses, elites, edge = db.pinCaches ~= false, db.pinBosses ~= false, db.pinElites == true, db.pinEdge ~= "hide"
 		x, y = Key(self, 2, 1, reborn and 7 or 5, caches and (reborn and "Chests" or "Cache") or (reborn and "Chests: off" or "Caches: off"), caches)
 		Put(ART..(reborn and "RebornPinCache" or "PinCache"), 12, x, y, caches and 1 or 0.4)
-		x, y = Key(self, 2, 2, 5, bosses and "Boss" or "Bosses: off", bosses)
+		x, y = Key(self, 2, 2, 7, bosses and "Boss" or "Bosses: off", bosses)
 		Put(ART.."PinBoss", 12, x, y, bosses and 1 or 0.4)
-		x, y = Key(self, 2, 3, 5, bosses and "Final boss" or "Final boss: off", bosses)
+		x, y = Key(self, 2, 3, 7, bosses and "Final boss" or "Final boss: off", bosses)
 		if bosses then
 			Glow(12 * 2.2, 1, 0.5, 0, 0.8, x, y)
 		end
-		Put(ART.."PinBoss", 12, x, y, bosses and 1 or 0.4)
-		x, y = Key(self, 2, 4, 5, elites and "Elite" or "Elites: off", elites)
+		Put(ART..(reborn and "RebornPinFinalBoss" or "PinBoss"), 12, x, y, bosses and 1 or 0.4)
+		x, y = Key(self, 2, 4, 7, elites and "Elite" or "Elites: off", elites)
 		Put(ART.."PinElite", 12, x, y, elites and 1 or 0.4)
 		-- Out of reach lit only while a pin of some kind shows.
 		local reach = edge and Needs.Any()
 		x, y = Key(self, 2, 5, reborn and 7 or 5, edge and "Out of reach: on the edge" or "Out of reach: hidden", reach)
-		Put(ART.."PinCache", 8, x, y, reach and 0.7 or 0.3)
+		Put(ART..(reborn and "RebornPinCache" or "PinCache"), 8, x, y, reach and 0.7 or 0.3)
 		if reborn then
 			local party, rift = db.pinParty ~= false, db.pinRift ~= false
 			x, y = Key(self, 2, 6, 7, party and "Party: Downed Player" or "Party: off", party)
@@ -10103,8 +10128,12 @@ do
 	Kit.Size(tab, "Lair and boss pins", 10, 28, 1, function() return PinSize("lair") end, SetPin("lair", Needs.Skulls), PIN_SIZES, "%d px")
 	Needs.Size("Lair and boss pins", Needs.Skulls)
 	Kit.Right(tab)
-	Kit.Size(tab, "Cache pins", 10, 28, 1, function() return PinSize("cache") end, SetPin("cache", Needs.Caches), PIN_SIZES, "%d px")
-	Needs.Size("Cache pins", Needs.Caches)
+	local rebornPinSize = SurvivorUI_IsReborn()
+	local sizeKind = rebornPinSize and "chestRift" or "cache"
+	local sizeLabel = rebornPinSize and "Chest and Rift pins" or "Cache pins"
+	local sizeNeeds = rebornPinSize and Needs.ChestRift or Needs.Caches
+	Kit.Size(tab, sizeLabel, 10, 28, 1, function() return PinSize(sizeKind) end, SetPin(sizeKind, sizeNeeds), PIN_SIZES, "%d px")
+	Needs.Size(sizeLabel, sizeNeeds)
 	Kit.Join(tab)
 
 	Kit.Split(tab)
@@ -10112,8 +10141,12 @@ do
 		function() return SurvivorUI_GetScale and SurvivorUI_GetScale("minimap") or 1 end,
 		function(value) if SurvivorUI_SetPartScale then SurvivorUI_SetPartScale("minimap", value) end end,
 		{ { "S", 0.8 }, { "M", 1 }, { "L", 1.25 } })
-	Kit.Right(tab)
 	Kit.Link(tab, "Its buttons, in", "mapbuttons")
+	Kit.Right(tab)
+	if rebornPinSize then
+		Kit.Size(tab, "Party Pins", 10, 28, 1, function() return PinSize("party") end, SetPin("party", Needs.Party), PIN_SIZES, "%d px")
+		Needs.Size("Party Pins", Needs.Party)
+	end
 	Kit.Link(tab, "Your range ring on it, in", "range")
 	Kit.Join(tab)
 
@@ -10139,7 +10172,12 @@ do
 			end
 			if SurvivorUI_SetPinSize then
 				SurvivorUI_SetPinSize("lair", 16)
-				SurvivorUI_SetPinSize("cache", 16)
+				if SurvivorUI_IsReborn() then
+					SurvivorUI_SetPinSize("chestRift", 16)
+					SurvivorUI_SetPinSize("party", 16)
+				else
+					SurvivorUI_SetPinSize("cache", 16)
+				end
 			end
 			if SurvivorUI_SetGameFlag then
 				SurvivorUI_SetGameFlag("ours")

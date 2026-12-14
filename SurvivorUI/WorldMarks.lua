@@ -397,12 +397,6 @@ end
 -- An enemy's spot: its mark drawn, its bar, or both, over its head.
 local function EnemySpot(entry, health)
 	local reborn = SurvivorUI_IsReborn()
-	-- When Survivor Plates are enabled, let its nameplates show the enemies.
-	-- World Marks provide names and icons only while the master toggle is off.
-	if reborn and SurvivorPlatesDB and SurvivorPlatesDB.hidden ~= true then
-		return nil
-	end
-	-- The per-enemy visibility check in Draw() remains an additional safeguard.
 	local kind = MARK_KIND[entry.kind]
 	local marksDrawn = SurvivorUI_MarksDrawn and SurvivorUI_MarksDrawn()
 	local mark = kind and marksDrawn and SurvivorUI_AutoMarkOn and SurvivorUI_AutoMarkOn(kind)
@@ -947,8 +941,8 @@ local function Draw()
 	local requests, wanted = {}, {}
 	for index = 1, table.getn(spots) do
 		local spot = spots[index]
-		if spot.unit and SurvivorPlates_PlateShows and SurvivorPlates_PlateShows(spot.unit) then
-			-- its nameplate names it, with the mark drawn beside its bar (Survivor Plates)
+		if spot.look ~= "enemy" and spot.unit and SurvivorPlates_PlateShows and SurvivorPlates_PlateShows(spot.unit) then
+			-- Preserve the existing per-unit suppression for non-enemy spots.
 		elseif spot.anchor then
 			table.insert(requests, { anchorId = spot.anchor, attachment = spot.attachment, offset = { x = 0, y = 0, z = spot.lift or 0 } })
 			table.insert(wanted, spot)
@@ -987,10 +981,15 @@ local function Draw()
 	for index = 1, table.getn(wanted) do
 		local entry, spot = entries[index], wanted[index]
 		if entry and entry.state == "onScreen" and entry.x then
-			shown = shown + 1
-			-- A beam's chest floats up and down a little.
-			local bob = spot.beam and 2 * math.sin(GetTime() * 2.2 + index) or 0
-			Paint(Mark(shown), spot, entry.x * ratio, entry.y * ratio + bob, entry.playerDistance or Distance(spot))
+			local plateShows = spot.look == "enemy" and spot.unit and SurvivorPlates_PlateShows
+				and SurvivorPlates_PlateShows(spot.unit)
+			local platesEnabled = SurvivorUI_IsReborn() and SurvivorPlatesDB and SurvivorPlatesDB.hidden ~= true
+			if not (spot.look == "enemy" and (platesEnabled or plateShows)) then
+				shown = shown + 1
+				-- A beam's chest floats up and down a little.
+				local bob = spot.beam and 2 * math.sin(GetTime() * 2.2 + index) or 0
+				Paint(Mark(shown), spot, entry.x * ratio, entry.y * ratio + bob, entry.playerDistance or Distance(spot))
+			end
 		elseif spot.arrow and entry and (entry.state == "offscreen" or entry.state == "behindCamera") then
 			table.insert(away, spot)
 		end

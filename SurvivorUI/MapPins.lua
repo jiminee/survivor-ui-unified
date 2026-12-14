@@ -297,15 +297,23 @@ local function Settings()
 	return SurvivorUIDB
 end
 
--- A kind's pin size, "lair" or "cache": 10 to 28, 16 untouched. The lairs'
--- sizes the bosses' and the elites' too (UNIT_PIN, below: 4 larger, 2 smaller).
+-- Lair pins size the bosses and elites too. Reborn has a separate shared
+-- chest-and-rift size; Original keeps its existing cache size.
+local function PinSizeSetting(kind)
+	if kind == "chestRift" then return "pinChestRiftSize" end
+	if kind == "party" then return "pinPartySize" end
+	if kind == "cache" then return "pinCacheSize" end
+	return "pinLairSize"
+end
+
 function SurvivorUI_PinSize(kind)
-	local size = tonumber(Settings()[kind == "cache" and "pinCacheSize" or "pinLairSize"])
+	local size = tonumber(Settings()[PinSizeSetting(kind)])
 	return size and math.max(10, math.min(28, size)) or PIN_SIZE
 end
 
 function SurvivorUI_SetPinSize(kind, size)
-	Settings()[kind == "cache" and "pinCacheSize" or "pinLairSize"] = size ~= PIN_SIZE and size or nil
+	local key = PinSizeSetting(kind)
+	Settings()[key] = size ~= PIN_SIZE and size or nil
 end
 
 ------------------------------------------------------------------------------
@@ -661,8 +669,15 @@ local function RefreshDownedMinimapIcons()
 				elseif path == REBORN_PIN_ART.downed then
 					downedRegions[region] = true
 				end
-				if downedRegions[region] and region.SetAlpha then
-					region:SetAlpha(show and 1 or 0)
+				if downedRegions[region] then
+					if region.SetAlpha then
+						region:SetAlpha(show and 1 or 0)
+					end
+					if REBORN and region.SetWidth and region.SetHeight then
+						local size = SurvivorUI_PinSize("party")
+						region:SetWidth(size)
+						region:SetHeight(size)
+					end
 				end
 			end
 		end
@@ -683,6 +698,23 @@ local function RefreshGameOwnedPins()
 			or kind == 2 and REBORN_PIN_ART.cursedChest or REBORN_PIN_ART.cache
 		local name = "AZSChestPin"..index.."Icon"
 		SetNamedTexture(name, path)
+
+		-- The game's chest frames keep their native size unless we resize them.
+		-- The replacement art is a complete pin, so let it fill the frame.
+		local texture = getglobal and getglobal(name)
+		local marker = texture and texture.GetParent and texture:GetParent()
+		if marker then
+			local size = SurvivorUI_PinSize("chestRift")
+			marker:SetWidth(size)
+			marker:SetHeight(size)
+			if texture.SetAllPoints then
+				texture:SetAllPoints(marker)
+			end
+			-- The stock rim is unnecessary; the replacement art includes its own.
+			if marker.rim then
+				marker.rim:SetAlpha(0)
+			end
+		end
 		SetNamedMarkerShown(name, showChests)
 	end
 
@@ -706,15 +738,24 @@ local function RefreshGameOwnedPins()
 		end
 		if path then
 			SetNamedTexture(name, path)
-			-- Rift.lua refreshes and shows each marker every 0.05 seconds, so
-			-- hiding the parent frame causes flicker. Hide every visual layer
-			-- instead: the icon, its optional coloured rim, and the rim arrow.
-			if mark then
-				local alpha = showRift and 1 or 0
-				if mark.icon then mark.icon:SetAlpha(alpha) end
-				if mark.rim then mark.rim:SetAlpha(alpha) end
-				if mark.arrow then mark.arrow:SetAlpha(alpha) end
+			-- The game owns Rift marker frames, but the Reborn size control
+			-- owns the visible pin art. Keep the native rim and custom icon
+			-- together; the directional arrow retains its native size.
+			if mark and mark.icon then
+				local size = SurvivorUI_PinSize("chestRift")
+				mark.icon:SetWidth(size)
+				mark.icon:SetHeight(size)
+				if mark.rim then
+					mark.rim:SetWidth(size)
+					mark.rim:SetHeight(size)
+					-- The game's default 2px inset leaves too much coloured
+					-- rim around our replacement artwork at smaller sizes.
+					mark.icon:ClearAllPoints()
+					mark.icon:SetPoint("TOPLEFT", mark.rim, "TOPLEFT", -1, 1)
+					mark.icon:SetPoint("BOTTOMRIGHT", mark.rim, "BOTTOMRIGHT", 1, -1)
+				end
 			end
+
 		end
 	end
 
@@ -738,10 +779,30 @@ local function RefreshGameOwnedPins()
 	RefreshDownedMinimapIcons()
 end
 
+-- Rift.lua calls AZS_UpdateRiftMarks every 0.05 seconds. Apply visibility
+-- after that update so its mark:Show()/SetAlpha() calls cannot undo our state.
+local function ApplyRiftPinVisibility()
+	if not REBORN then return end
+	local phase = AZS_GetPhase and AZS_GetPhase()
+	local hidden = Settings().pinRift == false or phase == "choosing"
+		or (Minimap and Minimap.IsVisible and not Minimap:IsVisible())
+	if not hidden then return end
+	for index = 1, table.getn(AZS_RIFT and AZS_RIFT.marks or {}) do
+		local texture = getglobal and getglobal("AZSRiftPin"..index.."Icon")
+		local mark = texture and texture.GetParent and texture:GetParent()
+		if mark then mark:SetAlpha(0) end
+	end
+end
+
+if REBORN and hooksecurefunc and AZS_UpdateRiftMarks then
+	hooksecurefunc("AZS_UpdateRiftMarks", ApplyRiftPinVisibility)
+end
+
 local pinsWere                  -- the pins on or off at the last look
 
 local function Update()
 	RefreshGameOwnedPins()
+	ApplyRiftPinVisibility()
 	local shown, ringed = 0, false
 	flaggedPin = nil
 	-- The pins switched on or off (Modules, at once): the game's flag follows.
@@ -761,7 +822,7 @@ local function Update()
 			local settings = Settings()
 			local yardsAcross = MinimapYards()
 			local chests = settings.pinCaches ~= false and AZS_CHESTS or {}
-			local cacheSize = SurvivorUI_PinSize("cache")
+			local cacheSize = SurvivorUI_PinSize(reborn and "chestRift" or "cache")
 			for index = 1, table.getn(chests) do
 				local chest = chests[index]
 				local east, south = WayTo(chest, px, py, heroX, heroY, span)
