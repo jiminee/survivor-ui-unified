@@ -35,6 +35,7 @@ SURVIVORUI_REBORN_SPELLS = {
 		{ "hammer_of_the_righteous", "Hammer of the Righteous", 10 },
 		{ "avengers_shield", "Avenger's Shield", 30 },
 		{ "crusader_strike", "Crusader Strike", 10 },
+		{ "hammer_lightning", "Hammer Lightning", 28 },
 	},
 	HUNTER = {
 		{ "auto_shot", "Auto Shot", 32 },
@@ -150,6 +151,7 @@ SURVIVORUI_REBORN_SPELLS = {
 		{ "typhoon", "Typhoon", 12 },
 		{ "mangle", "Mangle (Bear)", 10 },
 		{ "lacerate", "Lacerate", 10 },
+		{ "grove_tranquility", "Grove Tranquility", 11.5 },
 	},
 	DEATHKNIGHT = {
 		{ "icy_touch", "Icy Touch", 10 },

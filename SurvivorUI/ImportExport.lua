@@ -25,6 +25,10 @@ local EXPORT_UI_FIELDS = ExportApprovedSet([[
 accent barLock
 bannersAchievement bannersBoss bannersFont bannersGuardian bannersHold
 bannersLayout bannersLoot bannersParty bannersTextSize bannersUseGlobalFont
+toastsEnabled toastsAchievements toastsTrophies toastsScale toastsIconSize toastsTextSize
+toastsDuration toastsMaximum toastsSpacing
+toastsTrophyOpacity toastsTrophyBorder toastsTrophyColor
+toastsAchievementOpacity toastsAchievementBorder toastsAchievementColor
 bossBars bossBarsBosses bossBarsBossHealth bossBarsBossSize bossBarsDebuffAlign
 bossBarsDebuffMost bossBarsDebuffOrder bossBarsDebuffSize bossBarsDebuffs
 bossBarsEliteHealth bossBarsEliteSize bossBarsElites bossBarsFriends
@@ -56,7 +60,8 @@ nowMeter nowMeterLines nowMeterMode nowMeterWidth
 numberFont numberFontSize optionsAdvanced
 pace paceBanner paceBannerHold paceClassOnly paceEffects paceMinRuns paceWindow
 pieceFonts panelScale partScale partyBuffSide partyBuffs partyDown partyRange perf
-pinBosses pinCaches pinEdge pinElites pinEmpty pinFollow pinLairs pinParty pinRift pinTimers
+pinBosses pinCaches pinCacheSize pinChestRiftSize pinEdge pinElites pinEmpty
+pinFollow pinLairSize pinLairs pinParty pinPartySize pinRift pinTimers
 playerHealth rangeMinimap rangeSpells rangeWorld recordFxByClass
 reviveBar shieldText shortCooldowns
 statColors statHidden statOrder statsByClass statsGroupTitles
@@ -90,8 +95,8 @@ summonsBottom summonsLeft
 -- A normal settings import leaves them untouched; Load Settings & Layout
 -- restores them along with the rest of the configuration.
 local EXPORT_UI_LAYOUT_FIELDS = ExportApprovedSet([[
-rowX rowY runLeft runTop runBottom trackerRight trackerTop
-meterRight meterBottom bossLeft bossTop lootLeft lootTop wornLeft wornTop
+rowX rowY runLeft runTop runBottom trackerRight trackerTop meterRight meterBottom
+bossLeft bossTop lootLeft lootTop toastsLeft toastsBottom wornLeft wornTop
 chatLeft chatBottom chatWidth chatHeight mapRight mapTop tipRight tipBottom
 critsLeft critTop critsTop critsBottom buildLeft buildTop buffsLeft buffsBottom
 tallyLeft tallyX tallyTop playerLeft playerTop targetLeft targetTop
@@ -237,6 +242,15 @@ function SurvivorUI_ExportSettingsPackage()
 		ui = ExportApprovedSettings(SurvivorUIDB, EXPORT_UI_FIELDS),
 		plates = ExportPlateSettings(SurvivorPlatesDB),
 	}
+
+	-- Reborn-only Toast settings and placement never travel in Original packages.
+	if not SurvivorUI_IsReborn() then
+		for _, key in ipairs({ "toastsEnabled", "toastsAchievements", "toastsTrophies", "toastsScale",
+			"toastsIconSize", "toastsTextSize", "toastsDuration", "toastsMaximum", "toastsSpacing",
+			"toastsTrophyOpacity", "toastsTrophyBorder", "toastsTrophyColor",
+			"toastsAchievementOpacity", "toastsAchievementBorder", "toastsAchievementColor",
+			"toastsLeft", "toastsBottom" }) do settings.ui[key] = nil end
+	end
 
     -- Save the native Overlapping choice separately from SurvivorPlatesDB.
     if type(SurvivorPlates_OverlapSettingThere) == "function"
@@ -452,6 +466,15 @@ local function ParseSettingsPackage(package)
 		end
 	end
 
+	if not reborn and type(settings.ui) == "table" then
+		for _, key in ipairs({ "toastsEnabled", "toastsAchievements", "toastsTrophies", "toastsScale",
+			"toastsIconSize", "toastsTextSize", "toastsDuration", "toastsMaximum", "toastsSpacing",
+			"toastsTrophyOpacity", "toastsTrophyBorder", "toastsTrophyColor",
+			"toastsAchievementOpacity", "toastsAchievementBorder", "toastsAchievementColor",
+			"toastsLeft", "toastsBottom" }) do
+			if settings.ui[key] ~= nil then ImportError("Toasts settings are only supported in Reborn.") end
+		end
+	end
 	local uiCount = ValidateSettingsMap(settings.ui, EXPORT_UI_FIELDS, "SurvivorUI")
 	local plateCount = ValidateSettingsMap(settings.plates, EXPORT_PLATE_PACKAGE_FIELDS, "SurvivorPlates")
     if settings.plates.overlapping ~= nil

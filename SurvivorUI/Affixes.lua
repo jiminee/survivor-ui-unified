@@ -1,6 +1,11 @@
 -- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
 -- Survivor UI: a Heroic run's affixes, the week's (the game's 0.121 on).
 --
+-- Original and Reborn have different affix sets and descriptions. Original
+-- uses Bolstering, Sanguine and Explosive; Reborn uses Bolstering, Volcanic
+-- and Explosive. Each game has its own AFFIXES table, selected by
+-- SurvivorUI_IsReborn().
+--
 -- From the game's 0.124 its zone line (AZS_ZONE) names them itself,
 -- "affixes=sanguine,explosive" (in English, in its order; empty with none),
 -- and those are the run's: the first from Heroic III, the second from V. An
@@ -27,12 +32,13 @@
 
 -- Each with its symbol for the tracker's short tags (Art\Affix*.tga: two
 -- chevrons up, a drop, a flame).
+
 if SurvivorUI_Standby then return end
 
 local ART = "Interface\\AddOns\\SurvivorUI\\Art\\"
 -- And with its name in each of the game's languages, for the run's start
 -- line.
-local AFFIXES = {
+local ORIGINAL_AFFIXES = {
 	{ name = "Bolstering", symbol = ART.."AffixBolstering",
 		text = "A death makes the enemies near it tougher and stronger, stacking.",
 		names = { "Bolstering", "Wzmacniający", "Posilující", "Anstachelnd", "Fortalecente", "Reforzante", "Galvanisant",
@@ -46,6 +52,24 @@ local AFFIXES = {
 		names = { "Explosive", "Wybuchowy", "Výbušný", "Explosiv", "Explosivo", "Explosif", "Exploziv", "Patlayıcı",
 			"Взрывной", "Вибуховий", "易爆", "爆発", "폭발" } },
 }
+-- Reborn has a different affix set and different descriptions. Keep
+-- Original's table intact, and select this table only when the Reborn API
+-- is present. Shared affix names reuse the existing localized name lists.
+local REBORN_AFFIXES = {
+	{ name = "Bolstering", symbol = ART.."AffixBolstering",
+		text = "A slain enemy empowers the enemies near it.",
+		names = ORIGINAL_AFFIXES[1].names },
+	{ name = "Volcanic", symbol = ART.."AffixVolcanic",
+		text = "The ground erupts beneath you; keep moving.",
+		names = { "Volcanic" } },
+	{ name = "Explosive", symbol = ART.."AffixExplosive",
+		text = "Orbs appear; destroy them before they burst.",
+		names = ORIGINAL_AFFIXES[3].names },
+}
+
+local AFFIXES = SurvivorUI_IsReborn and SurvivorUI_IsReborn()
+	and REBORN_AFFIXES or ORIGINAL_AFFIXES
+
 local EXPLOSIVE = 3
 local WEEK = 604800
 

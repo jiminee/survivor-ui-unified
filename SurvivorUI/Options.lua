@@ -316,6 +316,9 @@ local TABS = {
 	{ key = "settings", label = "Import / Export", color = { 0.55, 0.78, 1.00 } },
 	{ key = "profiles", label = "Profiles", color = { 0.92, 0.52, 0.72 } },
 }
+if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
+	table.insert(TABS, 37, { key = "toasts", label = "Toasts", color = { 0.88, 0.72, 1.00 } })
+end
 
 local pages, tabButtons, widgets = {}, {}, {}
 local current
@@ -2313,6 +2316,18 @@ local GAME = {
 	dash = { key = "noGameDash", hud = "dash", name = "Steed / Dash" },
 }
 
+-- Original only: Banners uses the same native-option handling as the other
+-- modules with a "The game's" checkbox.
+if not SurvivorUI_IsReborn() then
+	GAME.banners = { key = "noGameBanners", hud = "banners", name = "banners" }
+	SurvivorUI_GameHud = SurvivorUI_GameHud or {}
+	SurvivorUI_GameHud.banners = function()
+		if AZS_SetHudShown then
+			AZS_SetHudShown("banners", not DB().noGameBanners)
+		end
+	end
+end
+
 -- The Default shows while SurvivorUI's is off, and it is wanted.
 local function GameShown(game, oursOn)
 	return not oursOn() and not DB()[game.key] and not (game.also and DB()[game.also])
@@ -2558,9 +2573,40 @@ local MODULES = {
 	} },
 }
 
+-- Original only: share the custom-banner switch with the Banners Options page.
+-- The game's checkbox reflects its saved preference even while custom banners
+-- temporarily hide the native display.
+if not SurvivorUI_IsReborn() then
+	table.insert(MODULES[4][2], {
+		"Banners",
+		function() return DB().customBanners == true end,
+		function()
+			DB().customBanners = not (DB().customBanners == true)
+			if SurvivorUI_BannersRefresh then SurvivorUI_BannersRefresh() end
+		end,
+		"Custom on-screen banners, set in the Banners tab.",
+		nil, nil, GAME.banners
+	})
+end
+
 -- The Reborn API is present only in Reborn. Keep this option out of Original
 -- entirely rather than showing a control for a button that does not exist.
 if SurvivorUI_IsReborn() then
+	-- These two Original-era combat displays are not offered in Reborn.
+	-- Remove only their Modules entries; leave their feature implementations
+	-- and all other Combat options untouched.
+	for _, group in ipairs(MODULES) do
+		if group[1] == "Combat" then
+			for i = #group[2], 1, -1 do
+				local item = group[2][i]
+				if item[1] == "Soul shards" or item[1] == "Lightwell" then
+					table.remove(group[2], i)
+				end
+			end
+			break
+		end
+	end
+
 	-- Apply after the Reborn buttons are created, and again when entering
 	-- the world. This also handles either addon's load order.
 	local buttonEvents = CreateFrame("Frame")
@@ -2570,6 +2616,42 @@ if SurvivorUI_IsReborn() then
 		ApplyCharFriendsButtons()
 	end)
 	ApplyCharFriendsButtons()
+
+	-- Reborn's native Show Banners option is a game setting, not Original's
+	-- CVar. The HUD API maps "banners" to the game's saved AZS_SETTINGS entry.
+	GAME.bannersReborn = {
+		key = "noGameBannersReborn", hud = "banners", name = "banners"
+	}
+	SurvivorUI_GameHud = SurvivorUI_GameHud or {}
+	SurvivorUI_GameHud.banners = function()
+		if AZS_SetHudShown then
+			AZS_SetHudShown("banners", not DB().noGameBannersReborn)
+		end
+	end
+
+	-- Add this beside the Original Banners row, immediately after Nameplates.
+	table.insert(MODULES[4][2], {
+		"Banners",
+		function() return DB().customBanners == true end,
+		function()
+			DB().customBanners = not (DB().customBanners == true)
+			if SurvivorUI_BannersRefresh then SurvivorUI_BannersRefresh() end
+		end,
+		"Custom on-screen banners, set in the Banners tab.",
+		nil, nil, GAME.bannersReborn
+	})
+
+	-- Toasts has no native game setting; its Modules switch shares the
+	-- master enable state used by the Toasts Options page.
+	table.insert(MODULES[4][2], {
+		"Toasts",
+		function() return DB().toastsEnabled ~= false end,
+		function()
+			DB().toastsEnabled = DB().toastsEnabled == false
+			if SurvivorUI_ToastsRefresh then SurvivorUI_ToastsRefresh() end
+		end,
+		"Achievement and Trophy notifications, set in the Toasts tab."
+	})
 
 	local function ToggleDashButton()
 		FeatureToggle("dashButton", true)()
@@ -3586,7 +3668,7 @@ function Kit.Preview(page, height, Paint)
 	preview:SetWidth(PAGE_WIDTH)
 	preview:SetHeight(height)
 	preview:SetPoint("TOPLEFT", page, "TOPLEFT", 0, page.y)
-	Boxed(preview, { 0.085, 0.115, 0.075 }, { 0.17, 0.23, 0.15 })
+	Boxed(preview, { 0.24, 0.27, 0.30 }, { 0.39, 0.43, 0.48 })
 	preview.tag = Text(preview, 8, { 0.55, 0.66, 0.50 }, "")
 	preview.tag:SetPoint("TOPLEFT", preview, "TOPLEFT", 8, -6)
 	preview.tag:SetText("LIVE PREVIEW")
@@ -10912,6 +10994,7 @@ Kit.Head(page, { line = "Custom on-screen banners: their font, size, layout, dur
 	toggle = function()
 		DB().customBanners = not (DB().customBanners == true)
 		RefreshBanners()
+		RefreshAll()
 	end })
 
 -- The page header above is the master custom-banner on/off switch.
@@ -11063,6 +11146,222 @@ else
 				RefreshBanners()
 			end,
 			"Party downed, friend downed and revived banners." },
+	})
+end
+
+------------------------------------------------------------------------------
+-- Achievement and Trophy toasts (Reborn only).
+if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
+	local toastPage = pages.toasts
+	page = toastPage
+	local toastPalette = {
+		{ 1.00, 0.82, 0.00 }, { 1.00, 0.55, 0.12 }, { 0.25, 0.72, 1.00 }, { 0.35, 0.90, 0.48 },
+		{ 0.78, 0.48, 1.00 }, { 1.00, 0.38, 0.38 }, { 0.92, 0.92, 0.96 }, { 0.45, 0.48, 0.55 },
+	}
+	local function ToastNumber(key, fallback, low, high)
+		return math.max(low, math.min(high, tonumber(DB()[key]) or fallback))
+	end
+	local function RefreshToasts()
+		-- Capture the Toasts page: the shared Options builder reuses the
+		-- global "page" variable for every tab after this one is built.
+		if toastPage.preview then toastPage.preview:Refresh() end
+		if SurvivorUI_ToastsRefresh then SurvivorUI_ToastsRefresh() end
+	end
+	function Paint.Toasts(self)
+		self:Begin()
+		local enabled = DB().toastsEnabled ~= false
+		local scale = ToastNumber("toastsScale", 1, 0.5, 1.5)
+		local iconSize = ToastNumber("toastsIconSize", 44, 24, 64) * scale
+		local textSize = ToastNumber("toastsTextSize", 0, -4, 8)
+		-- Keep the preview compact: draw the real toast layout at 70% by
+		-- default, shrinking further only when unusually large settings need it.
+		local cardWidth = 280 * scale
+		local cardHeight = math.max(58, ToastNumber("toastsIconSize", 44, 24, 64) + 14) * scale
+		local gap = ToastNumber("toastsSpacing", 44, 0, 100) * scale
+		local maximum = ToastNumber("toastsMaximum", 4, 1, 8)
+		local duration = ToastNumber("toastsDuration", 5, 2, 15)
+		local font = SurvivorUI_FONT or "Fonts\\FRIZQT__.TTF"
+		local sampleScale = math.min(0.7, 118 / math.max(1, 2 * cardHeight + gap))
+		cardWidth, cardHeight, gap = cardWidth * sampleScale, cardHeight * sampleScale, gap * sampleScale
+		iconSize = iconSize * sampleScale
+		local function DrawCard(kind, sampleName, iconName, top)
+			local prefix = kind == "trophy" and "toastsTrophy" or "toastsAchievement"
+			local index = ToastNumber(prefix .. "Color", 1, 1, table.getn(toastPalette))
+			local color = toastPalette[index]
+			local x = (PAGE_WIDTH - cardWidth) / 2
+			local background = self:Box(0.035, 0.035, 0.045, ToastNumber(prefix .. "Opacity", 0.92, 0, 1))
+			background:SetPoint("TOPLEFT", self, "TOPLEFT", x, -top)
+			background:SetWidth(cardWidth); background:SetHeight(cardHeight)
+			if DB()[prefix .. "Border"] ~= false then
+				local edge = math.max(1, sampleScale)
+				local topEdge = self:Box(color[1], color[2], color[3], 1)
+				topEdge:SetPoint("TOPLEFT", background, "TOPLEFT", 0, 0)
+				topEdge:SetWidth(cardWidth); topEdge:SetHeight(edge)
+				local bottomEdge = self:Box(color[1], color[2], color[3], 1)
+				bottomEdge:SetPoint("BOTTOMLEFT", background, "BOTTOMLEFT", 0, 0)
+				bottomEdge:SetWidth(cardWidth); bottomEdge:SetHeight(edge)
+				local leftEdge = self:Box(color[1], color[2], color[3], 1)
+				leftEdge:SetPoint("TOPLEFT", background, "TOPLEFT", 0, 0)
+				leftEdge:SetWidth(edge); leftEdge:SetHeight(cardHeight)
+				local rightEdge = self:Box(color[1], color[2], color[3], 1)
+				rightEdge:SetPoint("TOPRIGHT", background, "TOPRIGHT", 0, 0)
+				rightEdge:SetWidth(edge); rightEdge:SetHeight(cardHeight)
+			end
+			local icon = self:Box(1, 1, 1, 1, "Interface\\Icons\\" .. iconName)
+			icon:SetPoint("LEFT", background, "LEFT", 8 * scale * sampleScale, 0)
+			icon:SetWidth(iconSize); icon:SetHeight(iconSize)
+			icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			local titleColor = { 1, 0.82, 0.35 }
+			local title = self:Word(font, math.max(6, math.max(7, (11 + textSize) * scale) * sampleScale), "OUTLINE",
+				titleColor[1], titleColor[2], titleColor[3], string.upper(kind))
+			-- Match the runtime toast: anchor the text block to the icon's
+			-- top-right, which centers the two-line block vertically beside it.
+			title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10 * scale * sampleScale, -5 * scale * sampleScale)
+			title:SetWidth(cardWidth - iconSize - 30 * scale * sampleScale)
+			local name = self:Word(font, math.max(6, math.max(8, (16 + textSize) * scale) * sampleScale), "OUTLINE", 1, 1, 1, sampleName)
+			name:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2 * scale * sampleScale)
+			name:SetWidth(cardWidth - iconSize - 30 * scale * sampleScale)
+		end
+		local samples = {}
+		-- The preview follows the master switch and each notification type's
+		-- switch, so it always reflects what the user has enabled.
+		if enabled and DB().toastsTrophies ~= false then
+			table.insert(samples, { "trophy", "Ancient Fang x2", "INV_Misc_MonsterFang_01" })
+		end
+		if enabled and DB().toastsAchievements ~= false then
+			table.insert(samples, { "achievement", "First Blood", "Achievement_General" })
+		end
+		for i = 1, table.getn(samples) do
+			local sample = samples[i]
+			DrawCard(sample[1], sample[2], sample[3], (25 + (i - 1) * (math.max(58, ToastNumber("toastsIconSize", 44, 24, 64) + 14) * scale + ToastNumber("toastsSpacing", 44, 0, 100) * scale)) * sampleScale)
+		end
+		local status = table.getn(samples) .. " samples  ·  cap " .. maximum
+		if not enabled then status = "notifications off"
+		elseif table.getn(samples) == 0 then status = "no notification types enabled" end
+		local detail = self:Word(font, 8, "", 0.65, 0.70, 0.65, status .. "  ·  " .. duration .. " sec")
+		detail:SetPoint("TOPRIGHT", self, "TOPRIGHT", -9, -7)
+	end
+	Kit.Head(page, { line = "Customize Achievement and Trophy notifications.",
+		isOn = function() return DB().toastsEnabled ~= false end,
+		toggle = function() DB().toastsEnabled = DB().toastsEnabled == false; RefreshToasts() end })
+	Kit.Preview(page, 145, Paint.Toasts)
+	Kit.Section(page, "Notifications")
+	Kit.Split(page)
+	local notificationY = page.y + 1
+	local trophyToggle = Kit.Switch(page, 0, notificationY,
+		function() return DB().toastsTrophies ~= false end,
+		function() DB().toastsTrophies = DB().toastsTrophies == false; RefreshToasts() end)
+	local trophyLabel = Text(page, 10, TEXT)
+	trophyLabel:SetPoint("LEFT", trophyToggle, "RIGHT", 2, 0)
+	trophyLabel:SetText("Trophy Toasts")
+	page.y = page.y - 24
+	Kit.Right(page)
+	local achievementToggle = Kit.Switch(page, page.left, notificationY,
+		function() return DB().toastsAchievements ~= false end,
+		function() DB().toastsAchievements = DB().toastsAchievements == false; RefreshToasts() end)
+	local achievementLabel = Text(page, 10, TEXT)
+	achievementLabel:SetPoint("LEFT", achievementToggle, "RIGHT", 2, 0)
+	achievementLabel:SetText("Achievement Toasts")
+	page.y = page.y - 24
+	Kit.Join(page)
+
+	Kit.Section(page, "Shared Appearance and Behavior")
+	Slider(page, "Overall scale", 0.7, 1.3, 0.05,
+		function() return tonumber(DB().toastsScale) or 1 end,
+		function(v) DB().toastsScale = v ~= 1 and v or nil; RefreshToasts() end,
+		function(v) return math.floor(v * 100 + 0.5) .. "%" end)
+	Slider(page, "Icon size", 24, 64, 1,
+		function() return tonumber(DB().toastsIconSize) or 44 end,
+		function(v) DB().toastsIconSize = v ~= 44 and v or nil; RefreshToasts() end,
+		function(v) return tostring(v) .. " px" end)
+	Kit.Stepper(page, "Text size", -4, 8, 1,
+		function() return tonumber(DB().toastsTextSize) or 0 end,
+		function(v) DB().toastsTextSize = v ~= 0 and v or nil; RefreshToasts() end,
+		function(v) return v == 0 and "normal" or ((v > 0 and "+" or "") .. v) end)
+	Kit.Stepper(page, "Display duration", 2, 15, 1,
+		function() return tonumber(DB().toastsDuration) or 5 end,
+		function(v) DB().toastsDuration = v ~= 5 and v or nil; RefreshToasts() end, "%d sec")
+	Kit.Stepper(page, "Visible Toasts", 1, 8, 1,
+		function() return tonumber(DB().toastsMaximum) or 4 end,
+		function(v) DB().toastsMaximum = v ~= 4 and v or nil; RefreshToasts() end)
+	Slider(page, "Vertical spacing", 0, 50, 2,
+		function() return tonumber(DB().toastsSpacing) or 44 end,
+		function(v) DB().toastsSpacing = v ~= 25 and v or nil; RefreshToasts() end,
+		function(v) return tostring(v) .. " px" end)
+
+	Kit.Section(page, "Individual Appearance")
+	Kit.Fine(page, {
+		{ "Trophy background opacity", 0, 1, 0.05,
+			function() return tonumber(DB().toastsTrophyOpacity) or 0.92 end,
+			function(v) DB().toastsTrophyOpacity = v ~= 0.92 and v or nil; RefreshToasts() end,
+			function(v) return math.floor(v * 100 + 0.5) .. "%" end },
+		{ "Achievement background opacity", 0, 1, 0.05,
+			function() return tonumber(DB().toastsAchievementOpacity) or 0.92 end,
+			function(v) DB().toastsAchievementOpacity = v ~= 0.92 and v or nil; RefreshToasts() end,
+			function(v) return math.floor(v * 100 + 0.5) .. "%" end },
+	})
+	Kit.Split(page)
+	local function AppearanceColumn(x, prefix, heading)
+		local head = Text(page, 10, page.color)
+		head:SetPoint("TOPLEFT", page, "TOPLEFT", x, page.y); head:SetText(heading)
+		local y = page.y - 22
+		local borderLabel = Text(page, 9, TEXT)
+		borderLabel:SetPoint("TOPLEFT", page, "TOPLEFT", x, y); borderLabel:SetText("Border")
+		Kit.Switch(page, x + 70, y + 2, function() return DB()[prefix .. "Border"] ~= false end,
+			function() DB()[prefix .. "Border"] = DB()[prefix .. "Border"] == false; RefreshToasts() end)
+		y = y - 25
+		local colorLabel = Text(page, 9, TEXT)
+		colorLabel:SetPoint("TOPLEFT", page, "TOPLEFT", x, y)
+		colorLabel:SetText("Border Color")
+		y = y - 18
+		local colors = {
+			{ 1.00, 0.82, 0.00 }, { 1.00, 0.55, 0.12 }, { 0.25, 0.72, 1.00 }, { 0.35, 0.90, 0.48 },
+			{ 0.78, 0.48, 1.00 }, { 1.00, 0.38, 0.38 }, { 0.92, 0.92, 0.96 }, { 0.45, 0.48, 0.55 },
+		}
+		local swatches = {}
+		local function RefreshSwatches()
+			-- Use the same saved index and fallback as Paint.Toasts.
+			local selected = math.floor(ToastNumber(prefix .. "Color", 1, 1, table.getn(colors)) + 0.5)
+			for index = 1, 8 do
+				local swatch = swatches[index]
+				if swatch then
+					swatch.edge:SetVertexColor(1, 1, 1, index == selected and 1 or 0.35)
+				end
+			end
+		end
+		-- Keep the selected pip synchronized after profile loads, imports,
+		-- or any other Options-wide refresh, not only after a pip click.
+		local swatchGroup = { Refresh = RefreshSwatches }
+		table.insert(widgets, swatchGroup)
+		for i = 1, 8 do
+			local index = i
+			local swatch = CreateFrame("Button", nil, page)
+			swatch:SetWidth(15); swatch:SetHeight(15)
+			swatch:SetPoint("TOPLEFT", page, "TOPLEFT", x + (index - 1) * 19, y)
+			swatch.edge = Fill(swatch, "BORDER", 0.25, 0.25, 0.28, 1)
+			swatch.edge:SetAllPoints(swatch)
+			swatch.fill = Fill(swatch, "ARTWORK", colors[index][1], colors[index][2], colors[index][3], 1)
+			swatch.fill:SetPoint("TOPLEFT", swatch, "TOPLEFT", 2, -2)
+			swatch.fill:SetPoint("BOTTOMRIGHT", swatch, "BOTTOMRIGHT", -2, 2)
+			swatches[index] = swatch
+			swatch:SetScript("OnClick", function()
+				DB()[prefix .. "Color"] = index
+				RefreshSwatches()
+				RefreshToasts()
+			end)
+		end
+		RefreshSwatches()
+		page.y = y - 24
+	end
+	AppearanceColumn(0, "toastsTrophy", "Trophy")
+	Kit.Right(page)
+	AppearanceColumn(page.left, "toastsAchievement", "Achievement")
+	Kit.Join(page)
+	Note(page, "Achievement and Trophy notifications share the same screen area and can stack on top of each other.")
+	Kit.Foot(page, {
+		strong = { "Show a sample", function()
+			if SurvivorUI_ToastsSample then SurvivorUI_ToastsSample() end
+		end },
 	})
 end
 

@@ -1,8 +1,8 @@
 # SurvivorUI Unified — Project Progress & Roadmap
 
 **Document created:** November 20, 2026
-**Last updated:** December 13, 2026
-**Project status as of:** December 13, 2026
+**Last updated:** December 16, 2026
+**Project status as of:** December 16, 2026
 **Repository:** https://github.com/jiminee/survivor-ui-unified
 **Current branch:** `main`
 
@@ -112,16 +112,16 @@ Created the initial project progress and roadmap document in the repository root
 
 **Git commit:** `7987165` — Add project progress and roadmap
 
-This is the last confirmed published checkpoint before the work documented in Section 4.
+This is a historical documentation commit, not the latest published release. Published release history is summarized in Section 5 and Section 6.
 
 ---
 
 # 4. Development Since the Last Push
 
 **Starting checkpoint:** `7987165` — Add project progress and roadmap
-**Development period:** November 20–27, 2026
+**Development period:** November 20–December 16, 2026
 
-The following work was performed after the last published commit. These changes are currently recorded as local, uncommitted work.
+This section records development milestones across the v2.0.0, v2.0.1, and v3.0.0 work. Published releases are identified separately from unpublished candidate work.
 
 ## 4.1 Build List — Racial Abilities
 
@@ -708,50 +708,106 @@ Continued the Reborn minimap and nameplate refinement work after the v2.0.0 rele
 - Prepare v2.0.1 release notes and package.
 - The user performs all Git operations and publishes the release.
 
+## 4.43 v3.0.0 — Reborn Features, Notifications, Loot Tracking, and Reference Data
+
+**Date:** December 14–16, 2026
+**Release status:** Development candidate; not yet published.
+
+**Changes:**
+- Added Reborn achievement and trophy toast notifications, including configurable appearance, positioning, and preview.
+- Added Reborn trophy tracking to the Loot Log, with accumulated trophy counts associated with individual runs.
+- Added event-currency information to the Reborn Loot Log run header. Snowballs are mapped to the Winter Veil event (winter_veil); this should not be described as support for every event currency.
+- Added Banners and Toasts to the Modules options.
+- Removed Soul Shards and Lightwell from the Reborn Modules options list without deleting their underlying implementations.
+- Added Reborn Volcanic affix support and dedicated artwork while preserving Original's existing Sanguine implementation.
+- Added minimap pin settings and Reborn toast settings, including positions, to the Settings Import/Export allowlist.
+- Kept the Import/Export package format at version 1; this is independent of the addon release version.
+- Confirmed the Reborn Loot Log keeps a maximum of 30 records per run.
+- Updated Reborn JSON reference data and its documentation.
+- Updated generated Reborn spell and jewelry data. Corrected the Druid jewelry spell list to contain both Swipe (Bear) and Mangle (Bear).
+
+**Data verification:**
+- Reborn JSON datasets parse successfully.
+- Dataset counts agree with data/reborn/index.json.
+- The README and index agree on API content revision e48abcf2e461e40b.
+- All 183 curated spell entries checked match the JSON source.
+- data/reborn/talents.json is unchanged from the previous release; regeneration of TalentTreesReborn.lua was not required.
+- The latest uploaded JewelryDataReborn.lua contains one Swipe (Bear) entry and one Mangle (Bear) entry.
+
+**Integration checks:**
+- Both addon TOCs specify version 3.0.0.
+- The reviewed SurvivorUI TOC includes the new Loot Log and Toasts modules and the expected generated-data and configuration load order.
+- Affixes.lua references SurvivorUI/Art/AffixVolcanic. The local working copy must be checked to confirm both AffixVolcanic.blp and AffixVolcanic.tga are present.
+- The runtime release ZIP should contain LICENSE, SurvivorUI/, and SurvivorPlates/. The data/ reference folder is not required by the runtime addon package.
+
+**Testing and review scope:**
+- JSON parsing, dataset counts, README/index revision agreement, curated spell consistency, the corrected Druid jewelry list, TOC version values, and previously reviewed TOC load ordering were checked.
+- The 30-record per-run Loot Log cap was confirmed in the uploaded Reborn Loot Log source.
+- The full Lua code-level review and Original compatibility audit were explicitly excluded at the user's direction.
+- No complete Original/Reborn regression pass is claimed.
+- Local artwork presence and final package contents have not yet been verified.
+
+**Follow-up:**
+- Inspect the user's local working-tree status and diff.
+- Confirm both Volcanic artwork files are present and included in the release package.
+- Complete the remaining targeted in-game checks in Section 7.
+- Prepare the v3.0.0 release notes and package.
+- The user performs all Git operations and publishes releases.
+
 # 5. Current Local Change Set
 
-The most recently confirmed published state of `jiminee/survivor-ui-unified` is the v2.0.0 release on December 13, 2026:
+The latest confirmed published state of jiminee/survivor-ui-unified is v2.0.1:
 
-- Commit: `092e71b7e72caf3142587f85153479edd377b0f0`
-- Commit message: `Release v2.0.0`
-- Release tag: `v2.0.0`
+- Commit: 1332831
+- Release tag: v2.0.1
+- Published: December 14, 2026.
+- Release asset: SurvivorUI-Unified-v2.0.1.zip.
 
-Sections 4.31–4.41 document the work leading into v2.0.0. Section 4.42 records the subsequent tested v2.0.1 candidate work.
+Sections 4.1–4.42 document development leading through v2.0.1. Section 4.43 records the v3.0.0 candidate work.
 
-The next intended release is **v2.0.1**. It is a development target, not a published release. The tested candidate changes have not been confirmed as integrated into the user's local unified working copy, and this document does not claim that the local TOC, package, or Git working tree has been updated.
+The v3.0.0 candidate includes updated Lua source references and the updated /data reference folder supplied through the temporary repository. That temporary repository is a reference dump, not a complete inventory of the user's local working copy. Do not infer that a file is absent locally merely because it is not in the temporary repository.
 
-Before any user-performed commit or push, inspect the actual local state with `git status -sb` and review the current diff. Do not use the historical file inventories in this document as a current working-tree inventory.
+The local working-tree state has not yet been inspected. In particular, the Volcanic artwork files must be checked in the local working copy:
+- SurvivorUI/Art/AffixVolcanic.blp
+- SurvivorUI/Art/AffixVolcanic.tga
 
-# 6. Current Git and Review Status — December 13, 2026
+Before the user's commit or push, inspect git status -sb, review the complete diff, and verify the release package contents. The expected runtime package structure is a top-level release folder containing LICENSE, SurvivorUI/, and SurvivorPlates/. The reference data/ directory is not required in the runtime ZIP.
 
-The latest confirmed published state on `jiminee/survivor-ui-unified` is:
+# 6. Current Git and Review Status — December 16, 2026
 
-- `092e71b7e72caf3142587f85153479edd377b0f0` — `Release v2.0.0`
-- Published on December 13, 2026.
-- Release asset: `SurvivorUI-Unified-v2.0.0.zip`.
+The latest confirmed published release is:
 
-The v2.0.1 changes recorded in Section 4.42 are user-tested candidate changes. They are not represented as committed, pushed, tagged, or released.
+- 1332831 — v2.0.1
+- Published December 14, 2026.
+- Release asset: SurvivorUI-Unified-v2.0.1.zip.
 
-The local working-tree state has not been checked as part of this documentation update. The assistant has not modified the unified repository or performed any Git operation there.
+The v3.0.0 candidate remains unpublished. The assistant has not modified the unified repository or performed Git operations there.
 
 The user performs all Git operations for the unified repository. The assistant must not write to that repository, commit, push, create tags, or publish releases.
 
 ## Review and Testing Status
 
-Confirmed during development:
-- Reborn Rift boss identification using the updated `riftBoss` world-anchor field was confirmed working in-game.
-- The Profiles list refresh fix was confirmed working after reload.
-- Chest and Rift pin sizing now updates both the actual minimap markers and their Live Preview; the user confirmed the fix.
-- The broader current MapPins/Options candidate changes, including Party pin sizing, Downed Player handling, Rift visibility behavior, and replacement artwork, were tested and approved by the user.
-- The Elite position projection change was tested. It improves the onscreen/offscreen projection behavior but does not resolve same-named Elite/Guardian classification.
+Confirmed during this review:
+- Reborn JSON datasets parse successfully and their counts agree with index.json.
+- The Reborn README and index use the same API content revision.
+- The 183 curated spell entries checked match the Reborn JSON source.
+- The Reborn talent JSON is unchanged from the previous release.
+- The latest generated jewelry Lua file has the corrected Druid Swipe (Bear) and Mangle (Bear) entries.
+- Both addon TOCs specify version 3.0.0.
+- The reviewed SurvivorUI TOC includes the expected module and generated-data load order.
+- The Reborn Loot Log's 30-record-per-run cap is present.
+- The Volcanic texture path is referenced by the affix implementation.
 
 Still requiring explicit verification:
-- Complete in-game settings export/import round-trip.
+- Presence of both Volcanic artwork files in the local working copy and final ZIP.
+- Complete local working-tree file inventory and Git diff.
+- Final release package contents.
+- Remaining targeted in-game checks listed in Section 7.
+- Complete settings export/import round trip.
 - Requested Range Indicator first-install defaults: Guardian aggro on; Character and Minimap off; Guardian reset off in Original.
-- A clean Original and Reborn regression pass covering major panels, options, card-selection screens, and normal gameplay.
-- Outstanding checks listed in Section 7.
+- Clean Original and Reborn regression sessions covering major panels, options, card-selection screens, and normal gameplay.
 
-Do not mark source-review items as runtime-tested without corresponding in-game confirmation.
+The full Lua code-level review and Original compatibility audit were intentionally excluded at the user's direction. Do not interpret the checks above as a full source audit or full runtime regression pass.
 
 # 7. Remaining Roadmap
 
@@ -993,6 +1049,47 @@ Suggested format:
 - Perform the outstanding Original and Reborn regression checks.
 - Implement release attribution without removing original author/source credits.
 - Review local Git status and staged changes before the next user-performed push.
+
+
+### Milestone — v2.0.1 Reborn Minimap Pin Sizing and Elite Projection
+
+**Date:** December 14, 2026
+**Commit:** 1332831
+**Release:** Published as v2.0.1.
+
+**Changes:**
+- Published the tested Chest/Rift shared sizing and Live Preview synchronization, Party pin sizing, Downed Player handling, Rift visibility/artwork refinements, and Elite position-based projection documented in Section 4.42.
+
+**Testing:**
+- The user confirmed the Chest/Rift sizing and Live Preview behavior.
+- The user tested the broader MapPins/Options candidate changes and Elite projection.
+- A complete Original/Reborn regression pass was not claimed.
+
+**Follow-up:**
+- Same-named Elite/Guardian classification remains unresolved.
+- The user performs all Git operations and release publication.
+
+
+### Milestone — v3.0.0 Reborn Features and Reference Data
+
+**Date:** December 14–16, 2026
+**Commit:** Pending; unpublished development candidate.
+
+**Changes:**
+- Added Reborn Toasts, Loot Log trophy tracking, event-currency header display, Volcanic affix support, and associated options and import/export settings.
+- Updated Reborn JSON reference data and generated spell/jewelry data.
+- Corrected the Druid jewelry spell list and confirmed the 30-record-per-run Loot Log cap.
+- See Section 4.43 for the detailed change and verification record.
+
+**Testing:**
+- Data and integration checks are recorded in Section 4.43.
+- No complete Original/Reborn regression pass is claimed.
+- Full Lua code-level review and Original compatibility audit were excluded at the user's direction.
+
+**Follow-up:**
+- Verify local artwork and working-tree contents.
+- Complete remaining targeted in-game checks and release packaging.
+- The user performs all Git operations and publishes the release.
 
 
 ### Milestone — Reborn Minimap Icons, World Marks, and UI Refinements

@@ -1,18 +1,13 @@
 -- Survivor UI - Copyright (C) 2026 morderous - GPL-3.0 - github.com/morderous/survivor-ui
 -- Modifications and Reborn development: jiminee.
 -- Unified source: https://github.com/jiminee/survivor-ui-unified
--- Survivor UI: loot log.
+-- Survivor UI: Original loot log and shared loot-list foundation.
 --
--- A small list of what the run has dropped, newest on top.
--- Original keeps collection status and repeat counts; Reborn keeps each drop separately.
--- Original reads chat loot lines; Reborn uses AZSLOOT as its authoritative source.
---
--- Reborn tooltips use AZSLOOT details and, when uniquely matchable, the richer
--- end-of-run AZSENDITEM record. Hold Alt and drag to move; /sui loot hides it.
--- Its tab in the options: the background behind it, how many lines.
---
--- Original still groups repeated pieces. Reborn keeps every drop as its own
--- row, even when two randomized items share the same name.
+-- This file owns the shared panel, row primitives, saved settings, mover,
+-- common helpers, and public Run History APIs. Reborn-specific event ingestion
+-- and end-of-run item enrichment live in Reborn/LootLogReborn.lua.
+-- Original retains its chat-based loot parsing, collection status, and grouping.
+-- Hold Alt and drag to move; /sui loot hides it.
 
 if SurvivorUI_Standby then return end
 
@@ -23,6 +18,10 @@ local WIDTH = 220               -- the rows, as This Run's
 local MAX_LINES = 8
 local REBORN_DEFAULT_LINES = 10
 local REBORN_MAX_LINES = 15
+
+-- Keep the shared renderer compatible with both Lua 5.0 and 5.1.
+local StringGMatch = string.gmatch or string.gfind
+local Mod = math.mod or math.fmod
 
 -- The API and generated gear table identify Reborn without changing Original.
 local function RebornLootMode()
@@ -49,7 +48,7 @@ end
 
 local function Clock(seconds)
 	seconds = math.max(0, math.floor(seconds))
-	return string.format("%d:%02d", math.floor(seconds / 60), math.mod(seconds, 60))
+	return string.format("%d:%02d", math.floor(seconds / 60), Mod(seconds, 60))
 end
 
 -- Marks as the game writes them: 20, 22.5.
@@ -244,7 +243,15 @@ learner:SetScript("OnEvent", function()
 	end
 end)
 
-local entries = {}              -- newest first: { item, name, color, count, drops, new, at }
+-- SavedVariables keep the current LOOT list across /reload in both games.
+-- Original clears it through its existing NewRun detection; Reborn additionally
+-- scopes it to AZS_API_RunId() in LootLogReborn.lua.
+local savedLoot = Settings()
+local entries = savedLoot.lootEntries
+if type(entries) ~= "table" then
+	entries = {}
+	savedLoot.lootEntries = entries
+end
 local earned = { total = 0 }    -- the run's currency, oldest first: { amount, at, when, paid, boss }
 -- Reborn has AZS_GEAR; its duplicate-drop currency is gold rather than Marks.
 -- Gold messages below also switch this mode on, in case the gear table is late.
@@ -345,7 +352,7 @@ local function Bar(index)
 
 			local implicit = detail.implicit
 			if implicit and implicit ~= "" then
-				for stat in string.gmatch(implicit, "[^^]+") do
+				for stat in StringGMatch(implicit, "[^^]+") do
 					GameTooltip:AddLine(stat, 1, 1, 1, true)
 				end
 			end
@@ -559,14 +566,6 @@ local function Draw(newest)
 	log:SetHeight(TOP + TITLE_HEIGHT + (reborn and math.min(visibleLines, total) or count) * ROW_HEIGHT + TOP)
 end
 
--- Reborn's loot event and its chat line can arrive in either order. Keep
--- short-lived per-item counters so the two reports describe one drop, rather
--- than adding the same drop to the list twice.
-local lootEventColors = {}
-local lootEventPending = {}
-local lootChatPending = {}
-local LOOT_PAIR_WINDOW = 2
-
 -- Normalize item names before comparing chat text with AZSLOOT event names.
 -- Some chat paths include WoW color escapes or hyperlink markup inside the
 -- extracted name, while AZS_Fields(msg).name supplies plain text. Removing
@@ -625,50 +624,6 @@ local function LootRarityColor(rarity, set)
 	local tier = tiers and tiers[rarity - 5]
 	if tier and type(tier.color) == "string" and string.len(tier.color) == 6 then
 		return "ff" .. string.lower(tier.color)
-	end
-end
-
--- Consume one matching report from the other source while it is still recent.
--- This keeps event-first and chat-first delivery from double-counting a drop.
-local function TakeLootPair(queue, name, now)
-	local pending = queue[name]
-	if not pending then
-		return false
-	end
-	if now - pending.at > LOOT_PAIR_WINDOW then
-		queue[name] = nil
-		return false
-	end
-	pending.count = pending.count - 1
-	if pending.count <= 0 then
-		queue[name] = nil
-	end
-	return true
-end
-
--- Remember one report while waiting briefly for the matching report source.
-local function MarkLootPair(queue, name, now)
-	local pending = queue[name]
-	if not pending or now - pending.at > LOOT_PAIR_WINDOW then
-		pending = { count = 0, at = now }
-		queue[name] = pending
-	end
-	pending.count = pending.count + 1
-	pending.at = now
-end
-
--- Apply event rarity to the row, whether the event came before or after chat.
-local function SetLootEventColor(name, color)
-	if not color then
-		return
-	end
-	lootEventColors[name] = color
-	for index = 1, table.getn(entries) do
-		local entry = entries[index]
-		if NormalizeLootName(entry.name) == name then
-			entry.name = name
-			entry.color = color
-		end
 	end
 end
 
@@ -1096,29 +1051,17 @@ local function Add(message, way)
 	if not name then
 		return
 	end
-	-- Keep the row's display name clean, and use the same normalized value
-	-- as the AZSLOOT cache even when the source text contained color escapes.
+	-- Normalize the display name after removing chat markup.
 	name = NormalizeLootName(name)
 	if not name or name == "" then
 		return
 	end
 	local _, _, color = string.find(rest, "|c(%x%x%x%x%x%x%x%x)[^%[]*%[")
-	-- Reborn's AZSLOOT rarity is authoritative; chat-link colors can be
-	-- generic or misleading for Reborn gear, so use them only as a fallback.
-	color = lootEventColors[name] or color
 	local _, _, item = string.find(rest, "|H(item:[%d:%-]+)|h")
 	local _, _, count = string.find(rest, "%]|?h?|?r?x(%d+)")
 
 	if not Fresh(rest, way) then
 		return
-	end
-
-	-- If AZSLOOT already added this drop, this chat line only supplies any
-	-- hyperlink/count/new details that the event did not carry.
-	local now = GetTime()
-	local matchedEvent = TakeLootPair(lootEventPending, name, now)
-	if not matchedEvent then
-		MarkLootPair(lootChatPending, name, now)
 	end
 
 	if item then
@@ -1138,17 +1081,10 @@ local function Add(message, way)
 			table.remove(entries, index)
 			-- Normalize older row names before putting the row back on top.
 			entry.name = name
-			if matchedEvent then
-				-- The event already counted this drop; only honor a larger stack count.
-				entry.count = math.max(entry.count or 1, tonumber(count) or 1)
-			else
-				entry.count = (entry.count or 1) + (tonumber(count) or 1)
-				entry.drops = (entry.drops or 1) + 1
-			end
+			entry.count = (entry.count or 1) + (tonumber(count) or 1)
+			entry.drops = (entry.drops or 1) + 1
 			entry.item = entry.item or item
-			-- Always prefer the current Reborn rarity over an older row color.
-			-- This also corrects a previously miscolored copy of the same item.
-			entry.color = lootEventColors[name] or color or entry.color
+			entry.color = color or entry.color
 			-- The latest loot line tells us whether the item is new to the collection.
 			-- A later duplicate drop must be allowed to change NEW into DUPE.
 			entry.new = IsNew(rest)
@@ -1169,130 +1105,21 @@ local function Add(message, way)
 	Draw()
 end
 
--- AZSLOOT is Reborn's authoritative live drop report. Each event creates its own
--- full record, including when a previous drop has the same item name.
-local function AddEventLoot(loot)
-	-- Keep one full record per event; randomized items with equal names remain distinct.
-	if type(loot) ~= "table" then return end
-	local name = NormalizeLootName(loot.name)
-	if not name or name == "" then return end
-	local color = LootRarityColor(loot.rarity, loot.set)
-	table.insert(entries, 1, {
-		reborn = true,
-		name = name,
-		color = color,
-		icon = loot.icon,
-		rarity = loot.rarity,
-		ilvl = loot.ilvl,
-		slot = loot.slot,
-		stats = loot.stats,
-		up = loot.up,
-		use = loot.use,
-		kind = loot.kind,
-		stars = loot.stars,
-		set = loot.set,
-		drops = 1,
-		at = RunSeconds(),
-	})
-	-- Every new drop returns the view to the newest entry at the top.
-	Draw(true)
-end
-
--- Listen for every Reborn loot event, not just events that can be matched to
--- a chat line. The event's name is enough to show the drop; rarity improves it.
-if SurvivorUI_IsReborn() and type(AZS_Fields) == "function" then
-	AZS.On("AZSLOOT", function(msg)
-		-- Respect the Loot list option just like the chat-message path does.
-		if not Settings().lootLog then return end
-		local loot = AZS_Fields(msg)
-		-- Ignore malformed loot events that do not contain parsed fields.
-		if type(loot) ~= "table" then return end
-		AddEventLoot(loot)
-	end)
-
-	-- End-of-run detail is attached only when exactly one live drop matches
-	-- the end-screen item by both name and rarity; ambiguous copies stay untouched.
-	AZS.On("AZSENDITEM", function(msg)
-		local detail = AZS_Fields(msg)
-		if type(detail) ~= "table" then return end
-		local endItems = AZS_END_LOOT
-		local itemIndex = tonumber(detail.i)
-		if not (endItems and itemIndex and itemIndex > 0) then return end
-		local endItem
-		if type(endItems) == "table" then
-			endItem = endItems[itemIndex]
-		elseif type(endItems) == "string" then
-			-- Resolve the indexed entry if the game still exposes the packed list.
-			local current = 0
-			for packed in string.gmatch(endItems, "[^/]+") do
-				current = current + 1
-				if current == itemIndex then
-					endItem = packed
-					break
-				end
-			end
-		end
-		local endName, endRarity
-		if type(endItem) == "table" then
-			endName = endItem.name or endItem[3]
-			endRarity = endItem.rarity or endItem[1]
-		elseif type(endItem) == "string" then
-			-- Spoils stores compact entries as rarity~icon~name.
-			local _, _, parsedRarity, _, parsedName = string.find(endItem, "^([^~]*)~([^~]*)~(.+)$")
-			endRarity, endName = parsedRarity, parsedName
-		end
-		local name = NormalizeLootName(endName)
-		local rarity = tonumber(endRarity)
-		if not name or not rarity then return end
-		local match, matches
-		matches = 0
-		for index = 1, table.getn(entries) do
-			local entry = entries[index]
-			if entry.reborn and NormalizeLootName(entry.name) == name
-				and tonumber(entry.rarity) == rarity then
-				match = entry
-				matches = matches + 1
-			end
-		end
-		if matches == 1 then
-			match.endDetail = detail
-			match.ilvl = detail.ilvl or match.ilvl
-			match.slot = detail.slot or match.slot
-			match.stats = detail.stats or match.stats
-			match.stars = detail.stars or match.stars
-			match.set = detail.set or match.set
-			match.up = detail.up or match.up
-			match.use = detail.use or match.use
-			match.color = LootRarityColor(match.rarity, match.set) or match.color
-			Draw()
-		end
-	end)
-end
-
--- A duplicate-drop gold message also names a real dropped item. Use it as a
--- fallback row source if no AZSLOOT event was received for that drop.
+-- A duplicate-drop gold message also names a real dropped item.
 local function AddGoldLoot(name, chatColor)
 	if RebornLootMode() then return end
 	name = NormalizeLootName(name)
 	if not name or name == "" then
 		return
 	end
-	local now = GetTime()
-	local matchedEvent = TakeLootPair(lootEventPending, name, now)
-	if not matchedEvent then
-		MarkLootPair(lootChatPending, name, now)
-	end
-	-- AZSLOOT is authoritative; retain the chat color as a fallback for gold-only drops.
-	local color = lootEventColors[name] or chatColor
+	local color = chatColor
 	for index = 1, table.getn(entries) do
 		local entry = entries[index]
 		if NormalizeLootName(entry.name) == name then
 			table.remove(entries, index)
 			entry.name = name
-			if not matchedEvent then
-				entry.count = (entry.count or 1) + 1
-				entry.drops = (entry.drops or 1) + 1
-			end
+			entry.count = (entry.count or 1) + 1
+			entry.drops = (entry.drops or 1) + 1
 			entry.color = color or entry.color
 			-- This gold-message path is used for an already-collected item.
 			entry.new = false
@@ -1313,13 +1140,17 @@ end
 
 local lastSeconds
 
+local function ClearLootEntries()
+	for index = table.getn(entries), 1, -1 do
+		entries[index] = nil
+	end
+	Settings().lootEntries = entries
+end
+
 local function NewRun()
-	entries = {}
+	ClearLootEntries()
 	earned = { total = 0 }
 	fallen = {}
-	-- Do not let a delayed report from the previous run pair with a new drop.
-	lootEventPending = {}
-	lootChatPending = {}
 	Draw()
 end
 
@@ -1532,6 +1363,18 @@ if SurvivorUI_RegisterMover then
 		DefaultPlace(true)
 	end)
 end
+
+-- The Reborn implementation is loaded separately. Expose only the shared
+-- state and operations it needs; keep the underlying panel and helpers here.
+SurvivorUI_LootShared = {
+	GetEntries = function() return entries end,
+	ResetEntries = ClearLootEntries,
+	Draw = Draw,
+	NormalizeLootName = NormalizeLootName,
+	LootRarityColor = LootRarityColor,
+	RunSeconds = RunSeconds,
+	Settings = Settings,
+}
 
 local loader = CreateFrame("Frame")
 loader:RegisterEvent("PLAYER_ENTERING_WORLD")

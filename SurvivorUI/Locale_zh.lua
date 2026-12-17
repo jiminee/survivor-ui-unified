@@ -1414,4 +1414,9 @@ SurvivorUI_WORDS.zh = {
 	["Guardian's lair: {1}"] = "守护者的巢穴：{1}",
 	["A guardian holds this lair"] = "守护者占据着这个巢穴",
 	["Empty lair"] = "空巢穴",
+
+	-- Reborn Loot Log currency tooltips.
+	["Gold earned during this run"] = "本局获得的金币",
+	["Event currency"] = "活动货币",
+	["Snowballs collected during this run"] = "本局收集的雪球",
 }

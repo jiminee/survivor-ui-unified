@@ -1419,4 +1419,9 @@ SurvivorUI_WORDS.ru = {
 	["Guardian's lair: {1}"] = "Логово стража: {1}",
 	["A guardian holds this lair"] = "Страж занимает это логово",
 	["Empty lair"] = "Пустое логово",
+
+	-- Reborn Loot Log currency tooltips.
+	["Gold earned during this run"] = "Золото, заработанное за этот забег",
+	["Event currency"] = "Валюта события",
+	["Snowballs collected during this run"] = "Снежки, собранные за этот забег",
 }

@@ -60,7 +60,7 @@ local WAY = 6                    -- yards from the hero, for an arrow's way
 local MOST_ARROWS = 6
 -- Include the player's own anchor so Reborn's Character range ring
 -- does not depend on a cache or guardian lair being present.
-local SPECIAL = { "elite", "guardian", "boss", "finalBoss", "cache", "guardianLair", "downedPartyMember", "localPlayer" }
+local SPECIAL = { "elite", "guardian", "boss", "finalBoss", "cache", "guardianLair", "downedPartyMember" }
 local REBORN_SPECIAL = { "elite", "guardian", "boss", "finalBoss", "riftBoss", "cache", "guardianLair", "downedPartyMember", "localPlayer" }
 local ORB = "Explosive Orb"
 -- Each kind's color, for its bar and its name.
@@ -357,16 +357,10 @@ local function Read(query, into)
 	local cursor
 	for page = 1, 8 do
 		local ok, result = pcall(AZS_GetWorldAnchors, query, cursor, 256)
-		if not ok or not result then
-			return
-		end
+		if not ok or not result then return end
 		local entries = result.entries or {}
-		for index = 1, table.getn(entries) do
-			table.insert(into, entries[index])
-		end
-		if not result.hasMore or not result.nextCursor then
-			return
-		end
+		for index = 1, table.getn(entries) do table.insert(into, entries[index]) end
+		if not result.hasMore or not result.nextCursor then return end
 		cursor = result.nextCursor
 	end
 end
@@ -580,6 +574,9 @@ local function ReadAll()
 				table.insert(spots, spot)
 			end
 		end
+	end
+	for index = 1, table.getn(spots) do
+		local look = spots[index].look or "no-look"
 	end
 end
 
@@ -976,6 +973,9 @@ local function Draw()
 	end
 	local ok, result = pcall(AZS_ProjectWorldAnchors, requests)
 	local entries = ok and result and result.entries or {}
+	for index = 1, table.getn(entries) do
+		local state = entries[index] and entries[index].state or "missing"
+	end
 	local ratio = WorldFrame:GetEffectiveScale() / UIParent:GetEffectiveScale()
 	local shown, away = 0, {}
 	for index = 1, table.getn(wanted) do
@@ -1515,8 +1515,8 @@ local function Frame()
 		beams:Show()
 		ground:Show()
 	end
-	local ok, p = pcall(AZS_GetPlayerPosition)
-	heroAt = ok and p and p.x and { x = p.x, y = p.y, z = p.z or 0 } or nil
+	local p = AZS_GetPlayerPosition()
+	heroAt = p and p.x and p.y and { x = p.x, y = p.y, z = p.z or 0 } or nil
 	Draw()
 	DrawRing()
 end

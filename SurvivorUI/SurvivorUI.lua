@@ -3295,6 +3295,10 @@ local function StyleChat()
 	-- Each edit box owns its focus state and handlers, so switching tabs never
 	-- leaves the Combat Log with Blizzard's original input artwork.
 	for _, edit in pairs(editBoxes) do
+		-- Capture this iteration's edit box for callbacks that run after the loop.
+		-- This keeps each chat window's focus handlers bound to its own box.
+		local editBox = edit
+
 		-- Remove the stock normal and focused input-border textures.
 		for _, region in pairs({ edit:GetRegions() }) do
 			if region and region.GetTexture then
@@ -3322,24 +3326,24 @@ local function StyleChat()
 		-- Update the typing background based on this box's focus state.
 		local function UpdateEditBackground()
 			local alpha = editFocused and 0.8 or 0
-			edit.survivorBack:SetVertexColor(0.04, 0.04, 0.06, alpha)
+			editBox.survivorBack:SetVertexColor(0.04, 0.04, 0.06, alpha)
 		end
 
 		-- Install focus handlers once; the closure belongs to this edit box.
-		if not edit.survivorFocusHooks then
-			edit:SetScript("OnEditFocusGained", function()
+		if not editBox.survivorFocusHooks then
+			editBox:SetScript("OnEditFocusGained", function()
 				editFocused = true
-				edit.survivorEditFocused = true
+				editBox.survivorEditFocused = true
 				UpdateEditBackground()
 			end)
 
-			edit:SetScript("OnEditFocusLost", function()
+			editBox:SetScript("OnEditFocusLost", function()
 				editFocused = false
-				edit.survivorEditFocused = false
+				editBox.survivorEditFocused = false
 				UpdateEditBackground()
 			end)
 
-			edit.survivorFocusHooks = true
+			editBox.survivorFocusHooks = true
 		end
 
 		-- Reborn's per-window boxes need the same font and height explicitly;

@@ -381,6 +381,7 @@ SurvivorUI_JEWELRY_REBORN = {
 			"Sacred Shield",
 			"Avenging Wrath",
 			"Crusader Strike",
+			"Hammer Lightning",
 		},
 		HUNTER = {
 			"Auto Shot",
@@ -519,10 +520,11 @@ SurvivorUI_JEWELRY_REBORN = {
 			"Starfall",
 			"Typhoon",
 			"Wild Growth",
-			"Swipe (Bear)",
+			"Mangle (Bear)",
 			"Lacerate",
 			"Berserk",
 			"Barkskin",
+			"Grove Tranquility",
 		},
 		DEATHKNIGHT = {
 			"Icy Touch",
@@ -615,6 +617,6 @@ SurvivorUI_JEWELRY_REBORN = {
         Neck = 22,
         Ring = 12,
         Trinket = 32,
-        ClassSpells = 238,
+        ClassSpells = 240,
     },
 }

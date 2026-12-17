@@ -618,6 +618,15 @@ function SurvivorUI_BannersRefresh()
 	if Enabled() then
 		if not DB().hidGameBanners then
 			DB().gameBannersWereShown = AZS_IsHudShown("banners")
+			-- Keep the Modules page's "The game's" tick in step with the
+			-- native preference after custom banners are switched back off.
+			if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
+				-- Reborn's native Show Banners preference is stored by the game
+				-- as its banners setting, accessed through AZS_IsHudShown.
+				DB().noGameBannersReborn = not DB().gameBannersWereShown
+			else
+				DB().noGameBanners = not DB().gameBannersWereShown
+			end
 			DB().hidGameBanners = true
 		end
 		AZS_SetHudShown("banners", false)

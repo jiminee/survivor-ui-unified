@@ -1,11 +1,11 @@
 ## Interface: 11200
-## Title: Survivor UI Unified
+## Title: Survivor UI
 ## Author: morderous
 ## X-License: GPL-3.0
 ## X-Website: https://github.com/morderous/survivor-ui
 ## X-Reborn-Developer: jiminee
 ## X-Source: https://github.com/jiminee/survivor-ui-unified
-## Version: 2.0.1
+## Version: 3.0.0
 ## Notes: Flat, dark unit frames and a compact action bar (buttons 1 to 6 and the = button) for Azeroth Survivors.
 ## OptionalDeps: AzerothSurvivorsAPI, SurvivorUIClassic, SurvivorPlates
 ## SavedVariables: SurvivorUIDB, SurvivorUIJewelryBook, SurvivorUIProfilesDB
@@ -50,11 +50,13 @@ Guardians.lua
 Dial.lua
 WorldMarks.lua
 LootLog.lua
+LootLogReborn.lua
 ChatFilter.lua
 Chat.lua
 SpoilsButton.lua
 EndRunPrompt.lua
 Banners.lua
+Toasts.lua
 Cursor.lua
 BuildList.lua
 JewelryData.lua
