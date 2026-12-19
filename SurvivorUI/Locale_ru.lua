@@ -290,6 +290,10 @@ SurvivorUI_WORDS.ru = {
 
 	-- The damage meter and its windows (Meter.lua, MeterWindows.lua).
 	["Party Damage"] = "Урон группы",
+	["Amplified"] = "Усиление",
+	["Damage Amplified"] = "Усиление урона",
+	["No amplifier yet."] = "Пока нет усиления урона.",
+	["What your effects that make enemies take more damage, and your hit buffs, added to your hits. It is part of the Damage tab's rows, not added to them."] = "Дополнительный урон от ваших эффектов, повышающих получаемый врагами урон, и усилений попаданий. Он уже включён в строки вкладки «Урон» и не прибавляется к ним повторно.",
 	["NOW"] = "СЕЙЧАС",
 	["TOTAL"] = "ВСЕГО",
 	["a second over the last {1} seconds"] = "в секунду за последние {1} сек.",
@@ -1348,9 +1352,6 @@ SurvivorUI_WORDS.ru = {
 	["Achievement unlocked!"] = "Достижение получено!",
 	["A cache has been discovered!"] = "Обнаружен тайник!",
 	["A party member has been revived!"] = "Союзник возрождён!",
-	["Dragonflayer Lord approaches!"] = "Приближается владыка Драконьего Погибели!",
-	["Proto-Drake claims its lair once more!"] = "Протодракон вновь занял своё логово!",
-	["Prince Keleseth enters the battlefield!"] = "Принц Келесет вступает в бой!",
 	["A rift has opened!"] = "Открылся разлом!",
 	["A cursed chest has appeared!"] = "Появился проклятый сундук!",
 	["A restoration rune has appeared!"] = "Появилась руна восстановления!",

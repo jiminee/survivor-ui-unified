@@ -1287,6 +1287,8 @@ SurvivorUI_OPTION_WORDS.ru = {
 	["Stampede and battlefield event banners."] = "Уведомления о натиске и событиях на поле боя.",
 	["Party"] = "Группа",
 	["Party down and revive banners."] = "Уведомления о гибели и воскрешении участников группы.",
+	["Gameplay"] = "Игровой процесс",
+	["Gameplay-related event banners."] = "Уведомления об игровых событиях.",
 	["Other"] = "Прочее",
 	["Unrecognized banner kinds; enabled by default."] = "Неизвестные типы уведомлений; включены по умолчанию.",
 

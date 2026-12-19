@@ -4326,11 +4326,15 @@ do
 
 		local clockColor = (m.phase == "paused" or m.phase == "choosing")
 			and { 0.6, 0.6, 0.6 } or TR.WHITE
+		local showCoin = DB().trackerCoin == true and (m.cost or 0) > 0
 		local clock = TR.Word(self, 18, "THICKOUTLINE", clockColor, clockText)
-		clock:SetPoint("TOP", self, "TOPLEFT", x0 + TR.WIDTH / 2, y - 1)
+		-- Center the visible coin + clock as one group, matching Tracker.lua.
+		-- When the coin is absent, the clock remains centered on its own.
+		local coinOffset = showCoin and 13 or 0
+		clock:SetPoint("TOP", self, "TOPLEFT", x0 + TR.WIDTH / 2 + coinOffset, y - 1)
 
 		-- Keep the coin anchored beside the middle clock.
-		if DB().trackerCoin == true and (m.cost or 0) > 0 then
+		if showCoin then
 			local pays = (m.gold or 0) >= m.cost
 			local coin = TR.Box(self, 1, 1, 1, 1,
 				ART..(pays and "Coin" or "CoinRed"), "OVERLAY", nil, nil, 18, 18)
@@ -10915,6 +10919,7 @@ function Paint.Banners(self)
 			{ "bannersRebornBoss", BannerSampleText("Prince Keleseth enters the battlefield!", "Prince Keleseth enters the battlefield!"), 1, 0.25, 0.18 },
 			{ "bannersRebornRift", BannerSampleText("A rift has opened!", "A rift has opened!"), 0.35, 1, 0.55 },
 			{ "bannersRebornCurse", BannerSampleText("A cursed chest has appeared!", "A cursed chest has appeared!"), 0.941176, 0.541176, 0.141176 },
+			{ "bannersRebornGameplay", BannerSampleText("A bomb has appeared!", "A bomb has appeared!"), 1, 0.360784, 0.541176 },
 			{ "bannersRebornRunes", BannerSampleText("A restoration rune has appeared!", "A restoration rune has appeared!"), 1, 0.9, 0.55 },
 			-- Run Updates includes several pale-gold updates; Victory itself uses the green palette.
 			{ "bannersRebornRunUpdates", BannerSampleText("The battlefield is changing!", "The battlefield is changing!"), 1, 0.9, 0.55 },
@@ -11098,7 +11103,9 @@ if SurvivorUI_IsReborn() then
 		RebornChip("Bosses", "bannersRebornBoss", "Bosses and boss-mechanic banners."),
 		RebornChip("Rifts", "bannersRebornRift", "Rift event banners."),
 		RebornChip("Curses", "bannersRebornCurse", "Cursed chest and curse banners."),
+		RebornChip("Gameplay", "bannersRebornGameplay", "Gameplay-related event banners."),
 		RebornChip("Runes", "bannersRebornRunes", "Rune and magnet banners."),
+		-- Run Updates includes several pale-gold updates; Victory itself uses the green palette.
 		RebornChip("Run Updates", "bannersRebornRunUpdates", "Zone, victory, endless, affix and run-end banners."),
 		RebornChip("Run Events", "bannersRebornRunEvents", "Stampede and battlefield event banners."),
 		RebornChip("Party", "bannersRebornParty", "Party down and revive banners."),

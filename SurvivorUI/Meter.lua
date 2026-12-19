@@ -272,6 +272,7 @@ meter:SetScript("OnDragStop", StopMove)
 -- the game does not share now greyed (the party's out of a party). The last
 -- boss fight's page went with them (Lucas, 2026-11-04): the meter now's This
 -- boss tells a fight.
+local AmplifiedMeter
 local VIEWS = {
 	{ key = "damage", title = "Damage Done", label = "DMG", color = { 0.95, 0.42, 0.28 }, get = function() return AZS_GetMeter end,
 		tip = "Each source's damage this run, since Reset." },
@@ -284,6 +285,10 @@ local VIEWS = {
 			return AZS_GetPartyMeter
 		end
 	end, tip = "Each hero's damage in a co-op run.", why = "Not in a party." },
+	-- Reborn's own amplifier stream; it remains selectable even before its first entry.
+	{ key = "amp", title = "Damage Amplified", label = "Amplified", color = { 0.95, 0.40, 0.70 },
+		get = function() if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then return AmplifiedMeter end end,
+		tip = "What your effects that make enemies take more damage, and your hit buffs, added to your hits. It is part of the Damage tab's rows, not added to them." },
 	{ key = "last", title = "Last 30 s", label = "30s", color = { 0.3, 0.82, 0.88 }, get = function()
 		return SurvivorUI_MeterStretch and AZS_GetMeter
 	end, tip = "Each source's damage over the last 30 seconds of the run's clock." },
@@ -296,7 +301,10 @@ local view = 1
 -- opens or closes that window and is lit while it is open.
 local ROW_PAGES = {}
 for index = 1, table.getn(VIEWS) do
-	ROW_PAGES[index] = VIEWS[index]
+	-- Amplified has its own header shortcut; keep the existing pill row unchanged.
+	if VIEWS[index].key ~= "amp" then
+		table.insert(ROW_PAGES, VIEWS[index])
+	end
 end
 table.insert(ROW_PAGES, { key = "now", title = "Meter now", icon = "Interface\\AddOns\\SurvivorUI\\Art\\NowIcon",
 	color = { 0.72, 0.48, 1 },
@@ -806,8 +814,20 @@ end)
 -- Reset: the game's numbers cover the whole run, so the meter keeps what each
 -- source stood at when Reset was pressed, and shows what came after.
 
-local base = nil                -- { at = run second, total = damage, [source] = damage }
+local base = nil                -- { at = run second, total = damage, sources, ampSources }
 local lastSeconds
+
+-- Reborn's AZS_AMPMETER is the API's separate amplifier list. Its amounts are
+-- already inside Damage Done; the page is a breakdown, never another damage total.
+AmplifiedMeter = function()
+	local lines = AZS_AMPMETER or {}
+	local total, rate = 0, 0
+	for index = 1, table.getn(lines) do
+		total = total + Num(lines[index].dmg)
+		rate = rate + Num(lines[index].dps)
+	end
+	return lines, total, rate
+end
 
 local function RunSeconds()
 	return (AZS_GetRunTime and AZS_GetRunTime()) or 0
@@ -1039,9 +1059,16 @@ end
 
 local function TakeBase()
 	local lines, total = SurvivorUI_MeterGame()
-	base = { at = RunSeconds(), total = Num(total), sources = {} }
+	base = { at = RunSeconds(), total = Num(total), sources = {}, ampSources = {} }
 	for index = 1, table.getn(lines or {}) do
 		base.sources[lines[index].name or "?"] = Num(lines[index].dmg)
+	end
+	if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
+		local amplified = AZS_AMPMETER or {}
+		for index = 1, table.getn(amplified) do
+			local line = amplified[index]
+			base.ampSources[line.name or "?"] = Num(line.dmg)
+		end
 	end
 end
 
@@ -1051,6 +1078,36 @@ reset:SetScript("OnClick", function()
 		SurvivorUI_ResetRun()
 	end
 end)
+
+-- Reborn-only header shortcut. It sits immediately before Reset, not in the
+-- already crowded page-pill row, and stays available when the list is empty.
+local amplifiedButton
+if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
+	amplifiedButton = CreateFrame("Button", nil, meter)
+	amplifiedButton:SetHeight(12)
+	amplifiedButton.text = amplifiedButton:CreateFontString(nil, "OVERLAY")
+	amplifiedButton.text:SetFont(SurvivorUI_FONT, 9 + FONT_BUMP, "OUTLINE")
+	amplifiedButton.text:SetPoint("RIGHT", amplifiedButton, "RIGHT", 0, 0)
+	amplifiedButton.text:SetText("Amplified")
+	amplifiedButton.text:SetTextColor(0.95, 0.40, 0.70)
+	amplifiedButton:SetWidth(math.ceil(amplifiedButton.text:GetStringWidth()) + 2)
+	amplifiedButton:SetPoint("RIGHT", reset, "LEFT", -7, 0)
+	amplifiedButton:SetScript("OnEnter", function()
+		this.text:SetTextColor(1, 0.75, 0.9)
+		GameTooltip:SetOwner(this, "ANCHOR_TOPLEFT")
+		GameTooltip:SetText("Amplified", 0.95, 0.40, 0.70)
+		GameTooltip:AddLine("What your effects that make enemies take more damage, and your hit buffs, added to your hits. It is part of the Damage tab's rows, not added to them.", 0.8, 0.8, 0.8, 1)
+		GameTooltip:Show()
+	end)
+	amplifiedButton:SetScript("OnLeave", function()
+		this.text:SetTextColor(0.95, 0.40, 0.70)
+		GameTooltip:Hide()
+	end)
+	amplifiedButton:SetScript("OnClick", function()
+		SurvivorUI_SetMeterView("amp")
+		if meter.Redraw then meter.Redraw() end
+	end)
+end
 
 ------------------------------------------------------------------------------
 -- The bars.
@@ -1144,6 +1201,45 @@ local SPELL_KEYS = {
 local OWN_ICON = "Interface\\AddOns\\SurvivorUI\\Art\\SurvivorIcon"
 local icons = {}                -- [name] = texture
 local missedAt = {}             -- [name] = GetTime() of the last miss
+local meterIcons = {}            -- [source name] = the game's explicit icon spell id
+
+-- Reborn 0.8.24 adds iconSpell as the seventh meter field. The public
+-- meter tables still parse six fields, so retain that field from the same
+-- AZS line after the public API handler has populated its table. This is
+-- deliberately limited to Reborn's versioned meter API; Original is untouched.
+local function CaptureMeterIcons(msg, global)
+	local rows = AZS.ParseList(msg or "", { "name", "dmg", "dps", "share", "proc", "spell", "iconSpell" })
+	local current = _G[global]
+	if type(current) ~= "table" then
+		return
+	end
+	for index = 1, table.getn(current) do
+		local line, row = current[index], rows[index]
+		if line then
+			line.iconSpell = row and row.iconSpell or nil
+			local name = line.name or (row and row.name)
+			local iconSpell = row and tonumber(row.iconSpell)
+			if name and iconSpell and iconSpell > 0 then
+				meterIcons[name] = iconSpell
+			end
+		end
+	end
+end
+
+if SurvivorUI_IsReborn() and AZS and AZS.On and AZS.ParseList then
+	local meterTables = {
+		AZSMETER = "AZS_METER",
+		AZSBOSSDMG = "AZS_BOSSMETER",
+		AZSHEAL = "AZS_HEALING",
+		AZSMETERAMP = "AZS_AMPMETER",
+	}
+	for prefix, global in pairs(meterTables) do
+		local target = global
+		AZS.On(prefix, function(msg)
+			CaptureMeterIcons(msg, target)
+		end)
+	end
+end
 
 -- A burst that goes off under a name of its own (the game's 0.98): the icon
 -- of the spell it comes from, whichever of them the hero has.
@@ -1316,6 +1412,17 @@ local function WeaponIcon(name)
 		return GetInventoryItemTexture("player", 16)
 	elseif RANGED[name] then
 		return GetInventoryItemTexture("player", 18) or GetInventoryItemTexture("player", 16)
+	end
+end
+
+local function IconSpell(id)
+	id = tonumber(id)
+	if not (id and id > 0 and GetSpellInfo) then
+		return nil
+	end
+	local _, _, texture = GetSpellInfo(id)
+	if texture and texture ~= "" and string.lower(texture) ~= "interface\\icons\\inv_misc_questionmark" then
+		return texture
 	end
 end
 
@@ -1783,7 +1890,8 @@ local function DamageLines()
 		local shown = {}
 		for index = 1, table.getn(lines) do
 			local line = lines[index]
-			table.insert(shown, { name = line.name or "?", dmg = Num(line.dmg), share = Num(line.share), proc = Num(line.proc) == 1 })
+			table.insert(shown, { name = line.name or "?", dmg = Num(line.dmg), share = Num(line.share), proc = Num(line.proc) == 1,
+				iconSpell = line.iconSpell or meterIcons[line.name] })
 		end
 		return shown, Num(total), Num(dps)
 	end
@@ -1794,7 +1902,8 @@ local function DamageLines()
 		local name = line.name or "?"
 		local dmg = Num(line.dmg) - (base.sources[name] or 0)
 		if dmg > 0 then
-			table.insert(shown, { name = name, dmg = dmg, proc = Num(line.proc) == 1 })
+			table.insert(shown, { name = name, dmg = dmg, proc = Num(line.proc) == 1,
+				iconSpell = line.iconSpell or meterIcons[name] })
 			sum = sum + dmg
 		end
 	end
@@ -1814,7 +1923,41 @@ local function DpsOf(lines, total, rate)
 	local shown = {}
 	for index = 1, table.getn(lines) do
 		local line = lines[index]
-		table.insert(shown, { name = line.name, dmg = line.dmg * per, share = line.share, proc = line.proc })
+		table.insert(shown, { name = line.name, dmg = line.dmg * per, share = line.share, proc = line.proc,
+			iconSpell = line.iconSpell })
+	end
+	return shown, total, rate
+end
+
+-- Amplifier rows are a separate view of damage already counted on Damage Done.
+-- Their shares therefore use the whole damage total, not the sum of amplifiers.
+local function AmplifiedLines(damageTotal)
+	local lines = AZS_AMPMETER or {}
+	local shown, total, rate = {}, 0, 0
+	local seconds = RunSeconds()
+	local span = base and seconds - base.at or 0
+	for index = 1, table.getn(lines) do
+		local line = lines[index]
+		local name = line.name or "?"
+		local amount = Num(line.dmg) - (base and base.ampSources and base.ampSources[name] or 0)
+		if amount > 0 then
+			local entry = { name = name, dmg = amount, proc = Num(line.proc) == 1,
+				iconSpell = line.iconSpell or meterIcons[name] }
+			table.insert(shown, entry)
+			total = total + amount
+		end
+	end
+	table.sort(shown, function(a, b) return a.dmg > b.dmg end)
+	for index = 1, table.getn(shown) do
+		local entry = shown[index]
+		entry.share = damageTotal > 0 and entry.dmg / damageTotal or 0
+	end
+	if base then
+		rate = span > 0 and total / span or 0
+	else
+		for index = 1, table.getn(lines) do
+			rate = rate + Num(lines[index].dps)
+		end
 	end
 	return shown, total, rate
 end
@@ -1880,7 +2023,9 @@ local function OtherLines(get)
 	local shown = {}
 	for index = 1, table.getn(lines or {}) do
 		local line = lines[index]
-		local entry = { name = line.name or "?", dmg = Num(line.dmg), share = Num(line.share), proc = Num(line.proc) == 1 }
+		local name = line.name or "?"
+		local entry = { name = name, dmg = Num(line.dmg), share = Num(line.share), proc = Num(line.proc) == 1,
+			iconSpell = line.iconSpell or meterIcons[name] }
 		if line.class and line.class ~= "" then
 			PartyLine(entry, line)
 		end
@@ -1895,7 +2040,12 @@ local function LastLines()
 	if SurvivorUI_MeterStretch then
 		lines, total, rate = SurvivorUI_MeterStretch("last")
 	end
-	return lines or {}, total or 0, rate or 0
+	lines = lines or {}
+	for index = 1, table.getn(lines) do
+		local line = lines[index]
+		line.iconSpell = line.iconSpell or meterIcons[line.name]
+	end
+	return lines, total or 0, rate or 0
 end
 
 -- A bar painted from a line of the page key: filled to its share of the top
@@ -1931,7 +2081,7 @@ local function PaintBar(bar, line, top, key)
 	local rank = not line.art and not folded and RankOf(name)
 	-- With no icon of its own found, the addon's (the minimap button's),
 	-- whole. A party's hero: the class's. Others: its lines' icons, small.
-	local icon = not folded and (line.art or IconOf(name))
+	local icon = not folded and (line.art or IconSpell(line.iconSpell or meterIcons[name]) or IconOf(name))
 	bar.icon:SetVertexColor(1, 1, 1)
 	for index = 1, 4 do
 		bar.tiles[index]:Hide()
@@ -1943,7 +2093,7 @@ local function PaintBar(bar, line, top, key)
 		local spots = (count == 2 and { 1, 4 }) or (count == 3 and { 1, 2, 3 }) or { 1, 2, 3, 4 }
 		for index = 1, table.getn(spots) do
 			local tile = bar.tiles[spots[index]]
-			local art = IconOf(folded[index].name)
+			local art = IconSpell(folded[index].iconSpell or meterIcons[folded[index].name]) or IconOf(folded[index].name)
 			tile:SetTexture(art or OWN_ICON)
 			if art then
 				tile:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -2085,6 +2235,8 @@ local function Draw()
 	local lines, total, dps
 	if key == "damage" then
 		lines, total, dps = damage, damageTotal, damageRate
+	elseif key == "amp" then
+		lines, total, dps = AmplifiedLines(damageTotal)
 	elseif key == "dps" then
 		lines, total, dps = DpsOf(damage, damageTotal, damageRate)
 	elseif key == "last" then
@@ -2119,9 +2271,13 @@ local function Draw()
 		SetCell(2, "TOTAL", Short(total), WHITE)
 	end
 	-- Reset on the damage's pages.
-	local resettable = key == "damage" or key == "dps"
+	local resettable = key == "damage" or key == "dps" or key == "amp"
 	reset:SetAlpha(resettable and 1 or 0)
 	reset:EnableMouse(resettable)
+	if amplifiedButton then
+		local active = key == "amp"
+		amplifiedButton.text:SetTextColor(active and 1 or 0.95, active and 0.75 or 0.40, active and 0.9 or 0.70)
+	end
 	-- Its word measured at the size it is drawn (the piece's text size).
 	local resetWidth = math.max(reset.least, math.ceil(reset.text:GetStringWidth()) + 2)
 	if math.abs(reset:GetWidth() - resetWidth) > 0.5 then
@@ -2130,7 +2286,8 @@ local function Draw()
 	SurvivorUI_MeterFoldShow(fold, key)
 	if table.getn(lines) == 0 then
 		meter.empty:SetText(SurvivorUI_T((key == "boss" and "No boss fight yet.") or (key == "healing" and "No healing yet.")
-			or (key == "party" and "No party damage yet.") or (key == "last" and "No damage yet.") or ""))
+			or (key == "party" and "No party damage yet.") or (key == "last" and "No damage yet.")
+			or (key == "amp" and "No amplifier yet.") or ""))
 		meter.empty:Show()
 	else
 		meter.empty:Hide()

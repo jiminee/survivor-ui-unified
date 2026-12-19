@@ -1292,6 +1292,8 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Stampede and battlefield event banners."] = "兽群冲锋和战场事件提示横幅。",
 	["Party"] = "队伍",
 	["Party down and revive banners."] = "队友倒地和复活提示横幅。",
+	["Gameplay"] = "玩法",
+	["Gameplay-related event banners."] = "与游戏玩法相关的事件横幅。",
 	["Other"] = "其他",
 	["Unrecognized banner kinds; enabled by default."] = "未识别的横幅类型；默认开启。",
 

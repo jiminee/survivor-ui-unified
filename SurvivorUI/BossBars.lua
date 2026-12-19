@@ -40,7 +40,6 @@ local KINDS = {
 	rift     = { order = 3, color = { 0.72, 0.32, 1.00 }, tag = "Rift", group = "RiftBoss" },
 	guardian = { order = 4, color = { 0.00, 0.44, 0.87 }, tag = "Guardian", group = "Guardian" },
 	elite    = { order = 5, color = { 0.35, 1.00, 0.20 }, group = "Elite" },
-	legion   = { order = 5.5, color = { 0.00, 0.48, 0.31 }, tag = "Legion Portal", group = "Elite" },
 }
 
 local function Settings()
@@ -751,19 +750,10 @@ local KIND_LABELS = {
 	rift = "Rift boss",
 	guardian = "Lair guardian",
 	elite = "Elite",
-	legion = "Legion Portal",
 }
 
 local function Fill(bar, unit, shape)
-    local kind = Field(unit, "kind", 1) or "elite"
-    local guid = Field(unit, "guid")
-
-    -- Reborn Legion Portals use NPC ID 9054.
-    -- Match the creature portion of the GUID; ignore the spawn-specific suffix.
-    if SurvivorUI_IsReborn() and kind == "elite" and type(guid) == "string"
-        and string.sub(guid, 1, 12) == "0xF13000235E" then
-        kind = "legion"
-    end
+	local kind = Field(unit, "kind", 1) or "elite"
 
     local style = KINDS[kind] or KINDS.elite
 	local own = shape.kinds[style.group]

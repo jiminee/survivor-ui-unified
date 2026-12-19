@@ -44,7 +44,7 @@ Existing functionality has been maintained and expanded with additional interfac
 
 ### Azeroth Survivors Reborn
 
-Reborn integration introduces edition-aware functionality and adaptations for the Reborn API.
+Reborn integration introduces edition-aware functionality and adaptations for the Reborn API, including Reborn-specific combat information, notification categories, tracker refinements, and updated 0.8.24 reference data.
 
 This includes:
 
@@ -142,10 +142,10 @@ The following additions and adaptations are developed specifically for Azeroth S
 - **Talent Integration:** Reborn talent tree data and compatibility.
 - **Range Indicator:** Spell-range and guardian aggro information, with character and minimap indicators.
 - **Guardian and Boss Detection:** Adapted detection for Reborn's enemy types and encounters.
-- **Legion Portal Boss Bars:** Additional encounter detection and boss bar integration.
 - **Dash Button:** Optional Divine Steed / Dash button functionality.
 - **Reborn Nameplates:** Adapted guardian, elite, and boss recognition.
 - **Reborn Options:** Edition-specific settings and module controls.
+- **Reborn Loot and Trophy Tracking:** Revamped Loot and Trophy tracking.
 - **Reborn Compatibility:** API-specific adaptations while keeping Original functionality separate.
 
 Reborn functionality continues to evolve alongside the game and its API.

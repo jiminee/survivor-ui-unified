@@ -34,7 +34,7 @@ local REBORN = SurvivorUI_IsReborn()
 local ART = "Interface\\AddOns\\SurvivorUI\\Art\\"
 local FONT_BUMP = SurvivorUI_FONT_BUMP or 0
 local PIN_SIZE = 16                -- a pin's size untouched; on the edge, 11 of each 16
-local EDGE_SIZE = 11
+local EDGE_SIZE = 13
 
 -- The yards across the minimap at each zoom level, as the 1.12 client draws
 -- it (the game's too): outdoors, and indoors (in a building, most of an
@@ -383,6 +383,14 @@ SurvivorUI_MinimapYards = MinimapYards
 
 -- A pin at its size: beyond the square's edge, on the edge (on the line toward
 -- it, smaller and fainter), or hidden with "Out of reach: hidden".
+local function PinIsAtEdge(east, south, yardsAcross, size)
+	local half = Minimap:GetWidth() / 2
+	local perYard = (2 * half) / yardsAcross
+	local edge = math.floor(size * EDGE_SIZE / PIN_SIZE + 0.5)
+	local reach = math.max(math.abs(east * perYard), math.abs(south * perYard))
+	return reach > half - edge / 2
+end
+
 local function Place(pin, east, south, yardsAcross, size)
 	local half = Minimap:GetWidth() / 2
 	local perYard = (2 * half) / yardsAcross
@@ -691,6 +699,14 @@ local function RefreshGameOwnedPins()
 
 	local settings = Settings()
 	local showChests = settings.pinCaches ~= false
+	local heroX, heroY, span
+	local px, py = HeroWorld()
+	if not px then
+		heroX, heroY = HeroPlace()
+		span = heroX and Span()
+	end
+	local yardsAcross = MinimapYards()
+	local cacheSize = SurvivorUI_PinSize("chestRift")
 	for index = 1, table.getn(AZS_CHESTS or {}) do
 		local chest = AZS_CHESTS[index]
 		local kind = tonumber(chest.boss) or 0
@@ -704,12 +720,20 @@ local function RefreshGameOwnedPins()
 		local texture = getglobal and getglobal(name)
 		local marker = texture and texture.GetParent and texture:GetParent()
 		if marker then
-			local size = SurvivorUI_PinSize("chestRift")
-			marker:SetWidth(size)
-			marker:SetHeight(size)
+			marker:SetWidth(cacheSize)
+			marker:SetHeight(cacheSize)
 			if texture.SetAllPoints then
 				texture:SetAllPoints(marker)
 			end
+			-- Only suppress the native marker when the matching custom pin is
+			-- beyond the minimap boundary. Inside the boundary, leave the game's
+			-- marker visible and unchanged.
+			local east, south
+			if px or span then
+				east, south = WayTo(chest, px, py, heroX, heroY, span)
+			end
+			local atEdge = east and PinIsAtEdge(east, south, yardsAcross, cacheSize)
+			marker:SetAlpha(atEdge and 0 or 1)
 			-- The stock rim is unnecessary; the replacement art includes its own.
 			if marker.rim then
 				marker.rim:SetAlpha(0)

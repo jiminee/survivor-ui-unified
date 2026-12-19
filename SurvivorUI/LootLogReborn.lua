@@ -14,6 +14,9 @@ if type(shared) ~= "table" then
 	return
 end
 
+local activeTab, SelectTab
+local pendingFirstLootTabSwitch = false
+
 -- Reborn loot persists only while the same run ID remains active.
 local function CurrentLootRunId()
 	if type(AZS_API_RunId) == "function" then
@@ -37,6 +40,31 @@ local function SyncLootRun()
 		return true
 	end
 	return false
+end
+
+-- Reconcile the saved list before accepting new events. If this run already
+-- has loot (for example after /reload), its first-population switch is spent.
+do
+	local runId = CurrentLootRunId()
+	if runId then
+		SyncLootRun()
+		if table.getn(shared.GetEntries()) > 0 then
+			shared.Settings().lootFirstPopulationRunId = runId
+		end
+	end
+end
+
+local function MaybeSelectLootOnFirstPopulation()
+	local runId = CurrentLootRunId()
+	if not runId then return end
+	local db = shared.Settings()
+	if db.lootFirstPopulationRunId == runId then return end
+	db.lootFirstPopulationRunId = runId
+	if SelectTab then
+		if activeTab ~= "loot" then SelectTab("loot") end
+	else
+		pendingFirstLootTabSwitch = true
+	end
 end
 
 local function AddEventLoot(loot)
@@ -69,6 +97,7 @@ local function AddEventLoot(loot)
 		table.remove(entries)
 	end
 	shared.Draw(true)
+	MaybeSelectLootOnFirstPopulation()
 end
 
 -- AZSLOOT is Reborn's authoritative live drop report. Each event creates its own
@@ -224,7 +253,7 @@ local function SyncTrophyRun()
 	return false
 end
 
-local activeTab = "trophy"
+activeTab = "trophy"
 local DrawTrophies
 local trophyPanelHeight
 local trophyRows = {}
@@ -382,6 +411,31 @@ local function PaintTab(button)
 	end
 end
 
+SelectTab = function(key)
+	if key == "loot" then
+		activeTab = "loot"
+		if trophyScroll then trophyScroll:Hide() end
+		if trophyBar then trophyBar:Hide() end
+		if lootScroll then lootScroll:Show() end
+		if lootBar then lootBar:Show() end
+		if log.title then log.title:Show() end
+		shared.Draw()
+		UpdateLootEmpty()
+	else
+		activeTab = "trophy"
+		if lootScroll then lootScroll:Hide() end
+		if lootBar then lootBar:Hide() end
+		if trophyScroll then trophyScroll:Show() end
+		if trophyBar then trophyBar:Show() end
+		if log.title then log.title:Show() end
+		UpdateLootEmpty()
+		DrawTrophies()
+	end
+	for index = 1, table.getn(tabButtons) do
+		PaintTab(tabButtons[index])
+	end
+end
+
 local function MakeTab(parent, key, label, color, x, width)
 	local button = CreateFrame("Button", nil, parent)
 	button.tabKey, button.tabColor = key, color
@@ -427,28 +481,7 @@ local function MakeTab(parent, key, label, color, x, width)
 		GameTooltip:Hide()
 	end)
 	button:SetScript("OnClick", function()
-		if this.tabKey == "loot" then
-			activeTab = "loot"
-			if trophyScroll then trophyScroll:Hide() end
-			if trophyBar then trophyBar:Hide() end
-			if lootScroll then lootScroll:Show() end
-			if lootBar then lootBar:Show() end
-			if log.title then log.title:Show() end
-			shared.Draw()
-			UpdateLootEmpty()
-		else
-			activeTab = "trophy"
-			if lootScroll then lootScroll:Hide() end
-			if lootBar then lootBar:Hide() end
-			if trophyScroll then trophyScroll:Show() end
-			if trophyBar then trophyBar:Show() end
-			if log.title then log.title:Show() end
-			UpdateLootEmpty()
-			DrawTrophies()
-		end
-		for index = 1, table.getn(tabButtons) do
-			PaintTab(tabButtons[index])
-		end
+		SelectTab(this.tabKey)
 	end)
 	tabButtons[table.getn(tabButtons) + 1] = button
 	PaintTab(button)
@@ -788,6 +821,10 @@ if BuildTrophyView() then
 	UpdateLootEmpty()
 	for index = 1, table.getn(tabButtons) do
 		PaintTab(tabButtons[index])
+	end
+	if pendingFirstLootTabSwitch then
+		pendingFirstLootTabSwitch = false
+		if activeTab ~= "loot" then SelectTab("loot") end
 	end
 	if type(AZS_Fields) == "function" and AZS and AZS.On then
 		AZS.On("AZSTROPHY", function(msg)

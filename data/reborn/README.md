@@ -6,12 +6,12 @@ Reference data used by SurvivorUI for **Azeroth Survivors Reborn**. JSON files a
 
 | Detail | Value |
 |---|---|
-| Game version | 0.8.23 |
-| Snapshot date | December 16, 2026 |
-| Official API content revision | `e48abcf2e461e40b` |
+| Game version | 0.8.24 |
+| Snapshot date | December 18, 2026 |
+| Official API content revision | `4df2cd41ac14a2c2` |
 | API schema | 1 |
 
-The content revision is the `content` value in the official `index.json` manifest. The manifest does not publish a game-version field; 0.8.23 is the game patch associated with this manually confirmed snapshot.
+The content revision is the `content` value in the official `index.json` manifest. The manifest does not publish a game-version field; 0.8.24 is the game patch associated with this manually confirmed snapshot.
 
 ## Official data API
 
@@ -29,29 +29,9 @@ The content revision is the `content` value in the official `index.json` manifes
 | `amulets.json` | 22 | Amulet definitions, eligibility, effects, and growth |
 | `legends.json` | 240 | Legendary data resolved by spell |
 | `caps.json` | 6 | Character stat caps |
-| `set_bonuses.json` | 164 | Equipment set bonuses |
+| `set_bonuses.json` | 166 | Equipment set bonuses and their associated metadata |
 | `zones.json` | 62 | Zone order, difficulty factors, and bosses |
 | `index.json` | — | API manifest, revision, record counts, byte sizes, and fields |
-
-## Translations
-
-The complete set of translated API files included in this snapshot:
-
-| Locale | Records |
-|---|---:|
-| `deDE` | 1,548 |
-| `frFR` | 1,545 |
-| `esES` | 1,558 |
-| `ptBR` | 1,558 |
-| `ruRU` | 1,671 |
-| `itIT` | 1,552 |
-| `plPL` | 1,531 |
-| `trTR` | 1,531 |
-| `jaJP` | 1,673 |
-| `zhCN` | 1,673 |
-| `koKR` | 1,673 |
-
-These files are the game's API translation tables. They are retained as reference data; the addon does not currently load these JSON files directly. They are separate from SurvivorUI's own localization files and translation handling.
 
 ## Generated SurvivorUI Unified Lua files
 
@@ -59,15 +39,19 @@ These files are the game's API translation tables. They are retained as referenc
 |---|---|---|
 | `TalentTreesReborn.lua` | `talents.json` | Static Reborn talent-tree catalogue used by Run History |
 | `SpellsDataReborn.lua` | `spells.json` | Reborn spell names and ranges used by the per-class Range Indicator |
+| `JewelryDataReborn.lua` | `jewelry.json`, `amulets.json`, `legends.json`, `spells.json`, `classes.json` | Reborn jewelry collection catalogue and spell-specific legendary amulet membership |
 
 ### Generation notes
 
 - The talent catalogue groups records by class and tree, preserving stable key, name, icon, zero-based row and column, and maximum rank.
 - The spell catalogue preserves the established selected spell set and its inclusion/exclusion rules. It is not expanded automatically to every non-zero-range API record.
+- The jewelry catalogue keeps Reborn collection data separate from Original. Spell-specific legendary amulet membership is derived from `legends.json`; the broader `legendary` flag in `spells.json` is not treated as an equivalent list.
 - The addon loads the generated Lua files; it does not load the JSON files directly.
-- In 0.8.23, `spells.json` adds Hammer Lightning (Paladin, 28 yd) and Grove Tranquility (Druid, 11.5 yd). Both are included in `SpellsDataReborn.lua`. The corresponding legendary amulet membership is added to `JewelryDataReborn.lua`; its `ClassSpells` total is now 240. `talents.json` is unchanged, so `TalentTreesReborn.lua` does not require regeneration.
-- The 0.8.23 snapshot adds six set-bonus records and publishes the `when` and `conditions` fields on set-bonus records. The reference JSON is updated, but this does not by itself add runtime addon support for those data.
+- In the 0.8.23 snapshot, `spells.json` added Hammer Lightning (Paladin, 28 yd) and Grove Tranquility (Druid, 11.5 yd). Both were included in `SpellsDataReborn.lua`, and the corresponding legendary amulet membership was added to `JewelryDataReborn.lua`. Those source files are unchanged in this 0.8.24 snapshot, so these generated Lua catalogues do not require regeneration for this update.
+- The 0.8.24 snapshot adds two Shaman Mists of Pandaria set-bonus records: `shaman_mop_4` and `shaman_mop_8`. It also publishes three additional fields on set-bonus records: `card_pool`, `copies`, and `growth`. The set-bonus JSON remains reference data; SurvivorUI does not currently load it directly or provide a generated runtime set-bonus catalogue. Updating this JSON does not by itself add runtime set-bonus support.
+- The official API manifest lists eleven locale translation JSON resources under `i18n/`; those files are not part of this repository's selected reference-data snapshot and are not required by the addon.
+- `classes.json`, `spells.json`, `talents.json`, `jewelry.json`, `amulets.json`, `legends.json`, `caps.json`, and `zones.json` are unchanged from the previous snapshot. The set-bonus catalogue and API manifest are updated.
 
 ## Snapshot scope
 
-This repository contains selected official API JSON files, the complete published set of Reborn `i18n` JSON files for this snapshot, and selected SurvivorUI development/reference files. It is not a complete mirror of every file published by the API. The official `index.json` manifest remains authoritative for published file names, counts, sizes, and fields.
+This repository contains the selected official API JSON files used as SurvivorUI reference data. The upstream `index.json` manifest also lists the API's published `i18n` translation resources, but those translation JSON files are intentionally not included in this repository snapshot because SurvivorUI does not load them. The manifest is retained as the official API reference for published file names, counts, sizes, and fields; its file list must not be interpreted as an inventory of files stored in this repository.

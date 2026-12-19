@@ -1,8 +1,8 @@
 # SurvivorUI Unified — Project Progress & Roadmap
 
 **Document created:** November 20, 2026
-**Last updated:** December 16, 2026
-**Project status as of:** December 16, 2026
+**Last updated:** December 18, 2026
+**Project status as of:** December 18, 2026
 **Repository:** https://github.com/jiminee/survivor-ui-unified
 **Current branch:** `main`
 
@@ -735,7 +735,7 @@ Continued the Reborn minimap and nameplate refinement work after the v2.0.0 rele
 - The latest uploaded JewelryDataReborn.lua contains one Swipe (Bear) entry and one Mangle (Bear) entry.
 
 **Integration checks:**
-- Both addon TOCs specify version 3.0.0.
+- Both addon TOCs specify version 3.1.0.
 - The reviewed SurvivorUI TOC includes the new Loot Log and Toasts modules and the expected generated-data and configuration load order.
 - Affixes.lua references SurvivorUI/Art/AffixVolcanic. The local working copy must be checked to confirm both AffixVolcanic.blp and AffixVolcanic.tga are present.
 - The runtime release ZIP should contain LICENSE, SurvivorUI/, and SurvivorPlates/. The data/ reference folder is not required by the runtime addon package.
@@ -751,21 +751,56 @@ Continued the Reborn minimap and nameplate refinement work after the v2.0.0 rele
 - Inspect the user's local working-tree status and diff.
 - Confirm both Volcanic artwork files are present and included in the release package.
 - Complete the remaining targeted in-game checks in Section 7.
-- Prepare the v3.0.0 release notes and package.
+- Prepare the v3.1.0 release notes and package.
 - The user performs all Git operations and publishes releases.
+
+## 4.44 v3.1.0 — Reborn UI Refinements, Combat Meter, Notifications, and Data
+
+**Date:** December 16–18, 2026
+**Release status:** Development candidate; not yet published.
+
+**Changes recorded for this candidate:**
+- Added a dedicated Gameplay category to Reborn Banners and placed it before Other in the category controls.
+- Added the Gameplay category tooltip and Russian/Chinese option localization. The intentionally broad tooltip wording is: “Gameplay-related event banners.”
+- Expanded Reborn banner classification for additional gameplay event types while retaining Other for unrecognized types.
+- Added the Reborn Amplified damage breakdown view to the Damage Meter, using a magenta/pink accent to distinguish it from existing meter views.
+- Refined Reborn Run Tracker middle-row alignment so visible elements are centered as a group, including when individual elements are hidden. Updated the Tracker Live Preview to reflect the same layout behavior.
+- Updated the Reborn reference-data snapshot to game patch 0.8.24 / API content revision 4df2cd41ac14a2c2.
+- Updated reference-data documentation to distinguish selected JSON files stored in the repository from translation resources listed in the upstream API manifest.
+- Both addon TOCs declare version 3.1.0.
+- Retained the known-good SurvivorPlates baseline containing guardian, boss, and rift-boss HP lookup handling after portal transitions. The later fallback-projection experiments for oversized/off-screen Reborn enemy models are not part of this release baseline; they were rolled back after failing to resolve the issue and introducing choppy tracking.
+
+**Data verification:**
+- The current data/reborn folder contains the selected 0.8.24 JSON files and no i18n directory.
+- set_bonuses.json contains 166 records, including shaman_mop_4 and shaman_mop_8, and the fields card_pool, copies, and growth.
+- The upstream index.json still lists eleven i18n/*.json resources. These are API manifest entries only; the corresponding translation files are intentionally excluded from the repository snapshot.
+- The generated spell and jewelry catalogues are documented as unchanged from the preceding snapshot; no regeneration is indicated by the 0.8.24 data changes.
+
+**Review scope and testing:**
+- Source-level checks confirmed the TOC version values and the current Reborn data snapshot metadata and contents described above.
+- The known-good SurvivorPlates source baseline is retained; the later fallback-projection experiment is excluded.
+- Do not claim a complete Original/Reborn regression pass unless the user completes and confirms it.
+- Do not infer that all candidate features have passed full in-game testing solely from source review.
+
+**Follow-up:**
+- Complete targeted in-game checks for the Gameplay banner category, additional banner mappings, Amplified meter view, and Tracker Live Preview/layout.
+- Confirm relevant Russian and Chinese localization entries in the user's local working copy.
+- Inspect the user's local working-tree status and diff; the temporary repository is a deliverable/reference location, not a complete inventory of local changes.
+- Complete package verification using the required archive-root layout: LICENSE, SurvivorUI/, and SurvivorPlates/, with no enclosing versioned directory.
+- The user performs all Git operations and publishes the release.
 
 # 5. Current Local Change Set
 
-The latest confirmed published state of jiminee/survivor-ui-unified is v2.0.1:
+The latest confirmed published state of jiminee/survivor-ui-unified is v3.0.0:
 
-- Commit: 1332831
-- Release tag: v2.0.1
-- Published: December 14, 2026.
-- Release asset: SurvivorUI-Unified-v2.0.1.zip.
+- Commit: 035f0c6
+- Release tag: v3.0.0
+- Published: December 16, 2026.
+- Release asset: SurvivorUI-Unified-v3.0.0.zip.
 
-Sections 4.1–4.42 document development leading through v2.0.1. Section 4.43 records the v3.0.0 candidate work.
+Sections 4.1–4.42 document development leading through v2.0.1. Section 4.43 records the v3.0.0 work, and Section 4.44 records the v3.1.0 development candidate.
 
-The v3.0.0 candidate includes updated Lua source references and the updated /data reference folder supplied through the temporary repository. That temporary repository is a reference dump, not a complete inventory of the user's local working copy. Do not infer that a file is absent locally merely because it is not in the temporary repository.
+The v3.1.0 candidate includes updated Lua source references and the updated /data/reborn 0.8.24 reference snapshot supplied through the temporary repository. That temporary repository is a reference dump, not a complete inventory of the user's local working copy. Do not infer that a file is absent locally merely because it is not in the temporary repository.
 
 The local working-tree state has not yet been inspected. In particular, the Volcanic artwork files must be checked in the local working copy:
 - SurvivorUI/Art/AffixVolcanic.blp
@@ -777,11 +812,11 @@ Before the user's commit or push, inspect git status -sb, review the complete di
 
 The latest confirmed published release is:
 
-- 1332831 — v2.0.1
-- Published December 14, 2026.
-- Release asset: SurvivorUI-Unified-v2.0.1.zip.
+- 035f0c6 — v3.0.0
+- Published December 16, 2026.
+- Release asset: SurvivorUI-Unified-v3.0.0.zip.
 
-The v3.0.0 candidate remains unpublished. The assistant has not modified the unified repository or performed Git operations there.
+The v3.1.0 candidate remains unpublished. The assistant has not modified the unified repository or performed Git operations there.
 
 The user performs all Git operations for the unified repository. The assistant must not write to that repository, commit, push, create tags, or publish releases.
 
@@ -901,6 +936,10 @@ The following checklist tracks remaining work. Items should only be marked compl
 - [ ] Review general UI consistency across both games.
 
 ## G. Testing and Release Preparation
+- [ ] Verify Reborn Gameplay banner classification, category tooltip, and localized options.
+- [ ] Test the Reborn Amplified damage breakdown view and its data population.
+- [ ] Verify Reborn Tracker middle-row group centering with optional elements visible and hidden; confirm Live Preview matches.
+- [ ] Confirm retained SurvivorPlates portal-transition HP lookup behavior remains intact; do not reintroduce the rolled-back fallback-projection experiment.
 - [ ] Verify Original and Reborn spell-per-class catalogues, range pills, class icons, and scroll behavior.
 - [ ] Verify Reborn Character Pane and Jewelry, including class-specific legendary amulets.
 - [ ] Verify Monk, Death Knight, and Demon Hunter cursor artwork at Large, Medium, and Small sizes.
@@ -1073,7 +1112,7 @@ Suggested format:
 ### Milestone — v3.0.0 Reborn Features and Reference Data
 
 **Date:** December 14–16, 2026
-**Commit:** Pending; unpublished development candidate.
+**Release:** Published as v3.0.0 (commit `035f0c6`).
 
 **Changes:**
 - Added Reborn Toasts, Loot Log trophy tracking, event-currency header display, Volcanic affix support, and associated options and import/export settings.

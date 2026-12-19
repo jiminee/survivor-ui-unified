@@ -205,8 +205,15 @@ local rebornKinds = {
 	bossdead = "bannersRebornBoss",
 	adds = "bannersRebornBoss",
 	eggs = "bannersRebornBoss",
+	sweep = "bannersRebornBoss",
 	rift = "bannersRebornRift",
 	curse = "bannersRebornCurse",
+	bomb = "bannersRebornGameplay",
+	perch = "bannersRebornGameplay",
+	objective = "bannersRebornGameplay",
+	tether = "bannersRebornGameplay",
+	wave = "bannersRebornGameplay",
+	ring = "bannersRebornGameplay",
 	magnet = "bannersRebornRunes",
 	rune = "bannersRebornRunes",
 	zone = "bannersRebornRunUpdates",
@@ -220,8 +227,29 @@ local rebornKinds = {
 	revive = "bannersRebornParty",
 }
 
+-- Gameplay includes actionable mechanics and hazard instructions, not ordinary
+-- run announcements. Known examples: bomb, perch, tether, wave, ring, Twilight
+-- Vortex (boss) and Frostfall (objective). Twilight Vortex is from Dragon Soul;
+-- Frostfall is from the Lich King in Icecrown Citadel.
+local function IsRebornGameplayBanner(banner)
+	if not SurvivorUI_IsReborn() or type(banner) ~= "table" then
+		return false
+	end
+	return banner.kind == "bomb"
+		or banner.kind == "perch"
+		or banner.kind == "objective"
+		or banner.kind == "tether"
+		or banner.kind == "wave"
+		or banner.kind == "ring"
+		or (banner.kind == "boss" and banner.name == "Twilight Vortex")
+end
+
 -- Unknown Reborn kinds belong to Other, which is enabled by default.
-local function RebornSetting(kind)
+local function RebornSetting(banner)
+	if IsRebornGameplayBanner(banner) then
+		return "bannersRebornGameplay"
+	end
+	local kind = type(banner) == "table" and banner.kind or banner
 	return rebornKinds[kind] or "bannersRebornOther"
 end
 
@@ -234,13 +262,14 @@ local function HoldTime()
 end
 
 -- Check whether the active game's own saved settings allow this category.
-local function Allowed(kind)
+local function Allowed(banner)
 	-- Reborn has a separate category set; never reuse original-game settings.
 	if SurvivorUI_IsReborn() then
-		return DB()[RebornSetting(kind)] ~= false
+		return DB()[RebornSetting(banner)] ~= false
 	end
 
-	-- Preserve the original game's category mapping and allow-by-default fallback.
+	-- Original banners retain their existing kind-based category mapping.
+	local kind = type(banner) == "table" and banner.kind or banner
 	local setting = nil
 	if kind == "boss" or kind == "finalboss" or kind == "bossdown" then
 		setting = "bannersBoss"
@@ -259,7 +288,11 @@ local function Allowed(kind)
 end
 
 -- Choose a readable text color for the banner category.
-local function BannerColor(kind, bossStyle)
+local function BannerColor(kind, bossStyle, gameplayBanner)
+	-- Gameplay instruction banners use the warm-rose category color.
+	if gameplayBanner then
+		return 1, 0.360784, 0.541176
+	end
 	-- The game marks any banner it considers large/red with banner.boss.
 	-- Respect that flag even when the event kind is something like "cache".
 	if bossStyle == true or kind == "boss" or kind == "finalboss" or kind == "bossdown"
@@ -505,7 +538,7 @@ local function ShowBanner(banner)
 	end
 
 	if not Enabled() then return end
-	if not Allowed(banner.kind) then return end
+	if not Allowed(banner) then return end
 
 	local message = banner.text
 	if not message or message == "" then
@@ -549,7 +582,8 @@ local function ShowBanner(banner)
 	local frame, index = ChooseFrame()
 	-- Refresh the font and size before reusing a frame for this new message.
 	ApplyBannerTextSize(frame)
-	local r, g, b = BannerColor(banner.kind, banner.boss)
+	local r, g, b = BannerColor(banner.kind, banner.boss,
+		IsRebornGameplayBanner(banner))
 	frame.label:SetText(message)
 	frame.label:SetTextColor(r, g, b)
 	LayoutFrame(frame, index)

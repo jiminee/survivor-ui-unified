@@ -287,6 +287,10 @@ SurvivorUI_WORDS.zh = {
 
 	-- The damage meter and its windows (Meter.lua, MeterWindows.lua).
 	["Party Damage"] = "队伍伤害",
+	["Amplified"] = "增伤",
+	["Damage Amplified"] = "增伤统计",
+	["No amplifier yet."] = "暂无增伤来源。",
+	["What your effects that make enemies take more damage, and your hit buffs, added to your hits. It is part of the Damage tab's rows, not added to them."] = "显示你的易伤效果和命中增益为攻击额外增加的伤害。这些数值已包含在“伤害”页的各行中，不会再次叠加。",
 	["NOW"] = "当前",
 	["TOTAL"] = "总计",
 	["a second over the last {1} seconds"] = "最近{1}秒内的每秒数值",
@@ -1345,9 +1349,6 @@ SurvivorUI_WORDS.zh = {
 	["Achievement unlocked!"] = "成就已解锁！",
 	["A cache has been discovered!"] = "发现了一个宝箱！",
 	["A party member has been revived!"] = "队友已复活！",
-	["Dragonflayer Lord approaches!"] = "龙鞭领主正在逼近！",
-	["Proto-Drake claims its lair once more!"] = "始祖龙再次占据了巢穴！",
-	["Prince Keleseth enters the battlefield!"] = "凯雷塞斯王子进入战场！",
 	["A rift has opened!"] = "一道裂隙出现了！",
 	["A cursed chest has appeared!"] = "诅咒宝箱出现了！",
 	["A restoration rune has appeared!"] = "恢复符文出现了！",

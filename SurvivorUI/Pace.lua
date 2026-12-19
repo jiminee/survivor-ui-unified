@@ -900,10 +900,15 @@ watcher:SetScript("OnUpdate", function()
 		return
 	end
 	watchWait = 0
-	if Settings().pace and Running() then
+	local shouldShow = Settings().pace and Running()
+	local wasShown = frame:IsShown()
+	if shouldShow then
 		frame:Show()
 	else
 		frame:Hide()
+	end
+	if wasShown ~= frame:IsShown() and SurvivorUI_LayoutTrackerMiddle then
+		SurvivorUI_LayoutTrackerMiddle()
 	end
 end)
 

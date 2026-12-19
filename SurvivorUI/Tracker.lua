@@ -218,6 +218,19 @@ end)
 head.coin:SetScript("OnLeave", function() GameTooltip:Hide() end)
 head.coin:Hide()
 
+-- Center the visible middle-row elements as one group. Hidden side elements
+-- take no space, so the clock recenters when either feature is unavailable.
+function SurvivorUI_LayoutTrackerMiddle()
+	if not head.clockY then
+		return
+	end
+	local left = head.coin:IsShown() and (COIN_SIZE + 8) or 0
+	local pace = getglobal("SurvivorUIPace")
+	local right = pace and pace:IsShown() and 28 or 0
+	head.clock:ClearAllPoints()
+	head.clock:SetPoint("TOP", head, "TOP", (left - right) / 2, head.clockY)
+end
+
 -- While the cache can be paid the coin shines: a gold glow breathes behind
 -- it and it brightens with the glow, a spark twinkles on its rim now and
 -- then, and the moment the gold is first enough, a burst: the glow and the
@@ -1413,10 +1426,12 @@ local function Draw(game, phase)
 	else
 		head.clock:SetTextColor(1, 1, 1)
 	end
-	-- Keep the original middle-row clock position. The coin remains
-	-- anchored beside this clock, exactly as in the previous layout.
+	-- The clock is offset only as needed to center the visible middle-row
+	-- group (coin, clock and kill-pace orb) on the tracker.
 	head.clock:SetJustifyH("CENTER")
-	y = Put(head.clock, y - 1, 24)
+	head.clockY = y - 1
+	y = Put(head.clock, head.clockY, 24)
+	SurvivorUI_LayoutTrackerMiddle()
 	-- Reborn's additional run timer occupies the first row.
 	if reborn then
 		local target = not endless and Num(game.target) or 0
@@ -1464,6 +1479,7 @@ local function Draw(game, phase)
 		coin.pays = nil
 		coin:Hide()
 	end
+	SurvivorUI_LayoutTrackerMiddle()
 	-- Reborn's first row: zone at left, miniboss count, then run timer.
 	-- The original middle-row clock and coin are not involved here.
 	if reborn then

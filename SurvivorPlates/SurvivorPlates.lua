@@ -210,6 +210,9 @@ end
 -- supplies bosses and guardians through their dedicated getters, while its
 -- world anchors identify visible elites, guardians and bosses exactly.
 local liveKind = {}
+local liveGuardiansById, liveGuardiansByName = {}, {}
+local liveBossesById, liveBossesByName = {}, {}
+local liveRiftBossesById, liveRiftBossesByName = {}, {}
 local liveRefreshAt = -1
 local kindsVersion = 0
 
@@ -256,6 +259,9 @@ local function RefreshLiveKinds()
 	end
 	liveRefreshAt = now
 	local found = {}
+	local guardiansById, guardiansByName = {}, {}
+	local bossesById, bossesByName = {}, {}
+	local riftBossesById, riftBossesByName = {}, {}
 	local reborn = IsReborn()
 
 	if reborn then
@@ -269,6 +275,18 @@ local function RefreshLiveKinds()
 				local kind = Field(unit, "kind", 1)
 				if kind == "rift" then
 					AddLiveKind(found, name, "rift")
+					local id = Field(unit, "id", 2)
+					if id ~= nil then
+						riftBossesById[tostring(id)] = unit
+					end
+					if name then
+						local matches = riftBossesByName[name]
+						if not matches then
+							riftBossesByName[name] = { unit }
+							else
+							table.insert(matches, unit)
+						end
+					end
 				end
 			end
 		end
@@ -277,8 +295,21 @@ local function RefreshLiveKinds()
 			if ok and type(bosses) == "table" then
 				for index = 1, table.getn(bosses) do
 					local boss = bosses[index]
-					local isFinal = boss.final == true or boss.final == 1
-					AddLiveKind(found, boss.name, isFinal and "final" or "boss")
+					if type(boss) == "table" then
+						local kind = (boss.final == true or boss.final == 1) and "final" or "boss"
+						AddLiveKind(found, boss.name, kind)
+						if boss.id ~= nil then
+							bossesById[tostring(boss.id)] = boss
+						end
+						if boss.name then
+							local matches = bossesByName[boss.name]
+							if not matches then
+								bossesByName[boss.name] = { boss }
+							else
+								table.insert(matches, boss)
+							end
+						end
+					end
 				end
 			end
 		end
@@ -286,10 +317,27 @@ local function RefreshLiveKinds()
 			local ok, guardians = pcall(AZS_GetGuardians)
 			if ok and type(guardians) == "table" then
 				for index = 1, table.getn(guardians) do
-					AddLiveKind(found, guardians[index].name, "guardian")
+					local guardian = guardians[index]
+					if type(guardian) == "table" then
+						AddLiveKind(found, guardian.name, "guardian")
+						if guardian.id ~= nil then
+							guardiansById[tostring(guardian.id)] = guardian
+						end
+						if guardian.name then
+							local matches = guardiansByName[guardian.name]
+							if not matches then
+								guardiansByName[guardian.name] = { guardian }
+							else
+								table.insert(matches, guardian)
+							end
+						end
+					end
 				end
 			end
 		end
+		liveGuardiansById, liveGuardiansByName = guardiansById, guardiansByName
+		liveBossesById, liveBossesByName = bossesById, bossesByName
+		liveRiftBossesById, liveRiftBossesByName = riftBossesById, riftBossesByName
 	else
 		-- Original's AZS_UNITS is the complete live special-enemy list:
 		-- { kind, id, name, hp, hpm, state }. No zone/name catalog is needed.
@@ -1204,6 +1252,114 @@ local function FriendKind(name)
 	return "pet"
 end
 
+-- Reborn Guardian health comes from the dedicated live API, not the
+-- native nameplate StatusBar (which can be reset when pooled plates return).
+-- Prefer the anchor's unit ID; use a name only when it identifies one Guardian.
+local function RebornGuardianHealth(overlay)
+	if not IsReborn() or overlay.kind ~= "guardian" then
+		return nil
+	end
+
+	local guardian
+	if overlay.unit and overlay.claimName == overlay.lastName then
+		guardian = liveGuardiansById[tostring(overlay.unit)]
+		if guardian and guardian.name ~= overlay.lastName then
+			guardian = nil
+		end
+	end
+
+	if not guardian then
+		local matches = liveGuardiansByName[overlay.lastName]
+		if matches and table.getn(matches) == 1 then
+			guardian = matches[1]
+		end
+	end
+
+	if guardian then
+		local hp, hpm = tonumber(guardian.hp), tonumber(guardian.hpm)
+		if hp and hpm and hpm > 0 then
+			return hp, hpm
+		end
+	end
+	return nil
+end
+
+-- Reborn Rift Boss health comes directly from its live AZS_UNITS record.
+-- Match the world anchor's unit ID first; use a name only when unique.
+local function RebornRiftBossHealth(overlay)
+	if not IsReborn() or overlay.kind ~= "rift" then
+		return nil
+	end
+
+	local unit
+	if overlay.unit and overlay.claimName == overlay.lastName then
+		unit = liveRiftBossesById[tostring(overlay.unit)]
+		if unit and Field(unit, "name", 3) ~= overlay.lastName then
+			unit = nil
+		end
+	end
+
+	if not unit then
+		local matches = liveRiftBossesByName[overlay.lastName]
+		if matches and table.getn(matches) == 1 then
+			unit = matches[1]
+		end
+	end
+
+	if unit then
+		local hp, hpm = tonumber(Field(unit, "hp", 4)), tonumber(Field(unit, "hpm", 5))
+		if hp and hpm and hpm > 0 then
+			return hp, hpm
+		end
+	end
+	return nil
+end
+
+local function RebornBossHealth(overlay)
+	if not IsReborn() or (overlay.kind ~= "boss" and overlay.kind ~= "final") then
+		return nil
+	end
+
+	local function MatchesKind(boss)
+		local kind = (boss.final == true or boss.final == 1) and "final" or "boss"
+		return kind == overlay.kind
+	end
+
+	local boss
+	if overlay.unit and overlay.claimName == overlay.lastName then
+		boss = liveBossesById[tostring(overlay.unit)]
+		if boss and (boss.name ~= overlay.lastName or not MatchesKind(boss)) then
+			boss = nil
+		end
+	end
+
+	if not boss then
+		local matches = liveBossesByName[overlay.lastName]
+		local match
+		if matches then
+			for index = 1, table.getn(matches) do
+				local candidate = matches[index]
+				if MatchesKind(candidate) then
+					if match then
+						match = nil
+						break
+					end
+					match = candidate
+				end
+			end
+		end
+		boss = match
+	end
+
+	if boss then
+		local hp, hpm = tonumber(boss.hp), tonumber(boss.hpm)
+		if hp and hpm and hpm > 0 then
+			return hp, hpm
+		end
+	end
+	return nil
+end
+
 local function Update(overlay, settings, hasTarget, now)
 	local stock = overlay.stock
 
@@ -1300,7 +1456,19 @@ local function Update(overlay, settings, hasTarget, now)
 	end
 
 	local share = 0
-	if low and high and high > low then
+	local health, maximum
+	if reborn then
+		if kind == "guardian" then
+			health, maximum = RebornGuardianHealth(overlay)
+		elseif kind == "rift" then
+			health, maximum = RebornRiftBossHealth(overlay)
+		elseif kind == "boss" or kind == "final" then
+			health, maximum = RebornBossHealth(overlay)
+		end
+	end
+	if health and maximum and maximum > 0 then
+		share = math.max(0, math.min(1, health / maximum))
+	elseif low and high and high > low then
 		share = math.max(0, math.min(1, (stock.health:GetValue() - low) / (high - low)))
 	end
 	local across = math.floor(share * overlay.width * 2 + 0.5) / 2
