@@ -1092,6 +1092,23 @@ function SurvivorUI_CardsShown()
 	return SurvivorUIDB.cardsShow
 end
 
+-- How SurvivorUI appears while the game's cards are being chosen.
+-- "hide" retains the per-piece choices; "dim" fades every piece uniformly.
+local CARD_DIM_ALPHA = 0.75
+
+function SurvivorUI_CardsMode()
+	return SurvivorUIDB and SurvivorUIDB.cardsMode == "dim" and "dim" or "hide"
+end
+
+function SurvivorUI_SetCardsMode(mode)
+	if mode ~= "hide" and mode ~= "dim" then
+		return
+	end
+	SurvivorUIDB = SurvivorUIDB or {}
+	SurvivorUIDB.cardsMode = mode
+	SurvivorUI_RefreshCards()
+end
+
 local function ShownOverCards(handle)
 	local name = string.gsub(handle.name or "", " %d+$", "")
 	-- A piece hung on another goes with it (the guardians' list, the tracker).
@@ -1200,7 +1217,7 @@ function SurvivorUI_PlaceOverCards()
 		local piece = handle.mover or handle.frame
 		local name = piece and piece.GetName and piece:GetName()
 		local clear = piece and ClearOfCards(handle.frame or piece)
-		local selected = ShownOverCards(handle)
+		local selected = SurvivorUI_CardsMode() == "hide" and ShownOverCards(handle)
 		local shown = clear and selected
 		if clear ~= nil then
 			handle.underCards = not shown
@@ -1223,7 +1240,7 @@ function SurvivorUI_PlaceOverCards()
 			end
 		end
 	end
-	local tips = AnyShown()
+	local tips = SurvivorUI_CardsMode() == "hide" and AnyShown() or false
 	for index = 1, table.getn(OVER_TIPS) do
 		if getglobal(OVER_TIPS[index]) then
 			KeepOver(OVER_TIPS[index], tips)
@@ -1243,7 +1260,7 @@ local function FadeAlong(handle, step)
 		if step == "read" then
 			handle.fadesWithFrom[each] = frames[each]:GetAlpha()
 		elseif step == "out" then
-			frames[each]:SetAlpha(0)
+			frames[each]:SetAlpha((handle.fadesWithFrom[each] or 1) * (SurvivorUI_CardsMode() == "dim" and CARD_DIM_ALPHA or 0))
 		else
 			frames[each]:SetAlpha(handle.fadesWithFrom[each] or 1)
 		end
@@ -1299,7 +1316,10 @@ local function FadeUnderCards(out)
 			FadeAlong(handle, "read")
 			table.insert(fading, handle)
 
-		elseif not out and handle.fadedFrom then
+		elseif handle.fadedFrom and (not out or not handle.underCards) then
+			-- The native card frame can become measurable after the phase
+			-- changes to choosing. If this piece was faded by the fallback
+			-- rectangle but is clear of the real cards now, restore it at once.
 			local saved = handle.fadedObjectsFrom
 
 			if saved then
@@ -1322,8 +1342,9 @@ local function FadeUnderCards(out)
 		local handle = fading[index]
 		local saved = handle.fadedObjectsFrom
 
+		local factor = SurvivorUI_CardsMode() == "dim" and CARD_DIM_ALPHA or 0
 		for each = 1, table.getn(saved) do
-			saved[each].object:SetAlpha(0)
+			saved[each].object:SetAlpha(saved[each].alpha * factor)
 		end
 
 		FadeAlong(handle, "out")

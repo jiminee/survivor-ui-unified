@@ -1011,6 +1011,10 @@ SurvivorUI_OPTION_WORDS.zh = {
 
 	-- Nameplates.
 	["Survivor Plates puts a plate over the enemies near your hero and over your friends, each kind in its color."] = "Survivor Plates 在你的英雄附近的敌人和你的队友头上显示姓名板，每种用自己的颜色。",
+	["Custom nameplates for enemies and friends. Off: none unless The game's is on."] = "为敌人和友方单位显示自定义姓名板。关闭后不显示任何姓名板，除非开启“游戏自带”。",
+	["Choose Survivor Plates for custom nameplates, The game's for native nameplates, or turn both off for none."] = "选择 Survivor Plates 显示自定义姓名板，选择“游戏自带”显示原生姓名板，或关闭两者以隐藏所有姓名板。",
+	["Survivor Plates styles the enemies' and friends' nameplates. Turn it off to restore the game's native nameplates and hand all control back to the game."] = "Survivor Plates 会自定义敌人和友方单位的姓名板。关闭后将恢复游戏原生姓名板，并把所有控制权交还给游戏。",
+	["Native nameplates"] = "游戏原生姓名板",
 	["Survivor Plates is not installed. It comes in the same download as Survivor UI."] = "Survivor Plates 未安装。它和 Survivor UI 在同一个下载包里。",
 	["Kobold Vermin"] = "狗头人寄生虫",
 	["Rank and file"] = "杂兵",
@@ -1234,9 +1238,12 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Shift"] = "Shift",
 	["The key held to see the grid and drag the pieces while you play. Another one, or none (Move UI only), when Alt is your push to talk."] = "游戏时按住此键可看到网格并拖动组件。如果 Alt 是你的按键说话键，可以换成别的键，或不使用（只用移动界面）。",
 	["While choosing cards"] = "选择卡牌时",
-	["Hide everything while choosing cards"] = "选择卡牌时隐藏所有内容",
-	["a level's cards and a new piece of jewelry: on a small screen they are large, and the pieces stood on them. Untick it for everything as before, or tick below only what you want over them."] = "升级的卡牌和新首饰：在小屏幕上它们很大，组件会挡住它们。取消勾选则一切照旧，或在下方只勾选你想显示在其上方的。",
-	["A piece ticked stays lit over the game's dark veil and takes its clicks there, with its tooltips. In the cards' part of the screen (the action bar, the player frame) it fades out all the same, so nothing covers a card."] = "勾选的组件会在游戏的暗幕上保持亮起，可以点击，也有鼠标提示。在屏幕上卡牌所在的区域（动作条、玩家框体），它仍会淡出，所以不会挡住卡牌。",
+	["Presentation"] = "显示方式",
+	["Hide"] = "隐藏",
+	["Dim"] = "调暗",
+	["Components to keep visible"] = "保持可见的组件",
+	["These components stay visible above the game's card-selection veil. This section is available only with Hide."] = "这些组件会显示在游戏的选卡暗幕上方。此部分仅在选择“隐藏”时可用。",
+	["When Hide is selected, checked components stay visible above the game's card-selection veil and retain their clicks and tooltips. Components in the cards' area still fade out so they don't cover a card."] = "选择“隐藏”时，勾选的组件会显示在游戏的选卡暗幕上方，并保留点击和鼠标提示。在卡牌所在区域的组件仍会淡出，以免遮挡卡牌。",
 	["Boss bars and guardians"] = "首领血条与守护者",
 	["Reset"] = "重置",
 	["Every piece back in place"] = "所有组件回到原位",
@@ -1368,7 +1375,7 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Rift: off"] = "裂隙：关闭",
 	["Caches, boss chests and cursed chests on the minimap."] = "在小地图上显示宝箱、首领宝箱和诅咒宝箱。",
 	["Show the Downed Player marker on the minimap when a party member is downed."] = "队伍成员倒地时，在小地图上显示倒地玩家标记。",
-	["Rift crystals, sealed and open portals, and Goblin Treasury markers on the minimap."] = "在小地图上显示裂隙水晶、已封闭和已开启的传送门，以及哥布林宝库标记。",
+	["Rift crystals, sealed and open portals, Boss portals, and Goblin Treasury markers on the minimap."] = "在小地图上显示裂隙水晶、已封闭和已开启的传送门、首领传送门，以及哥布林宝库标记。",
 	["for friends down, caches, bosses, elites and awake guardians out of sight: an arrow on a ring round you toward the nearest few, with how far"] = "对于视野外倒地的队友、宝箱、首领、精英和已苏醒的守护者：在你周围的环形边缘显示箭头，指向最近的目标并标示距离。",
 
 	-- Reborn-only Achievement and Trophy toast options.

@@ -616,6 +616,7 @@ local REBORN_PIN_ART = {
 	riftCrystal = ART.."RebornPinRiftCrystal",
 	portalSealed = ART.."RebornPinPortalSealed",
 	portalOpen = ART.."RebornPinPortalOpen",
+	bossPortal = ART.."RebornPinBossPortal",
 	vault = ART.."RebornPinVault",
 	downed = ART.."RebornPinDowned",
 }
@@ -755,6 +756,8 @@ local function RefreshGameOwnedPins()
 			path = REBORN_PIN_ART.riftCrystal
 		elseif kind == "o" then
 			path = REBORN_PIN_ART.portalOpen
+		elseif kind == "w" then
+			path = REBORN_PIN_ART.bossPortal
 		elseif kind == "v" then
 			path = REBORN_PIN_ART.vault
 		elseif kind then

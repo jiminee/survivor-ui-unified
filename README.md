@@ -44,7 +44,7 @@ Existing functionality has been maintained and expanded with additional interfac
 
 ### Azeroth Survivors Reborn
 
-Reborn integration introduces edition-aware functionality and adaptations for the Reborn API, including Reborn-specific combat information, notification categories, tracker refinements, and updated 0.8.24 reference data.
+Reborn integration introduces edition-aware functionality and adaptations for the Reborn API, including Reborn-specific combat information, notification categories, tracker refinements, and updated 0.8.25 reference data.
 
 This includes:
 

@@ -2231,6 +2231,7 @@ end
 -- The character pane's coming and going, watched.
 local paneWatch = CreateFrame("Frame")
 local paneShown = false
+local paneUnit
 local paneElapsed = 0
 paneWatch:SetScript("OnUpdate", function()
 	paneElapsed = paneElapsed + arg1
@@ -2247,35 +2248,34 @@ paneWatch:SetScript("OnUpdate", function()
 			docked = false
 			panel:Hide()
 		end
-		paneShown = nil
-		return
-	elseif paneButton and not paneButton:IsShown() then
-		paneButton:Show()
-	end
-	-- Off as a whole: no button, no collection.
-	if not Enabled() then
-		if paneButton and paneButton:IsShown() then
-			paneButton:Hide()
-		end
-		if panel:IsShown() then
-			docked = false
-			panel:Hide()
-		end
-		paneShown = nil
+		paneShown, paneUnit = nil, nil
 		return
 	elseif paneButton and not paneButton:IsShown() then
 		paneButton:Show()
 	end
 	local characterPane = CharacterPane()
 	local shown = characterPane and characterPane:IsVisible() and true or false
-	if shown == paneShown then
+	-- AZSInspect.unit is "player" for your own pane and "partyN" when
+	-- inspecting a teammate. Track it as well as visibility: the native pane
+	-- stays open when AZS_InspectUnit switches between those units.
+	local unit = shown and REBORN and characterPane.unit or nil
+	if shown == paneShown and unit == paneUnit then
 		return
 	end
-	paneShown = shown
+	paneShown, paneUnit = shown, unit
 	if paneButton then
 		paneButton:Refresh()
 	end
 	if not WithPane() then
+		return
+	end
+	if shown and REBORN and not (unit and UnitIsUnit(unit, "player")) then
+		-- Never auto-open the personal collection beside somebody else's pane.
+		-- If it was docked to our own pane, put it away until we return to ours.
+		if docked then
+			docked = false
+			panel:Hide()
+		end
 		return
 	end
 	if shown and not panel:IsShown() then

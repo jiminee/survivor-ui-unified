@@ -971,7 +971,7 @@ end
 -- A check: a square with a mark in the page's color when on (it reads in any
 -- color, a priest's white too), and its label; a note in grey beside it, or
 -- under it when it does not fit.
-local function Check(page, label, isOn, toggle, note)
+local function Check(page, label, isOn, toggle, note, enabled)
 	local check = CreateFrame("Button", nil, page)
 	check:SetWidth(PAGE_WIDTH)
 	check:SetHeight(ROW)
@@ -1007,13 +1007,17 @@ local function Check(page, label, isOn, toggle, note)
 	end
 
 	check:SetScript("OnClick", function()
-		toggle()
-		RefreshAll()
+		if not enabled or enabled() then
+			toggle()
+			RefreshAll()
+		end
 	end)
-	check:SetScript("OnEnter", function() this.hot = true this:Refresh() end)
+	check:SetScript("OnEnter", function() if not enabled or enabled() then this.hot = true end this:Refresh() end)
 	check:SetScript("OnLeave", function() this.hot = nil this:Refresh() end)
 	function check:Refresh()
 		local on = isOn()
+		local active = not enabled or enabled()
+		self:EnableMouse(active)
 		if on then
 			self.edge:SetVertexColor(color[1], color[2], color[3], 1)
 			self.mark:SetVertexColor(color[1], color[2], color[3], 1)
@@ -1021,7 +1025,11 @@ local function Check(page, label, isOn, toggle, note)
 			self.edge:SetVertexColor(0.3, 0.3, 0.35, 1)
 			self.mark:SetVertexColor(1, 1, 1, 0)
 		end
-		if self.hot then
+		if not active then
+			self.edge:SetVertexColor(0.22, 0.22, 0.25, 1)
+			self.mark:SetVertexColor(1, 1, 1, on and 0.25 or 0)
+			self.label:SetTextColor(MUTED[1], MUTED[2], MUTED[3])
+		elseif self.hot then
 			self.label:SetTextColor(1, 1, 1)
 		elseif on then
 			self.label:SetTextColor(TEXT[1], TEXT[2], TEXT[3])
@@ -2300,6 +2308,36 @@ local function PlatesOn()
 	return PlatesThere() and not (SurvivorPlatesDB and SurvivorPlatesDB.hidden)
 end
 
+-- The two choices are mutually exclusive: turning custom plates on
+-- switches the native option off; turning custom plates off switches the
+-- native option on, just as Steed / Dash does.
+local function TogglePlates()
+	local customOn = not PlatesOn()
+	local nativeOn = not customOn
+	if nativeOn then
+		DB().noGameNameplates = nil
+	else
+		DB().noGameNameplates = true
+	end
+	-- Change both modes together. Applying an intermediate neither-on state
+	-- can disable the native options during a repeated custom/native handoff.
+	if SurvivorPlates_SetModes then
+		SurvivorPlates_SetModes(customOn, nativeOn)
+	end
+end
+
+-- The game's checkbox can hand off from custom plates too. Change both modes
+-- together instead of toggling /splates none, which only changes the custom
+-- setting and can leave the native visibility state disabled.
+local function TogglePlatesToGame()
+	DB().noGameNameplates = nil
+	if SurvivorPlates_SetModes then
+		SurvivorPlates_SetModes(false, true)
+	else
+		Plates("none")
+	end
+end
+
 -- The parts the game has its own of, the Default: its HUD's part, its name,
 -- and what else of SurvivorUI's keeps it away (the run tracker's boss health).
 local GAME = {
@@ -2314,7 +2352,21 @@ local GAME = {
 	revive = { key = "noGameRevive", hud = "revive", name = "revive bar" },
 	-- Reborn only: its Divine Steed / Dash has a native button too.
 	dash = { key = "noGameDash", hud = "dash", name = "Steed / Dash" },
+	plates = { key = "noGameNameplates", hud = "plates", name = "nameplates" },
 }
+
+-- Nameplates use the same native-option handling as the other modules.
+-- The game's setting restores native plates; unticked with SurvivorPlates
+-- also off, neither native nor custom plates are shown.
+SurvivorUI_GameHud = SurvivorUI_GameHud or {}
+SurvivorUI_GameHud.plates = function()
+	if SurvivorPlates_SetNativeShown then
+		SurvivorPlates_SetNativeShown(not DB().noGameNameplates)
+	end
+end
+if SurvivorPlates_SetNativeShown then
+	SurvivorPlates_SetNativeShown(not DB().noGameNameplates)
+end
 
 -- Original only: Banners uses the same native-option handling as the other
 -- modules with a "The game's" checkbox.
@@ -2473,7 +2525,7 @@ local function ModuleCheck(page, x, y, item)
 	table.insert(widgets, check)
 	side.Index(page, label, tip, y, ROW)
 	if game then
-		GameTick(page, x + PAGE_WIDTH / 2 - 92, y, 86, "The game's", game, isOn, toggle)
+		GameTick(page, x + PAGE_WIDTH / 2 - 92, y, 86, "The game's", game, isOn, item[8] or toggle)
 	end
 end
 
@@ -2568,8 +2620,9 @@ local MODULES = {
 			"The minimap square, its buttons tidied.", true },
 		{ "White outline", OnUnlessOff("hover"), Call("SurvivorUI_ToggleHover"),
 			"Around the frame or button the mouse is on." },
-		{ "Nameplates", PlatesOn, function() Plates("none") end,
-			"Survivor Plates: a plate over the enemies near you, set in the Nameplates tab.", nil, PlatesThere },
+		{ "Nameplates", PlatesOn, TogglePlates,
+			"Custom nameplates for enemies and friends. Off: none unless The game's is on.", nil, PlatesThere, GAME.plates,
+			TogglePlatesToGame },
 	} },
 }
 
@@ -2597,7 +2650,7 @@ if SurvivorUI_IsReborn() then
 	-- and all other Combat options untouched.
 	for _, group in ipairs(MODULES) do
 		if group[1] == "Combat" then
-			for i = #group[2], 1, -1 do
+			for i = table.getn(group[2]), 1, -1 do
 				local item = group[2][i]
 				if item[1] == "Soul shards" or item[1] == "Lightwell" then
 					table.remove(group[2], i)
@@ -3637,7 +3690,7 @@ function Kit.Head(page, spec)
 			x = x + math.ceil(note:GetStringWidth()) + 16
 		end
 		if spec.game then
-			GameTick(page, x, y, 120, "The game's", spec.game, spec.isOn, spec.toggle)
+			GameTick(page, x, y, 120, "The game's", spec.game, spec.isOn, spec.gameToggle or spec.toggle)
 		end
 		if spec.piece or spec.back then
 			local back = Kit.Quiet(page, "Back to its place", 140, spec.back or function()
@@ -10002,7 +10055,7 @@ do
 		table.insert(pinOptions, { "Party", OnUnlessOff("pinParty"), Flip("pinParty"),
 			"Show the Downed Player marker on the minimap when a party member is downed.", usable = Needs.Pins })
 		table.insert(pinOptions, { "Rift", OnUnlessOff("pinRift"), Flip("pinRift"),
-			"Rift crystals, sealed and open portals, and Goblin Treasury markers on the minimap.", usable = Needs.Pins })
+			"Rift crystals, sealed and open portals, Boss portals, and Goblin Treasury markers on the minimap.", usable = Needs.Pins })
 	end
 	Kit.Chips(tab, pinOptions)
 	Needs.Chips(7)
@@ -12625,12 +12678,13 @@ end
 
 do
 	local tab = pages.plates
-	local line = "Survivor Plates puts a plate over the enemies near your hero and over your friends, each kind in its color."
+	local line = "Choose Survivor Plates for custom nameplates, The game's for native nameplates, or turn both off for none."
 	if not PlatesThere() then
 		Kit.Head(tab, { line = line })
 		Note(tab, "Survivor Plates is not installed. It comes in the same download as Survivor UI.")
 	else
-		Kit.Head(tab, { line = line, isOn = PlatesOn, toggle = function() Plates("none") end })
+		Kit.Head(tab, { line = line, isOn = PlatesOn, toggle = TogglePlates,
+			game = GAME.plates, gameToggle = TogglePlatesToGame })
 
 		local function Look(kind)
 			return SurvivorPlates_Look and SurvivorPlates_Look(kind)
@@ -12806,7 +12860,7 @@ do
 		function Paint.Plates(self)
 			self:Begin()
 			if not PlatesOn() then
-				self:Word(SurvivorUI_FONT, 11 + FONT_BUMP, "OUTLINE", MUTED[1], MUTED[2], MUTED[3], "No nameplates"):SetPoint("CENTER", self, "CENTER", 0, 0)
+				self:Word(SurvivorUI_FONT, 11 + FONT_BUMP, "OUTLINE", MUTED[1], MUTED[2], MUTED[3], "Native nameplates"):SetPoint("CENTER", self, "CENTER", 0, 0)
 				return
 			end
 			if not (Look("normal") and SurvivorPlates_Shown) then
@@ -13913,12 +13967,16 @@ do
 				or SurvivorUI_OTF("Now: {1}, {2} yd.", chosen, yards)
 		end
 		local longest = name and yards and SurvivorUI_OTF("{1}, {2} yd", SP.Native(name), yards)
-		if chosen then
+		if chosen and why == "missing" then
 			if short then
 				return SurvivorUI_OTF("Your choice for {1}, {2}, isn't in your build yet: the longest.", className, chosen)
 			end
 			return longest and SurvivorUI_OTF("{1} isn't in your build yet: the longest, {2}.", chosen, longest)
 				or SurvivorUI_OTF("{1} isn't in your build yet: the longest.", chosen)
+		end
+		if chosen then
+			return short and SurvivorUI_OTF("Your choice for {1}: {2}, while it is in your build.", className, chosen)
+				or SurvivorUI_OTF("In a run: {1} while it is in your build, the longest till then.", chosen)
 		end
 		if short then
 			return SurvivorUI_OT("The longest of your build.")
@@ -14358,26 +14416,25 @@ Inline(page, "Held to move", {
 }, function() return SurvivorUI_MoveKey and SurvivorUI_MoveKey() or "alt" end,
 	function(value) DB().moveKey = value end)
 Note(page, "The key held to see the grid and drag the pieces while you play. Another one, or none (Move UI only), when Alt is your push to talk.")
--- What stays over the cards (Mover.lua): nothing at first, the pieces ticked
--- once the switch on top is off.
+-- Dim is the new-install default; Hide retains the existing per-piece choices.
 Subheader(page, "While choosing cards")
-Check(page, "Hide everything while choosing cards", function() return next(SurvivorUI_CardsShown()) == nil end, function()
-	local shown = SurvivorUI_CardsShown()
-	local hide = next(shown) ~= nil
-	for index = 1, table.getn(SurvivorUI_CARD_PIECES) do
-		shown[SurvivorUI_CARD_PIECES[index].key] = (not hide) or nil
-	end
-	SurvivorUI_RefreshCards()
-end, "a level's cards and a new piece of jewelry: on a small screen they are large, and the pieces stood on them. Untick it for everything as before, or tick below only what you want over them.")
+Inline(page, "Presentation", {
+	{ "hide", "Hide" },
+	{ "dim", "Dim" },
+}, function() return SurvivorUI_CardsMode() end, function(value)
+	SurvivorUI_SetCardsMode(value)
+end, 105)
+Subheader(page, "Components to keep visible")
+Note(page, "These components stay visible above the game's card-selection veil. This section is available only with Hide.")
 for index = 1, table.getn(SurvivorUI_CARD_PIECES) do
 	local piece = SurvivorUI_CARD_PIECES[index]
 	Check(page, piece.label, function() return SurvivorUI_CardsShown()[piece.key] == true end, function()
 		local shown = SurvivorUI_CardsShown()
 		shown[piece.key] = (not shown[piece.key]) or nil
 		SurvivorUI_RefreshCards()
-	end)
+	end, nil, function() return SurvivorUI_CardsMode() == "hide" end)
 end
-Note(page, "A piece ticked stays lit over the game's dark veil and takes its clicks there, with its tooltips. In the cards' part of the screen (the action bar, the player frame) it fades out all the same, so nothing covers a card.")
+Note(page, "When Hide is selected, checked components stay visible above the game's card-selection veil and retain their clicks and tooltips. Components in the cards' area still fade out so they don't cover a card.")
 Subheader(page, "Reset")
 Button(page, "Every piece back in place", 220, 0, Asked("Every piece back in place?",
 	"Every piece you moved goes back where it first stood.", "Back in place",

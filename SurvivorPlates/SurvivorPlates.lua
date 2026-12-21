@@ -171,6 +171,46 @@ local CLAIM_EVERY = 0.1          -- their spots on the screen
 local CLAIM_LASTS = 0.6          -- a plate's claim, unclaimed since
 local NEAR = 24                  -- the farthest a plate sits from its unit's overhead spot
 local HOVER_RISE = 40            -- the plate under the mouse, over the others
+local TALL_MODEL_HEIGHT = 40      -- Reborn world units; only unusually tall bosses qualify
+local TALL_MODEL_TOP_MARGIN = 8  -- keep the native plate's top inside the screen
+
+-- Project a tall boss's actual top first. If it is behind the camera, step
+-- down through safe heights until the highest projectable fallback is found.
+-- AZS_ProjectWorldPoint returns no coordinates at all for behind-camera points;
+-- the screen-edge clamp cannot recover those, so this fallback happens before it.
+local TALL_MODEL_FALLBACK_HEIGHTS = { 40, 32, 24, 16, 8, 0 }
+
+local function ProjectTallBossPosition(body, anchor)
+	if not body or not body.worldX or not body.worldY or not body.worldZ
+			or not anchor or not anchor.modelHeight
+			or type(AZS_ProjectWorldPoint) ~= "function" then
+		return nil
+	end
+	local height = tonumber(anchor.modelHeight)
+	if not height then return nil end
+	local ratio = UIParent:GetEffectiveScale() / WorldFrame:GetEffectiveScale()
+	local function ProjectAt(offset)
+		local ok, x, y = pcall(AZS_ProjectWorldPoint,
+			body.worldX, body.worldY, body.worldZ + offset)
+		if ok and x and y then
+			return x * ratio, y * ratio, offset
+		end
+	end
+	local x, y, usedHeight = ProjectAt(height)
+	if x then
+		return x, y, usedHeight, false
+	end
+	for index = 1, table.getn(TALL_MODEL_FALLBACK_HEIGHTS) do
+		local fallback = math.min(height, TALL_MODEL_FALLBACK_HEIGHTS[index])
+		if fallback < height then
+			x, y, usedHeight = ProjectAt(fallback)
+			if x then
+				return x, y, usedHeight, true
+			end
+		end
+	end
+	return nil
+end
 
 -- The line round the bar: black, your target's gold, the one the boss bar
 -- lines white. A friend's a rim of gold in its place (PlateGold), to tell
@@ -442,6 +482,10 @@ local function Mark(list, name, kind)
 end
 
 local function ReadAnchors()
+	local previous = {}
+	for index = 1, table.getn(anchors) do
+		previous[anchors[index].id] = anchors[index]
+	end
 	local found, kinds, cursor = {}, {}, nil
 	for page = 1, 4 do
 		local ok, result = pcall(AZS_GetWorldAnchors, QUERY, cursor, 256)
@@ -451,9 +495,27 @@ local function ReadAnchors()
 		for index = 1, table.getn(result.entries) do
 			local entry = result.entries[index]
 			local kind = KIND_OF[entry.kind or ""]
+			local unit = entry.unitId and tostring(entry.unitId)
+			-- AZS_GetGuardians uses the same AZS_LAIRS unit ID that the
+			-- world-anchor API exposes as unitId (the GUID's low 24 bits).
+			-- Let that independent live list confirm a guardian even when its
+			-- displayed name is also used by an ordinary elite.
+			local guardian = unit and liveGuardiansById[unit]
+			if guardian then
+				kind = "guardian"
+			end
 			if kind and entry.name and entry.anchorId then
-				table.insert(found, { id = entry.anchorId, kind = kind, name = entry.name,
-					unit = entry.unitId and tostring(entry.unitId) })
+				local anchor = { id = entry.anchorId, kind = kind, name = entry.name, unit = unit,
+					guardianConfirmed = guardian ~= nil }
+				local old = previous[entry.anchorId]
+				if old then
+					-- Keep the last valid boss projection while the next camera-frame
+					-- projection is pending; otherwise the 4 Hz catalog refresh
+					-- briefly blanks the direct overlay and makes it flicker.
+					anchor.modelHeight, anchor.tallX, anchor.tallY =
+						old.modelHeight, old.tallX, old.tallY
+				end
+				table.insert(found, anchor)
 				Mark(kinds, entry.name, kind)
 			end
 		end
@@ -477,101 +539,197 @@ end
 -- same-name plates by their globally nearest screen-position pairs.
 local function Claim()
 	local count = table.getn(anchors)
-	if count == 0 or count > 256 or shownCount == 0 then
+	if count == 0 or count > 256 then
 		return
 	end
-	local requests = {}
+	-- A Reborn Guardian's native plate height varies by creature model.
+	-- Project a small range above its body, then let the nearest same-name
+	-- native plate select the matching height. Other anchors keep their usual
+	-- overhead projection; Original is unchanged.
+	local requests, requestMap = {}, {}
+	local guardianOffsets = { 10, 12, 14, 16, 18 }
 	for index = 1, count do
-		requests[index] = { anchorId = anchors[index].id, attachment = anchors[index].kind == "elite" and "position" or "overhead", offset = { x = 0, y = 0, z = 0 } }
+		local anchor = anchors[index]
+		if IsReborn() and anchor.guardianConfirmed then
+			for offsetIndex = 1, table.getn(guardianOffsets) do
+				table.insert(requests, { anchorId = anchor.id, attachment = "position",
+					offset = { x = 0, y = 0, z = guardianOffsets[offsetIndex] } })
+				table.insert(requestMap, { anchor = index, guardian = true })
+			end
+		elseif IsReborn() and (anchor.kind == "boss" or anchor.kind == "final") then
+			-- Measure boss model height from its world-space overhead and body points.
+			for _, attachment in ipairs({ "overhead", "position" }) do
+				table.insert(requests, { anchorId = anchor.id, attachment = attachment,
+					offset = { x = 0, y = 0, z = 0 } })
+				table.insert(requestMap, { anchor = index, attachment = attachment })
+			end
+		else
+			table.insert(requests, { anchorId = anchor.id, attachment = "overhead",
+				offset = { x = 0, y = 0, z = 0 } })
+			table.insert(requestMap, { anchor = index, attachment = "overhead" })
+		end
 	end
-	local ok, result = pcall(AZS_ProjectWorldAnchors, requests)
-	local entries = ok and result and result.entries
-	if not entries then
-		return
+	local projected = {}
+	for first = 1, table.getn(requests), 256 do
+		local batch = {}
+		local last = math.min(first + 255, table.getn(requests))
+		for requestIndex = first, last do table.insert(batch, requests[requestIndex]) end
+		local ok, result = pcall(AZS_ProjectWorldAnchors, batch)
+		if ok and result and result.entries then
+			for offset = 1, table.getn(result.entries) do
+				local map = requestMap[first + offset - 1]
+				local index, spot = map.anchor, result.entries[offset]
+				projected[index] = projected[index] or {}
+				if map.guardian then
+					table.insert(projected[index], spot)
+				else
+					projected[index][map.attachment or "overhead"] = spot
+				end
+			end
+		end
 	end
 	local world, now = WorldFrame:GetEffectiveScale(), GetTime()
-	local taken, matched, spots = {}, {}, {}
-
-	-- Cache valid projected positions once; all comparisons use WorldFrame units.
+	local reborn = IsReborn()
+	local worldHeight = reborn and WorldFrame:GetHeight() or nil
+	local spotOptions = {}
 	for index = 1, count do
-		local spot = entries[index]
-		if spot and spot.state == "onScreen" and spot.x and spot.y then
-			spots[index] = { x = spot.x, y = spot.y }
+		local anchor = anchors[index]
+		local samples = projected[index] or {}
+		spotOptions[index] = {}
+		if reborn and anchor.guardianConfirmed then
+			for sampleIndex = 1, table.getn(samples) do
+				local spot = samples[sampleIndex]
+				if spot and spot.state == "onScreen" and spot.x and spot.y then
+					table.insert(spotOptions[index], { x = spot.x, y = spot.y })
+				end
+			end
+		else
+			local spot = samples.overhead or samples[1]
+			if anchor.kind == "boss" or anchor.kind == "final" then
+				local body = samples.position
+				local topZ = spot and tonumber(spot.worldZ)
+				local bodyZ = body and tonumber(body.worldZ)
+				anchor.modelHeight = topZ and bodyZ and math.abs(topZ - bodyZ) or nil
+				anchor.tallX, anchor.tallY = nil, nil
+				-- Prefer the actual model top; if it is behind the camera,
+				-- use the highest lower height the projection API can resolve.
+				if anchor.modelHeight and anchor.modelHeight >= TALL_MODEL_HEIGHT
+						and body and body.worldX and body.worldY and bodyZ then
+					local x, y, usedHeight, fallback = ProjectTallBossPosition(body, anchor)
+					if x and y then
+						anchor.tallX, anchor.tallY = x, y
+						anchor.tallProjectionHeight, anchor.tallProjectionFallback = usedHeight, fallback
+					end
+				end
+			end
+			if spot and spot.state == "onScreen" and spot.x and spot.y then
+				local y = worldHeight and (worldHeight - spot.y) or spot.y
+				table.insert(spotOptions[index], { x = spot.x, y = y })
+			end
 		end
+	end
+	local taken, matched = {}, {}
+	local anchorById = {}
+	for index = 1, count do
+		anchorById[anchors[index].id] = anchors[index]
+	end
+	local function NearestSpot(index, overlay)
+		local x, y = overlay.plate:GetCenter()
+		if not x or not y then return nil end
+		local scale = overlay.plate:GetEffectiveScale() / world
+		local bestSpot, bestDistance
+		local options = spotOptions[index]
+		for optionIndex = 1, table.getn(options) do
+			local spot = options[optionIndex]
+			local dx, dy = x * scale - spot.x, y * scale - spot.y
+			local distance = dx * dx + dy * dy
+			if not bestDistance or distance < bestDistance then
+				bestSpot, bestDistance = spot, distance
+			end
+		end
+		return bestSpot, bestDistance
 	end
 
 	-- Preserve recent assignments by stable anchor ID before considering proximity.
 	-- The anchor's kind is kept with the assignment, even when names are shared.
 	for index = 1, count do
-		local anchor, spot = anchors[index], spots[index]
-		if spot then
+		local anchor = anchors[index]
+		if table.getn(spotOptions[index]) > 0 then
 			for each = 1, shownCount do
 				local overlay = visible[each]
 				if not taken[overlay] and CanMatchAnchor(overlay, anchor)
-						and overlay.claimAnchorId == anchor.id
-						and (not anchor.unit or overlay.unit == anchor.unit)
-						and overlay.claimAt and now - overlay.claimAt < CLAIM_LASTS then
-					local x, y = overlay.plate:GetCenter()
-					if x and y then
-						local scale = overlay.plate:GetEffectiveScale() / world
-						local dx, dy = x * scale - spot.x, y * scale - spot.y
-						if dx * dx + dy * dy <= NEAR * NEAR then
+						and overlay.lastAnchorId == anchor.id
+						and (not anchor.unit or overlay.lastAnchorUnit == anchor.unit) then
+					local spot, distance = NearestSpot(index, overlay)
+					if spot and distance <= NEAR * NEAR then
 							taken[overlay], matched[index] = true, true
 							overlay.claim, overlay.claimName, overlay.claimAt, overlay.unit = anchor.kind, anchor.name, now, anchor.unit
-							overlay.lastAnchorKind = anchor.kind -- Keep the last confirmed kind across brief claim gaps.
+							overlay.lastAnchorKind = anchor.kind
+							overlay.lastAnchorId, overlay.lastAnchorUnit = anchor.id, anchor.unit
+							overlay.anchorConfirmedThisVisit = true
 							overlay.claimAnchorId = anchor.id
+							overlay.tallModel = reborn and anchor.modelHeight and anchor.modelHeight >= TALL_MODEL_HEIGHT or nil
 							break
 						end
 					end
 				end
 			end
 		end
-	end
 
 	-- If an anchor ID changes but its unit ID remains stable, retain that match.
 	-- Elite unit IDs may be absent, so this is only an additional fallback.
 	for index = 1, count do
-		local anchor, spot = anchors[index], spots[index]
-		if spot and not matched[index] and anchor.unit then
+		local anchor = anchors[index]
+		if table.getn(spotOptions[index]) > 0 and not matched[index] and anchor.unit then
 			for each = 1, shownCount do
 				local overlay = visible[each]
 				if not taken[overlay] and CanMatchAnchor(overlay, anchor)
-						and overlay.unit == anchor.unit and overlay.claimAt
-						and now - overlay.claimAt < CLAIM_LASTS then
-					local x, y = overlay.plate:GetCenter()
-					if x and y then
-						local scale = overlay.plate:GetEffectiveScale() / world
-						local dx, dy = x * scale - spot.x, y * scale - spot.y
-						if dx * dx + dy * dy <= NEAR * NEAR then
+						and overlay.lastAnchorUnit == anchor.unit then
+					local spot, distance = NearestSpot(index, overlay)
+					if spot and distance <= NEAR * NEAR then
 							taken[overlay], matched[index] = true, true
 							overlay.claim, overlay.claimName, overlay.claimAt, overlay.unit = anchor.kind, anchor.name, now, anchor.unit
-							overlay.lastAnchorKind = anchor.kind -- Keep the last confirmed kind across brief claim gaps.
+							overlay.lastAnchorKind = anchor.kind
+							overlay.lastAnchorId, overlay.lastAnchorUnit = anchor.id, anchor.unit
+							overlay.anchorConfirmedThisVisit = true
 							overlay.claimAnchorId = anchor.id
+							overlay.tallModel = reborn and anchor.modelHeight and anchor.modelHeight >= TALL_MODEL_HEIGHT or nil
 							break
 						end
 					end
 				end
 			end
 		end
-	end
 
 	-- Resolve new or unmatched anchors by taking the closest eligible pair
 	-- globally, rather than letting anchor-list order decide who gets a plate.
 	-- Same-name anchors share the available plates by their nearest projected positions.
 	local candidates = {}
 	for index = 1, count do
-		local anchor, spot = anchors[index], spots[index]
-		if spot and not matched[index] then
-			for each = 1, shownCount do
-				local overlay = visible[each]
-				if not taken[overlay] and CanMatchAnchor(overlay, anchor) then
-					local x, y = overlay.plate:GetCenter()
-					if x and y then
-						local scale = overlay.plate:GetEffectiveScale() / world
-						local dx, dy = x * scale - spot.x, y * scale - spot.y
-						local distance = dx * dx + dy * dy
-						if distance <= NEAR * NEAR then
-							table.insert(candidates, { distance = distance, anchor = index, plate = overlay, plateIndex = each })
+		local anchor, options = anchors[index], spotOptions[index]
+		if table.getn(options) > 0 and not matched[index] then
+			for optionIndex = 1, table.getn(options) do
+				local spot = options[optionIndex]
+				for each = 1, shownCount do
+					local overlay = visible[each]
+					-- Once a native plate has been tied to an anchor, do not let a
+					-- nearby same-name anchor steal it while the original unit is
+					-- still alive. Brief projection/stacking shifts can put the plate
+					-- outside NEAR for a pass; that is not proof its occupant changed.
+					local retained = overlay.lastAnchorId and overlay.lastName == anchor.name
+						and anchorById[overlay.lastAnchorId]
+					local sameUnit = anchor.unit and overlay.lastAnchorUnit == anchor.unit
+					if not taken[overlay] and CanMatchAnchor(overlay, anchor)
+							and (not retained or anchor.id == overlay.lastAnchorId or sameUnit) then
+						local x, y = overlay.plate:GetCenter()
+						if x and y then
+							local scale = overlay.plate:GetEffectiveScale() / world
+							local dx, dy = x * scale - spot.x, y * scale - spot.y
+							local distance = dx * dx + dy * dy
+							if distance <= NEAR * NEAR then
+								table.insert(candidates, { distance = distance, anchor = index,
+									plate = overlay, plateIndex = each })
+							end
 						end
 					end
 				end
@@ -591,10 +749,74 @@ local function Claim()
 		local candidate = candidates[index]
 		local anchor, overlay = anchors[candidate.anchor], candidate.plate
 		if not matched[candidate.anchor] and not taken[overlay] then
-			taken[overlay], matched[candidate.anchor] = true, true
-			overlay.claim, overlay.claimName, overlay.claimAt, overlay.unit = anchor.kind, anchor.name, now, anchor.unit
-			overlay.lastAnchorKind = anchor.kind -- Keep the last confirmed kind across brief claim gaps.
-			overlay.claimAnchorId = anchor.id
+			local clearWinner = true
+			-- When a Guardian and Elite share a name, only accept a new
+			-- positional claim if it beats the competing anchor for this
+			-- native plate by a meaningful distance margin. Otherwise wait
+			-- for a later projection/update instead of guessing.
+			if anchor.kind == "guardian" or anchor.kind == "elite" then
+				for otherIndex = 1, table.getn(candidates) do
+					local other = candidates[otherIndex]
+					if other.anchor ~= candidate.anchor and other.plate == overlay
+							and not matched[other.anchor] then
+						local otherAnchor = anchors[other.anchor]
+						if otherAnchor.name == anchor.name
+								and ((anchor.kind == "guardian" and otherAnchor.kind == "elite")
+								or (anchor.kind == "elite" and otherAnchor.kind == "guardian"))
+							and math.sqrt(other.distance) - math.sqrt(candidate.distance) < 8 then
+							clearWinner = false
+							break
+						end
+					end
+				end
+			end
+			if clearWinner then
+				taken[overlay], matched[candidate.anchor] = true, true
+				overlay.claim, overlay.claimName, overlay.claimAt, overlay.unit = anchor.kind, anchor.name, now, anchor.unit
+				overlay.lastAnchorKind = anchor.kind
+				overlay.lastAnchorId, overlay.lastAnchorUnit = anchor.id, anchor.unit
+				overlay.anchorConfirmedThisVisit = true
+				overlay.claimAnchorId = anchor.id
+				overlay.tallModel = reborn and anchor.modelHeight and anchor.modelHeight >= TALL_MODEL_HEIGHT or nil
+			end
+		end
+	end
+
+	-- Tall-boss detection must not depend on an on-screen projection match:
+	-- the model's overhead point may be offscreen at the camera angle being fixed.
+	-- Use the name only when exactly one live tall-boss anchor and one visible
+	-- native plate share it, so a same-name enemy can never be guessed.
+	if reborn then
+		for index = 1, count do
+			local anchor = anchors[index]
+			if (anchor.kind == "boss" or anchor.kind == "final")
+					and anchor.modelHeight and anchor.modelHeight >= TALL_MODEL_HEIGHT then
+				local duplicateAnchor = false
+				for other = 1, count do
+					if other ~= index and anchors[other].name == anchor.name then
+						duplicateAnchor = true
+						break
+					end
+				end
+				local candidate, plateMatches = nil, 0
+				for each = 1, shownCount do
+					local overlay = visible[each]
+					if not overlay.lastFriend and overlay.lastName == anchor.name then
+						candidate = overlay
+						plateMatches = plateMatches + 1
+					end
+				end
+				if not duplicateAnchor and plateMatches == 1 and candidate then
+					local overlay = candidate
+					taken[overlay], matched[index] = true, true
+					overlay.claim, overlay.claimName, overlay.claimAt, overlay.unit = anchor.kind, anchor.name, now, anchor.unit
+					overlay.lastAnchorKind = anchor.kind
+					overlay.lastAnchorId, overlay.lastAnchorUnit = anchor.id, anchor.unit
+					overlay.anchorConfirmedThisVisit = true
+					overlay.claimAnchorId = anchor.id
+					overlay.tallModel = true
+				end
+			end
 		end
 	end
 end
@@ -707,6 +929,7 @@ local INSIDE_ROOM = 24          -- the health's share, at the bar's right end
 local function Raise(overlay)
 	local rise = overlay.level + (overlay.style.rise or 0) + (overlay == hovered and HOVER_RISE or 0)
 	overlay.plate:SetFrameLevel(rise)
+	overlay.lastPlateFrameLevel = rise
 	overlay:SetFrameLevel(rise + 1)
 	overlay.bar:SetFrameLevel(rise + 2)
 	local icons = overlay.debuffs
@@ -743,6 +966,8 @@ local function PlaceMarks(overlay)
 		raid:SetPoint("RIGHT", overlay.bar, "LEFT", -3, 0)
 		raid:SetWidth(size)
 		raid:SetHeight(size)
+		overlay.lastRaidPoint = { "RIGHT", overlay.bar, "LEFT", -3, 0 }
+		overlay.lastRaidWidth, overlay.lastRaidHeight = size, size
 	end
 	overlay.mark:SetWidth(size)
 	overlay.mark:SetHeight(size)
@@ -1377,13 +1602,14 @@ local function Update(overlay, settings, hasTarget, now)
 		if overlay.claimAt and overlay.claimAt > 0 and now - overlay.claimAt >= CLAIM_LASTS then
 			overlay.claim, overlay.claimName, overlay.unit, overlay.claimAt = nil, nil, nil, 0
 			overlay.claimAnchorId = nil -- Retire anchor identity when its claim expires.
+			overlay.tallModel = nil
 		end
 	end
 	local occupantChanged = name ~= overlay.lastName or friend ~= overlay.lastFriend
 		or high ~= overlay.lastHigh
 	-- Reborn's pooled frames can change occupants without becoming hidden.
 	-- Original keeps its established kind-refresh behavior untouched.
-	if reborn and occupantChanged and overlay.resetOccupant then
+	if reborn and occupantChanged and overlay.lastName and overlay.resetOccupant then
 		overlay.resetOccupant()
 	end
 	if occupantChanged or overlay.kindsVersion ~= kindsVersion then
@@ -1410,7 +1636,7 @@ local function Update(overlay, settings, hasTarget, now)
 			-- A shared name is not evidence that this plate is a normal enemy.
 			-- Keep its last anchor-confirmed kind; a newly discovered plate uses
 			-- elite only as a temporary visual kind until its own anchor is matched.
-			kind = overlay.lastAnchorKind or overlay.kind or "elite"
+			kind = (overlay.anchorConfirmedThisVisit and overlay.lastAnchorKind) or "elite"
 			ambiguousName = true
 		elseif named[name] == "rift" then
 			-- Keep a confirmed Rift Boss purple when it becomes the target.
@@ -1449,8 +1675,11 @@ local function Update(overlay, settings, hasTarget, now)
 		end
 		if stock.raid then
 			stock.raid:SetAlpha(shown and 1 or 0)
+			overlay.lastRaidAlpha = shown and 1 or 0
 		end
 	end
+	-- Tall-model positioning is handled by the overlay child frame's OnUpdate,
+	-- after the native plate has received its current world-space position.
 	if not shown then
 		return
 	end
@@ -1540,6 +1769,157 @@ local function Blank(object)
 	end
 end
 
+-- Keep the exact native regions before the first skin. When Survivor Plates
+-- is switched off, put the game-owned plate back as it was before we touched it.
+local function SaveNativeRegion(region)
+	local saved = { object = region, kind = region:GetObjectType() }
+	if saved.kind == "Texture" then
+		saved.texture = region:GetTexture()
+		saved.ulx, saved.uly, saved.llx, saved.lly,
+			saved.urx, saved.ury, saved.lrx, saved.lry = region:GetTexCoord()
+		saved.alpha = region:GetAlpha()
+		saved.width, saved.height = region:GetWidth(), region:GetHeight()
+		if region.GetVertexColor then
+			saved.r, saved.g, saved.b, saved.a = region:GetVertexColor()
+		end
+		if region.GetNumPoints and region.GetPoint then
+			saved.points = {}
+			for index = 1, region:GetNumPoints() do
+				local point, relative, relativePoint, x, y = region:GetPoint(index)
+				table.insert(saved.points, { point, relative, relativePoint, x, y })
+			end
+		end
+	elseif saved.kind == "FontString" then
+		saved.width = region:GetWidth()
+	end
+	return saved
+end
+
+local function SamePoint(region, expected)
+	if not expected or not region.GetNumPoints or not region.GetPoint or region:GetNumPoints() ~= 1 then
+		return false
+	end
+	local point, relative, relativePoint, x, y = region:GetPoint(1)
+	return point == expected[1] and relative == expected[2] and relativePoint == expected[3]
+		and x == expected[4] and y == expected[5]
+end
+
+local function RestorePoints(region, points)
+	if not points then
+		return
+	end
+	region:ClearAllPoints()
+	for index = 1, table.getn(points) do
+		local point = points[index]
+		region:SetPoint(point[1], point[2], point[3], point[4], point[5])
+	end
+end
+
+local function SetPlateMouse(overlay, enabled)
+	overlay.plate:EnableMouse(enabled)
+	overlay.lastMouseEnabled = enabled
+end
+
+local function RestoreNativePlate(overlay)
+	local stock = overlay.stock
+	if not stock or not overlay.nativeSaved then
+		return
+	end
+	for index = 1, table.getn(stock.regions) do
+		local saved = stock.regions[index]
+		local region = saved.object
+		if saved.kind == "Texture" then
+			-- Restore only regions that still have Survivor Plates' blank
+			-- texture and UVs. Another addon may already have skinned this
+			-- shared native frame; never overwrite that newer work.
+			local texture = region:GetTexture()
+			local ulx, uly, llx, lly, urx, ury, lrx, lry = region:GetTexCoord()
+			local blankTexture = texture == nil or texture == ""
+			local blankCoords = ulx == 0 and uly == 0 and llx == 0 and lly == 0
+			if urx ~= nil then
+				blankCoords = blankCoords and urx == 0 and ury == 0 and lrx == 0 and lry == 0
+			end
+			if blankTexture and blankCoords then
+				region:SetTexture(saved.texture)
+				if saved.urx ~= nil then
+					region:SetTexCoord(saved.ulx, saved.uly, saved.llx, saved.lly,
+						saved.urx, saved.ury, saved.lrx, saved.lry)
+				else
+					region:SetTexCoord(saved.ulx, saved.uly, saved.llx, saved.lly)
+				end
+			end
+			-- Restore raid-mark properties independently, and only while they
+			-- still match the last values Survivor Plates applied.
+			if region == stock.raid then
+				if overlay.lastRaidAlpha ~= nil and region:GetAlpha() == overlay.lastRaidAlpha then
+					region:SetAlpha(saved.alpha)
+				end
+				if overlay.lastRaidPoint and SamePoint(region, overlay.lastRaidPoint) then
+					RestorePoints(region, saved.points)
+				end
+				if overlay.lastRaidWidth ~= nil and region:GetWidth() == overlay.lastRaidWidth then
+					region:SetWidth(saved.width)
+				end
+				if overlay.lastRaidHeight ~= nil and region:GetHeight() == overlay.lastRaidHeight then
+					region:SetHeight(saved.height)
+				end
+			end
+		elseif saved.kind == "FontString" then
+			-- The client clamps sub-pixel widths to 1, so Blank()'s 0.001
+			-- request is observed as 1. Restore that clamped value only when
+			-- the original font string was wider; preserve other addon edits.
+			if saved.width and saved.width > 1.0001 and region:GetWidth() <= 1.0001 then
+				region:SetWidth(saved.width)
+			end
+		end
+	end
+	local healthTexture = stock.health:GetStatusBarTexture()
+	local currentHealthTexture = healthTexture and healthTexture:GetTexture()
+	if stock.healthTexture and (currentHealthTexture == nil or currentHealthTexture == "") then
+		stock.health:SetStatusBarTexture(stock.healthTexture)
+	end
+	if overlay.lastPlateFrameLevel ~= nil
+			and overlay.plate:GetFrameLevel() == overlay.lastPlateFrameLevel then
+		overlay.plate:SetFrameLevel(stock.frameLevel)
+	end
+	if stock.mouseEnabled ~= nil and overlay.lastMouseEnabled ~= nil
+			and overlay.plate:IsMouseEnabled() == overlay.lastMouseEnabled then
+		overlay.plate:EnableMouse(stock.mouseEnabled)
+	end
+	overlay.lastMouseEnabled = nil
+	overlay.lastPlateFrameLevel = nil
+	overlay.lastRaidPoint, overlay.lastRaidWidth, overlay.lastRaidHeight = nil, nil, nil
+	-- Tall-model overlays can be detached from their native plate. Reattach
+	-- before hiding so the native plate is the only visible object again.
+	if overlay.tallDetached then
+		overlay:SetParent(overlay.plate)
+		overlay:SetScale(1)
+		overlay:ClearAllPoints()
+		overlay:SetAllPoints(overlay.plate)
+		overlay:SetFrameLevel(overlay.plate:GetFrameLevel() + 1)
+		overlay.tallDetached = nil
+	end
+	overlay:Hide()
+	overlay.lastRaidAlpha = nil
+	overlay.nativeRestoreAttempted = true
+end
+
+local function ReskinNativePlate(overlay)
+	local stock = overlay.stock
+	if not stock or not overlay.nativeSaved then
+		return
+	end
+	for index = 1, table.getn(stock.regions) do
+		local saved = stock.regions[index]
+		if saved.object ~= stock.raid and (saved.kind == "Texture" or saved.kind == "FontString") then
+			Blank(saved.object)
+		end
+	end
+	stock.health:SetStatusBarTexture("")
+	overlay.nativeRestoreAttempted = nil
+	overlay:Show()
+end
+
 local function SkinPlate(plate)
 	-- A frame can be seen before the client has finished filling its native
 	-- regions. Do not touch any stock art until the complete minimum structure
@@ -1583,23 +1963,82 @@ local function SkinPlate(plate)
 		stock.raid = regions[count]
 	end
 
-	-- Only after validation is complete do we blank the native regions.
+	-- Save every native region before blanking any of them. RestoreNativePlate
+	-- uses these snapshots when the master switch returns control to the game.
+	stock.regions = {}
 	for index = 1, count do
 		local region = regions[index]
 		if region and region.GetObjectType then
-			if region:GetObjectType() == "FontString" then
-				Blank(region)
-			elseif index < count then
-				Blank(region)
+			local kind = region:GetObjectType()
+			if kind == "FontString" or kind == "Texture" then
+				table.insert(stock.regions, SaveNativeRegion(region))
 			end
 		end
+	end
+	stock.healthTexture = stock.health:GetStatusBarTexture():GetTexture()
+	stock.mouseEnabled = plate:IsMouseEnabled()
+	stock.frameLevel = plate:GetFrameLevel()
+	stock.raidAlpha = stock.raid and stock.raid:GetAlpha() or nil
+	for index = 1, table.getn(stock.regions) do
+		Blank(stock.regions[index].object)
 	end
 	stock.health:SetStatusBarTexture("")
 
 	local overlay = CreateFrame("Frame", nil, plate)
 	overlay:SetAllPoints(plate)
 	overlay.plate = plate
+	overlay.updateTallModelClamp = function()
+		local native = overlay.plate
+		if not overlay.tallModel then
+			if overlay.tallDetached then
+				overlay:SetParent(native)
+				overlay:SetScale(1)
+				overlay:ClearAllPoints()
+				overlay:SetAllPoints(native)
+				overlay:SetFrameLevel(native:GetFrameLevel() + 1)
+				overlay.tallDetached = nil
+			end
+			return
+		end
+
+		-- Do not move the engine-owned nameplate: it rewrites its position.
+		-- Instead, detach our custom plate art as a WorldFrame sibling and
+		-- follow the native plate's live center, clamping only its screen Y.
+		local x, y = native:GetCenter()
+		if not x or not y then
+			return
+		end
+		local scale = native:GetEffectiveScale() / WorldFrame:GetEffectiveScale()
+		local width, height = native:GetWidth(), native:GetHeight()
+		local centerX, centerY = x * scale, y * scale
+		local maxCenterY = WorldFrame:GetHeight() - TALL_MODEL_TOP_MARGIN - height * scale / 2
+		if maxCenterY < 0 then
+			maxCenterY = 0
+		end
+		if not overlay.tallDetached then
+			overlay:SetParent(WorldFrame)
+			overlay:SetScale(scale)
+			overlay:SetSize(width, height)
+			overlay:SetFrameLevel(native:GetFrameLevel() + 1)
+			overlay.tallDetached = true
+		end
+		overlay:ClearAllPoints()
+		overlay:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", centerX, math.min(centerY, maxCenterY))
+		if not native:IsVisible() then
+			overlay.bar:Hide()
+		elseif overlay.shown then
+			overlay.bar:Show()
+		end
+	end
+	-- This frame is now independent of the engine-owned plate when clamped,
+	-- so the client's later native positioning cannot overwrite our screen cap.
+	if IsReborn() then
+		overlay:SetScript("OnUpdate", function()
+			overlay.updateTallModelClamp()
+		end)
+	end
 	overlay.stock = stock
+	overlay.nativeSaved = true
 	overlay.level = plate:GetFrameLevel()
 	-- Keep the reset routine on Reborn overlays only. Update() can call it
 	-- without adding another captured local to its Lua 5.0 upvalue budget.
@@ -1607,8 +2046,11 @@ local function SkinPlate(plate)
 		overlay.resetOccupant = function()
 			-- Clear identity-bound state but keep the native frame and custom art.
 			overlay.claim, overlay.claimName, overlay.claimAt, overlay.unit = nil, nil, 0, nil
-			overlay.claimAnchorId = nil -- A reused frame must not inherit its previous anchor.
-			overlay.lastAnchorKind = nil -- A reused frame must not inherit its previous enemy kind.
+			overlay.claimAnchorId = nil
+			overlay.tallModel = nil
+			overlay.lastAnchorKind = nil
+			overlay.lastAnchorId, overlay.lastAnchorUnit = nil, nil
+			overlay.anchorConfirmedThisVisit = nil
 			overlay.lastName, overlay.lastFriend, overlay.lastHigh = nil, nil, nil
 			overlay.insideAt, overlay.inside = nil, nil
 			overlay.ccAt, overlay.ccShown = nil, nil
@@ -1667,6 +2109,217 @@ local function SkinPlate(plate)
 	overlay.shown, overlay.edge, overlay.fade, overlay.claimAt = true, "none", 1, 0
 	Dress(overlay, "normal")
 	table.insert(overlays, overlay)
+end
+
+-- A tall Reborn boss gets a native-independent overlay when the game culls
+-- its native nameplate because the overhead attachment is beyond the screen.
+-- The same visual treatment and health/debuff sources are reused; no synthetic
+-- native health bar or guessed unit identity is involved.
+local directBossOverlays = {}
+
+local function PositionDirectBossOverlay(overlay, anchor)
+	if not anchor or not anchor.tallX or not anchor.tallY or not overlay.style then
+		return
+	end
+	local worldWidth, worldHeight = WorldFrame:GetWidth(), WorldFrame:GetHeight()
+	local style = overlay.style
+	local topExtent = (style.skull and style.skullSize or 0)
+		+ (overlay.named and style.name + 3 or 0) + style.height / 2 + 8
+	local maxCenterY = worldHeight - TALL_MODEL_TOP_MARGIN - topExtent
+	local bottomExtent = style.height / 2 + 8
+	local centerY = math.max(bottomExtent, math.min(anchor.tallY, maxCenterY))
+	local centerX = math.max(overlay.width / 2,
+		math.min(anchor.tallX, worldWidth - overlay.width / 2))
+	overlay.plate:ClearAllPoints()
+	overlay.plate:SetPoint("CENTER", WorldFrame, "BOTTOMLEFT", centerX, centerY)
+end
+
+local function CreateDirectBossOverlay(anchor)
+	local plate = CreateFrame("Frame", nil, WorldFrame)
+	plate:SetWidth(1)
+	plate:SetHeight(1)
+	local overlay = CreateFrame("Frame", nil, plate)
+	overlay:SetSize(160, 64)
+	overlay:SetPoint("CENTER", plate, "CENTER")
+	overlay.plate = plate
+	overlay.stock = { raid = nil }
+	overlay.level = WorldFrame:GetFrameLevel() + 20
+	overlay.kind, overlay.style = nil, nil
+	overlay.lastName = anchor.name
+	overlay.lastFriend = false
+	overlay.claimName, overlay.unit = anchor.name, anchor.unit
+	overlay.shown, overlay.edge, overlay.fade = true, "none", 1
+
+	overlay.bar = CreateFrame("Frame", nil, overlay)
+	overlay.bar:SetPoint("CENTER", overlay, "CENTER", 0, -4)
+	overlay.line = Strip(overlay.bar, "BACKGROUND")
+	overlay.back = Strip(overlay.bar, "BORDER")
+	overlay.fill = Strip(overlay.bar, "ARTWORK")
+	overlay.glow = Strip(overlay, "BACKGROUND", ART.."PlateGlow")
+	for index = 1, 3 do
+		overlay.glow[index]:SetBlendMode("ADD")
+		overlay.glow[index]:SetVertexColor(1, 0.92, 0.70, 0.9)
+		overlay.glow[index]:Hide()
+	end
+	overlay.gold = Strip(overlay.bar, "OVERLAY", ART.."PlateGold")
+	overlay.name = overlay.bar:CreateFontString(nil, "OVERLAY")
+	overlay.name:SetPoint("BOTTOM", overlay.bar, "TOP", 0, 2)
+	overlay.share = overlay.bar:CreateFontString(nil, "OVERLAY")
+	overlay.share:SetShadowOffset(0, 0)
+	overlay.skull = overlay.bar:CreateTexture(nil, "OVERLAY")
+	overlay.skull:SetPoint("BOTTOM", overlay.name, "TOP", 0, 0)
+	overlay.skull:Hide()
+	overlay.mark = overlay.bar:CreateTexture(nil, "OVERLAY")
+	overlay.mark:SetPoint("RIGHT", overlay.bar, "LEFT", -3, 0)
+	overlay.mark:Hide()
+	overlay.cc = overlay.bar:CreateFontString(nil, "OVERLAY")
+	overlay.cc:SetPoint("LEFT", overlay.bar, "RIGHT", 3, 0)
+	overlay.cc:SetTextColor(CC_COLOR[1], CC_COLOR[2], CC_COLOR[3])
+	overlay.cc:Hide()
+
+	overlay.name:SetText(anchor.name)
+	Dress(overlay, anchor.kind)
+	-- Follow the latest post-camera projection every rendered frame rather
+	-- than waiting for the scanner's slower UI refresh.
+	overlay:SetScript("OnUpdate", function()
+		local current
+		for index = 1, table.getn(anchors) do
+			if anchors[index].id == overlay.directAnchorId then
+				current = anchors[index]
+				break
+			end
+		end
+		if current then
+			PositionDirectBossOverlay(overlay, current)
+		end
+	end)
+	overlay.bar:Show()
+	plate:Show()
+	overlay:Show()
+	directBossOverlays[anchor.name] = overlay
+	return overlay
+end
+
+local function UpdateDirectBossOverlays(settings, now)
+	if not IsReborn() then
+		return
+	end
+	local active = {}
+	for index = 1, table.getn(anchors) do
+		local anchor = anchors[index]
+		if (anchor.kind == "boss" or anchor.kind == "final")
+				and anchor.modelHeight and anchor.modelHeight >= TALL_MODEL_HEIGHT
+				and anchor.tallX and anchor.tallY then
+			local duplicate = false
+			for other = 1, table.getn(anchors) do
+				if other ~= index and anchors[other].name == anchor.name then
+					duplicate = true
+					break
+				end
+			end
+			if not duplicate then
+				local isTarget = UnitExists("target") and UnitName("target") == anchor.name
+				local isLit = lit and lit == anchor.name
+					and (not litId or not anchor.unit or tostring(anchor.unit) == litId)
+				local wanted = not settings.hidden and (settings.show.boss
+					or (isTarget and settings.targetPlate ~= false) or isLit)
+				local hasNative = false
+				for each = 1, shownCount do
+					local native = visible[each]
+					if not native.lastFriend and native.lastName == anchor.name then
+						hasNative = true
+						break
+					end
+				end
+				if wanted and not hasNative then
+					local overlay = directBossOverlays[anchor.name] or CreateDirectBossOverlay(anchor)
+					active[anchor.name] = true
+					overlay.lastSeenAt = now
+					overlay.directAnchorId = anchor.id
+					overlay.lastName, overlay.claimName, overlay.unit = anchor.name, anchor.name, anchor.unit
+					if overlay.kind ~= anchor.kind then
+						Dress(overlay, anchor.kind)
+					end
+					-- Keep the cached position immediately current; the overlay's
+					-- own OnUpdate continues tracking the camera between scans.
+					PositionDirectBossOverlay(overlay, anchor)
+					overlay.plate:Show()
+					overlay:Show()
+
+					local health, maximum = RebornBossHealth(overlay)
+					local share = health and maximum and maximum > 0
+						and math.max(0, math.min(1, health / maximum)) or 0
+					local across = math.floor(share * overlay.width * 2 + 0.5) / 2
+					if across ~= overlay.across then
+						overlay.across = across
+						Lay(overlay.fill, overlay.bar, 0, overlay.width, overlay.height, across)
+					end
+					local percent = math.floor(share * 100 + 0.5)
+					if percent == 0 and share > 0 then percent = 1 end
+					if percent ~= overlay.percent then
+						overlay.percent = percent
+						overlay.share:SetText(percent.."%")
+					end
+					local isTarget = UnitExists("target") and UnitName("target") == anchor.name
+					local edge = isTarget and "target" or "none"
+					if edge ~= overlay.edge or not overlay.painted then
+						overlay.edge, overlay.fade = edge, 1
+						Paint(overlay)
+					end
+					UpdatePlateDebuffs(overlay, isTarget, settings)
+					UpdateCC(overlay, isTarget, settings)
+				end
+			end
+		end
+	end
+	for name, overlay in pairs(directBossOverlays) do
+		if not active[name] and now - (overlay.lastSeenAt or 0) > 0.5 then
+			overlay.plate:Hide()
+		end
+	end
+end
+
+-- Refresh only tall-boss positions after the camera projection. This avoids
+-- waiting for the full native-plate claim/matching pass to move direct overlays.
+local function RefreshDirectBossPositions()
+	if not IsReborn() or type(AZS_ProjectWorldAnchors) ~= "function"
+			or type(AZS_ProjectWorldPoint) ~= "function" then
+		return
+	end
+	local requests, mapping = {}, {}
+	for index = 1, table.getn(anchors) do
+		local anchor = anchors[index]
+		if (anchor.kind == "boss" or anchor.kind == "final")
+				and anchor.modelHeight and anchor.modelHeight >= TALL_MODEL_HEIGHT then
+			table.insert(requests, { anchorId = anchor.id, attachment = "position",
+				offset = { x = 0, y = 0, z = 0 } })
+			table.insert(mapping, index)
+		end
+	end
+	if table.getn(requests) == 0 then
+		return
+	end
+	local ok, result = pcall(AZS_ProjectWorldAnchors, requests)
+	if not ok or not result or not result.entries then
+		return
+	end
+	local world = WorldFrame:GetEffectiveScale()
+	local ratio = UIParent:GetEffectiveScale() / world
+	for index = 1, math.min(table.getn(result.entries), table.getn(mapping)) do
+		local anchor = anchors[mapping[index]]
+		local body = result.entries[index]
+		if body and body.worldX and body.worldY and body.worldZ then
+			local x, y, usedHeight, fallback = ProjectTallBossPosition(body, anchor)
+			if x and y then
+				anchor.tallX, anchor.tallY = x, y
+				anchor.tallProjectionHeight, anchor.tallProjectionFallback = usedHeight, fallback
+				local overlay = directBossOverlays[anchor.name]
+				if overlay and overlay.directAnchorId == anchor.id and overlay.plate:IsShown() then
+					PositionDirectBossOverlay(overlay, anchor)
+				end
+			end
+		end
+	end
 end
 
 -- The plate to line: the one its unit's anchor claimed, else the first of
@@ -1734,13 +2387,13 @@ local function SetHovered(overlay)
 		Glow(was, false)
 		Raise(was)
 		if Settings().clickThrough then
-			was.plate:EnableMouse(false)
+			SetPlateMouse(was, false)
 		end
 	end
 	if overlay then
 		Glow(overlay, true)
 		Raise(overlay)
-		overlay.plate:EnableMouse(true)
+		SetPlateMouse(overlay, true)
 	end
 end
 
@@ -1790,6 +2443,25 @@ function SurvivorPlates_SetOverlapping(on)
 	end
 end
 
+-- Reborn's projection hook runs after the camera moves. Claim there so
+-- projected anchors and native plate centers are compared in the same frame.
+-- Older API builds retain the existing timer-based fallback.
+local worldClaimRegistered = false
+local lastWorldClaimAt = 0
+
+if IsReborn() and type(AZS_RegisterWorldAnchorFrameHandler) == "function" then
+	local function ClaimAfterWorldProjection()
+		if shownCount > 0 then
+			Claim()
+			lastWorldClaimAt = GetTime()
+		end
+		-- Run after Claim so newly measured model heights are available, but
+		-- keep direct-boss tracking independent of Claim's native-plate work.
+		RefreshDirectBossPositions()
+	end
+	worldClaimRegistered = pcall(AZS_RegisterWorldAnchorFrameHandler, ClaimAfterWorldProjection)
+end
+
 -- The Original client discovers newly appended children; Reborn also
 -- revisits existing children because their native plate regions may lag.
 local scanned = 0
@@ -1798,6 +2470,7 @@ local readWait, claimWait = READ_EVERY, CLAIM_EVERY
 local discoveryWait = 0
 local scanner = CreateFrame("Frame")
 scanner:SetScript("OnUpdate", function()
+	if Settings().hidden then return end
 	RefreshLiveKinds()
 
 	-- The party changed (a friend joined or left): every plate looks again, a
@@ -1847,14 +2520,16 @@ scanner:SetScript("OnUpdate", function()
 		local overlay = overlays[index]
 		local plate = overlay.plate
 		if plate:IsVisible() then
-			-- A hidden-to-visible transition is another sign that the client has
-			-- returned a pooled frame to service. Clear old identity before this
-			-- frame can be considered for anchor claims or target/debuff matching.
+			-- A hidden-to-visible transition may be the same unit returning to
+			-- view. Keep its last confirmed anchor as a revalidation hint, but
+			-- retire the time-limited claim until the current projection confirms it.
+			-- Update() still clears everything if the native frame has a new occupant.
 			if IsReborn() then
 				if not overlay.wasVisible then
-					if overlay.resetOccupant then
-						overlay.resetOccupant()
-					end
+					overlay.claim, overlay.claimName, overlay.claimAt, overlay.unit = nil, nil, 0, nil
+					overlay.claimAnchorId = nil
+					overlay.anchorConfirmedThisVisit = false
+					overlay.kind, overlay.painted = nil, nil
 					overlay.wasVisible = true
 				end
 			end
@@ -1875,10 +2550,16 @@ scanner:SetScript("OnUpdate", function()
 			readWait = 0
 			ReadAnchors()
 		end
+		-- The frame handler claims immediately after camera projection. Keep
+		-- a throttled timer fallback too: native plate names/layout can settle
+		-- just after that callback, and some camera frames may not trigger it.
 		claimWait = claimWait + arg1
 		if claimWait >= CLAIM_EVERY then
 			claimWait = 0
-			Claim()
+			if not worldClaimRegistered or GetTime() - lastWorldClaimAt >= CLAIM_EVERY then
+				Claim()
+				lastWorldClaimAt = GetTime()
+			end
 		end
 	end
 	local hasTarget = UnitExists("target") and bright == 1
@@ -1886,6 +2567,7 @@ scanner:SetScript("OnUpdate", function()
 	targetKind = hasTarget and AZS_UnitKind and KIND_OF[AZS_UnitKind("target") or ""] or nil
 	litOverlay = Lit()
 	local settings, now = Settings(), GetTime()
+	UpdateDirectBossOverlays(settings, now)
 	for index = 1, shownCount do
 		Update(visible[index], settings, hasTarget, now)
 	end
@@ -1910,7 +2592,8 @@ end
 -- The client's enemy plates wanted: while any enemy kind is on; with every
 -- one off, while an enemy is your target and Your target always is on, so
 -- its plate is there to show (the rest stay hidden, their kinds being off).
--- None for whoever chose no plates at all, /splates none.
+-- None for whoever chose no plates at all, /splates none. The master
+-- disabled state is handled separately as a full native passthrough.
 local function EnemiesWanted()
 	local settings = Settings()
 	if settings.hidden then
@@ -1922,30 +2605,91 @@ local function EnemiesWanted()
 	return settings.targetPlate ~= false and UnitExists("target") and UnitCanAttack("player", "target") and true or false
 end
 
--- The client's enemy plates as wanted; its friendly plates while any
--- friend's is, and left as the game has them until one was chosen.
+-- Survivor Plates uses the game's native frames as its data and display
+-- surfaces, so both native nameplate CVars must stay enabled in custom mode.
+-- The separate "The game's" option controls whether they remain enabled when
+-- Survivor Plates is off.
+-- Forward-declare frames used by ApplyShown; their creation is below.
+local guard, mouseWatch
+
 local function ApplyShown()
 	local settings = Settings()
-	if not EnemiesWanted() then
-		HideNameplates()
-		NAMEPLATES_ON = nil
-	else
-		ShowNameplates()
-		NAMEPLATES_ON = 1
+	if settings.hidden then
+		-- Relinquish the shared native plates. Restore only properties that
+		-- still match our own modifications; leave newer addon styling intact.
+		for index = 1, table.getn(overlays) do
+			RestoreNativePlate(overlays[index])
+		end
+		for _, overlay in pairs(directBossOverlays) do
+			overlay:Hide()
+		end
+		scanner:Hide()
+		guard:Hide()
+		mouseWatch:Hide()
+		-- "The game's" OFF is the user's explicit neither state. When it is
+		-- ON, explicitly restore native visibility after a previous neither
+		-- state; merely leaving the Blizzard helpers untouched is not enough.
+		if settings.nativeHidden then
+			HideNameplates()
+			if HideFriendNameplates then
+				HideFriendNameplates()
+			end
+			NAMEPLATES_ON, FRIENDNAMEPLATES_ON = nil, nil
+		else
+			ShowNameplates()
+			if ShowFriendNameplates then
+				ShowFriendNameplates()
+			end
+			NAMEPLATES_ON, FRIENDNAMEPLATES_ON = 1, 1
+		end
+		return
 	end
-	if not settings.hidden and AnyShown(true) and ShowFriendNameplates then
+
+	-- Re-enable custom behavior on the already-discovered native plates.
+	for index = 1, table.getn(overlays) do
+		ReskinNativePlate(overlays[index])
+	end
+	for _, overlay in pairs(directBossOverlays) do
+		overlay:Show()
+	end
+	scanner:Show()
+	guard:Show()
+	mouseWatch:Show()
+	-- Keep both native pools available while custom plates are active.
+	-- Survivor Plates filters individual kinds in its overlays; it must not
+	-- use the game's global CVars for those per-kind choices.
+	ShowNameplates()
+	if ShowFriendNameplates then
 		ShowFriendNameplates()
-		FRIENDNAMEPLATES_ON = 1
-	elseif settings.friendsChosen and HideFriendNameplates then
-		HideFriendNameplates()
-		FRIENDNAMEPLATES_ON = nil
 	end
+	NAMEPLATES_ON, FRIENDNAMEPLATES_ON = 1, 1
+end
+
+-- SurvivorUI's "The game's" choice: restore native visibility or hide native
+-- plates for the neither state. Custom mode is unaffected by this preference.
+function SurvivorPlates_SetNativeShown(on)
+	local settings = Settings()
+	settings.nativeHidden = not on
+	if settings.hidden then
+		ApplyShown()
+	end
+end
+
+-- Change the custom/native choices as one transition. The options panel uses
+-- this when toggling SurvivorPlates so ApplyShown never sees an intermediate
+-- state with both modes disabled.
+function SurvivorPlates_SetModes(customOn, nativeOn)
+	local settings = Settings()
+	settings.hidden = not customOn
+	settings.nativeHidden = not nativeOn
+	ApplyShown()
 end
 
 scanner:RegisterEvent("PLAYER_ENTERING_WORLD")
 scanner:RegisterEvent("PARTY_MEMBERS_CHANGED")
 scanner:RegisterEvent("PLAYER_TARGET_CHANGED")
 scanner:SetScript("OnEvent", function()
+	if Settings().hidden then return end
 	if event == "PARTY_MEMBERS_CHANGED" then
 		kindsVersion = kindsVersion + 1
 		return
@@ -1968,8 +2712,9 @@ end)
 -- plates are put back as chosen here every half second; the friends' plates
 -- only once a friend's kind was chosen.
 local guardWait = 0
-local guard = CreateFrame("Frame")
+guard = CreateFrame("Frame")
 guard:SetScript("OnUpdate", function()
+	if Settings().hidden then return end
 	guardWait = guardWait + arg1
 	if guardWait < 0.5 then
 		return
@@ -1992,20 +2737,23 @@ end)
 -- (TurnOrActionStart is its own) nor let one button through and not the
 -- other, and it gives every plate its mouse back as a camera turn ends: taken
 -- away again every frame, but from the plate the mouse is on, which targets.
-local mouseWatch = CreateFrame("Frame")
+mouseWatch = CreateFrame("Frame")
 mouseWatch:SetScript("OnUpdate", function()
-	if not Settings().clickThrough then
+	if Settings().hidden or not Settings().clickThrough then
 		return
 	end
 	for index = 1, table.getn(overlays) do
 		local plate = overlays[index].plate
 		if plate:IsMouseEnabled() and overlays[index] ~= hovered then
-			plate:EnableMouse(false)
+			SetPlateMouse(overlays[index], false)
 		end
 	end
 end)
 
 local function Restyle()
+	if Settings().hidden then
+		return
+	end
 	for index = 1, table.getn(overlays) do
 		Dress(overlays[index], overlays[index].kind or "normal")
 	end
@@ -2015,6 +2763,8 @@ local function Say(text)
 	DEFAULT_CHAT_FRAME:AddMessage("Survivor Plates: "..text)
 end
 
+-- A one-shot Reborn snapshot of the live anchors and native plates. This is
+-- deliberately on demand: it does not add work to the frame/update loop.
 -- Each kind's command (all, friends: the earlier ones) and its name.
 local COMMAND_KINDS = { normal = "normal", all = "normal", elites = "elite", guardians = "guardian", bosses = "boss",
 	pets = "pet", friends = "pet", totems = "totem", party = "party", coop = "party" }
@@ -2065,7 +2815,7 @@ SlashCmdList["SURVIVORPLATES"] = function(msg)
 		-- Off: each plate takes the mouse again at once.
 		if not settings.clickThrough then
 			for index = 1, table.getn(overlays) do
-				overlays[index].plate:EnableMouse(true)
+				SetPlateMouse(overlays[index], true)
 			end
 		end
 		Say(settings.clickThrough and "clicks go through the plates: the camera turns from over one, and a click on one goes to the world."

@@ -38,35 +38,92 @@ SurvivorUI_CanStandBy = true
 SurvivorUI_Standby = SurvivorUIClassicDB and SurvivorUIClassicDB.use == "classic" or nil
 if SurvivorUI_Standby then return end
 
+-- AzerothSurvivorsUI disables its own modules when SurvivorUI is enabled and
+-- loadable. If it was already loaded, turn it off for the next session and
+-- ask for one UI reload. IsAddOnLoaded must receive its addon-list index:
+-- AzerothSurvivorsUI's conflict code masks name-based checks for itself.
+do
+	local checked
+	local conflictReload = CreateFrame("Frame")
+	conflictReload:RegisterEvent("PLAYER_ENTERING_WORLD")
+	conflictReload:SetScript("OnEvent", function()
+		if checked then
+			return
+		end
+		checked = true
+
+		if type(GetAddOnInfo) ~= "function" or type(GetNumAddOns) ~= "function"
+			or type(IsAddOnLoaded) ~= "function" or type(DisableAddOn) ~= "function" then
+			return
+		end
+
+		-- Match the exact condition in AzerothSurvivorsUI/Core/Conflicts.lua.
+		local _, _, _, survivorEnabled, survivorLoadable = GetAddOnInfo("SurvivorUI")
+		if not (survivorEnabled and survivorLoadable) then
+			return
+		end
+
+		local gameIndex
+		for index = 1, GetNumAddOns() do
+			local name = GetAddOnInfo(index)
+			if name == "AzerothSurvivorsUI" then
+				gameIndex = index
+				break
+			end
+		end
+		if not gameIndex or not IsAddOnLoaded(gameIndex) then
+			return
+		end
+
+		DisableAddOn("AzerothSurvivorsUI")
+
+		if type(StaticPopupDialogs) == "table" and type(StaticPopup_Show) == "function" then
+			local popup = "SURVIVORUI_DISABLE_AZEROTHSURVIVORSUI"
+			StaticPopupDialogs[popup] = {
+				text = SurvivorUI_T("AzerothSurvivorsUI has been disabled because it conflicts with SurvivorUI. Reload the UI now to apply the change?"),
+				button1 = SurvivorUI_T("Reload"),
+				button2 = SurvivorUI_T("Later"),
+				OnAccept = function()
+					if type(ReloadUI) == "function" then
+						ReloadUI()
+					end
+				end,
+				timeout = 0,
+				whileDead = 1,
+				hideOnEscape = 1,
+			}
+			StaticPopup_Show(popup)
+		elseif DEFAULT_CHAT_FRAME then
+			DEFAULT_CHAT_FRAME:AddMessage(SurvivorUI_T("AzerothSurvivorsUI has been disabled. Type /reload to apply the change."))
+		end
+	end)
+end
+
 -- Reborn has its own distinct API; will be used to keep Original behavior separate.
 function SurvivorUI_IsReborn()
     return type(AZS) == "table" and type(AZS.On) == "function"
 end
 
--- Reborn's displayed difficulty string takes precedence, including new tiers
--- such as Mythic. Unknown or absent strings fall back to the numeric Heroic field.
+-- Reborn's displayed difficulty string is authoritative, including new tiers
+-- such as Mythic. Do not infer it from the separate numeric Heroic field.
 -- Used by Tracker.lua and Dial.lua
-function SurvivorUI_RebornDifficulty(diff, heroic)
-    if type(diff) == "string" then
-        local value = string.gsub(diff, "^%s*(.-)%s*$", "%1")
-        local lower = string.lower(value)
-        if lower == "mythic" then
-            return "Mythic", "M", "heroic"
-        elseif lower == "normal" then
-            return "Normal", "N", "normal"
-        else
-            local tier = string.match(value, "^[Hh][Ee][Rr][Oo][Ii][Cc]%s+([IVXivx]+)$")
-            if tier then
-                tier = string.upper(tier)
-                return "Heroic "..tier, tier, "heroic"
-            end
-        end
+function SurvivorUI_RebornDifficulty(diff)
+    if type(diff) ~= "string" then
+        return
     end
 
-    heroic = tonumber(heroic)
-    if heroic ~= nil then
-        return SurvivorUI_HeroicName(heroic), SurvivorUI_HeroicShort(heroic),
-            heroic > 0 and "heroic" or "normal"
+    local value = string.gsub(diff, "^%s*(.-)%s*$", "%1")
+    local lower = string.lower(value)
+    if lower == "mythic" then
+        return "Mythic", "M", "heroic"
+    elseif lower == "normal" then
+        return "Normal", "N", "normal"
+    end
+
+    local tier = string.match(value, "^[Hh][Ee][Rr][Oo][Ii][Cc]%s+([IVXivx]+)$")
+    if tier then
+        tier = string.upper(tier)
+        return "Heroic "..tier, tier, "heroic"
     end
 end
 
@@ -3639,6 +3696,15 @@ globalFont:SetScript("OnEvent", function()
 		return
 	end
 	local settings = Settings()
+	-- New installations start with Dim. Existing installations keep the
+	-- former Hide behavior and all of their saved per-component choices.
+	if settings.cardsModeVersion == nil then
+		if settings.cardsMode ~= "hide" and settings.cardsMode ~= "dim" then
+			local fresh = settings.scaleVersion == nil and settings.partScale == nil
+			settings.cardsMode = fresh and "dim" or "hide"
+		end
+		settings.cardsModeVersion = 1
+	end
 	-- A new install (no scaleVersion yet: Mover.lua writes it as the hero
 	-- enters the world) starts with the author's look (v3.0.12): these, put
 	-- in where nothing is set. One from before keeps what nothing meant to it.

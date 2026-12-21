@@ -234,7 +234,7 @@
 {"key":"shear","class":"demonhunter","id":904009,"name":"Shear","icon":"ability_demonhunter_hatefulstrike","school":1,"hit":40,"cooldown":1.3,"range":10,"legendary":true},
 {"key":"soul_cleave","class":"demonhunter","id":904010,"name":"Soul Cleave","icon":"ability_demonhunter_soulcleave","school":32,"hit":70,"cooldown":3,"range":12,"legendary":true},
 {"key":"spirit_bomb","class":"demonhunter","id":904011,"name":"Spirit Bomb","icon":"inv_icon_shadowcouncilorb_purple","school":4,"hit":82,"cooldown":8,"range":12,"legendary":true},
-{"key":"sigil_of_flame","class":"demonhunter","id":904012,"name":"Sigil of Flame","icon":"ability_demonhunter_sigilofinquisition","school":4,"hit":55,"cooldown":7,"range":25,"legendary":true},
+{"key":"sigil_of_flame","class":"demonhunter","id":904012,"name":"Sigil of Flame","icon":"ability_demonhunter_sigilofinquisition","school":4,"hit":385,"cooldown":7,"range":25,"legendary":true},
 {"key":"sigil_of_misery","class":"demonhunter","id":904013,"name":"Sigil of Misery","icon":"ability_demonhunter_sigilofmisery","school":32,"hit":6,"cooldown":20,"range":25,"legendary":true},
 {"key":"fiery_brand","class":"demonhunter","id":904014,"name":"Fiery Brand","icon":"ability_demonhunter_fierybrand","school":4,"hit":120,"cooldown":12,"range":20,"legendary":true},
 {"key":"demon_spikes","class":"demonhunter","id":904015,"name":"Demon Spikes","icon":"ability_demonhunter_demonspikes","school":1,"hit":0,"cooldown":10,"range":0,"legendary":true},

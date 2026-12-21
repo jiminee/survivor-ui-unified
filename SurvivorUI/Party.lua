@@ -7,7 +7,8 @@
 --   friend is down, a gold fill while you bring them back (AZS_GetRevive's
 --   reviving and rshare), "Reviving you" on the friend bringing you back.
 --   Hover one for their damage this run (AZS_GetPartyMeter); click to
---   target. The game's own party frames (the stock 1.12 ones) are put away
+--   inspect in Reborn, target in Original. The game's own party frames
+--   (the stock 1.12 ones) are put away
 --   while these are on. Left of your frame, party1 at the bottom and each
 --   next one over it, or each next one under it (the Party tab, "Order":
 --   SurvivorUIDB.partyDown), until moved (move mode: "Party frames"): the
@@ -236,7 +237,7 @@ local function Tip(row)
 	end
 	if row.sample then
 		GameTooltip:AddLine(SurvivorUI_T("A sample: your friends show here in a party."), 0.6, 0.6, 0.65, 1)
-	else
+	elseif not (SurvivorUI_IsReborn and SurvivorUI_IsReborn()) then
 		GameTooltip:AddLine(SurvivorUI_T("Click to target."), 0.6, 0.6, 0.65)
 	end
 	GameTooltip:Show()
@@ -288,7 +289,16 @@ local function Row(index)
 
 	row:RegisterForClicks("LeftButtonUp")
 	row:SetScript("OnClick", function()
-		if not this.sample and UnitExists(this.unit) then
+		if this.sample or not UnitExists(this.unit) then
+			return
+		end
+		-- Reborn's native inspection controller opens the party member's
+		-- character pane. Original retains its existing target behavior.
+		if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
+			if AZS_InspectUnit then
+				AZS_InspectUnit(this.unit)
+			end
+		else
 			TargetUnit(this.unit)
 		end
 	end)

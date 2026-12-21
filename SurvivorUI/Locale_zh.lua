@@ -1420,4 +1420,10 @@ SurvivorUI_WORDS.zh = {
 	["Gold earned during this run"] = "本局获得的金币",
 	["Event currency"] = "活动货币",
 	["Snowballs collected during this run"] = "本局收集的雪球",
+
+	-- Automatic handling of the AzerothSurvivorsUI conflict.
+	["AzerothSurvivorsUI has been disabled because it conflicts with SurvivorUI. Reload the UI now to apply the change?"] = "AzerothSurvivorsUI 已因与 SurvivorUI 冲突而被禁用。现在重新加载界面以应用更改吗？",
+	["AzerothSurvivorsUI has been disabled. Type /reload to apply the change."] = "AzerothSurvivorsUI 已被禁用。输入 /reload 以应用更改。",
+	["Reload"] = "重新加载",
+
 }

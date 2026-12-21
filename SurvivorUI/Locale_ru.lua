@@ -1425,4 +1425,10 @@ SurvivorUI_WORDS.ru = {
 	["Gold earned during this run"] = "Золото, заработанное за этот забег",
 	["Event currency"] = "Валюта события",
 	["Snowballs collected during this run"] = "Снежки, собранные за этот забег",
+
+	-- Automatic handling of the AzerothSurvivorsUI conflict.
+	["AzerothSurvivorsUI has been disabled because it conflicts with SurvivorUI. Reload the UI now to apply the change?"] = "AzerothSurvivorsUI отключён из-за конфликта с SurvivorUI. Перезагрузить интерфейс сейчас, чтобы применить изменение?",
+	["AzerothSurvivorsUI has been disabled. Type /reload to apply the change."] = "AzerothSurvivorsUI отключён. Введите /reload, чтобы применить изменение.",
+	["Reload"] = "Перезагрузить",
+
 }

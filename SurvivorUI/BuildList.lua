@@ -2944,11 +2944,42 @@ function SurvivorUI_SetRangeSpell(class, key)
 	longest.at = -10
 end
 
+-- Reborn's curated spell catalog is the range source of truth. Its
+-- entries are { key, name, yards }; do not depend on localized tooltips or
+-- action-button slots for range geometry.
+local function RebornSpellYards(class, key)
+	local catalog = SURVIVORUI_REBORN_SPELLS
+	local entries = catalog and class and catalog[class]
+	for index = 1, table.getn(entries or {}) do
+		local entry = entries[index]
+		if entry and entry[1] == key then
+			return tonumber(entry[3])
+		end
+	end
+end
+
+local function RangeEligible(key)
+	return key and not (LASTING[key] or HEALING[key] or ABSORBING[key]
+		or (REBORN and (REBORN_LASTING[key] or REBORN_HEALING[key] or REBORN_ABSORBING[key])))
+end
+
 -- Whether the build holds this spell (the racial left out), and its reach
--- now, in yards, read off its button's tooltip.
+-- now, in yards. Reborn reads its curated class catalog; Original keeps the
+-- established action-button tooltip lookup.
 function SurvivorUI_SpellReach(key)
 	local spells = AZS_SPELLS or {}
 	local count = table.getn(spells)
+	if REBORN then
+		local _, class = UnitClass("player")
+		local _, _, racialKey = RacialAbilities(spells)
+		for index = 1, count do
+			local spellKey = Field(spells[index], "key", 1)
+			if spellKey == key and spellKey ~= racialKey then
+				return true, RebornSpellYards(class, key)
+			end
+		end
+		return false
+	end
 	for index = 1, count - 1 do
 		local entry = spells[index]
 		if Field(entry, "key", 1) == key then
@@ -2961,31 +2992,54 @@ end
 
 function SurvivorUI_LongestReach()
 	local choice = SurvivorUI_RangeSpell()
-	if GetTime() - longest.at < 2 and longest.seen == AZS_SPELLS_UPDATED and longest.choice == choice then
+	if GetTime() - longest.at < 2 and longest.seen == AZS_SPELLS_UPDATED
+		and longest.choice == choice and (not REBORN or longest.abilities == AZS_ABILITIES) then
 		return longest.yards, longest.name, longest.why
 	end
 	longest.at, longest.seen, longest.choice = GetTime(), AZS_SPELLS_UPDATED, choice
+	longest.abilities = REBORN and AZS_ABILITIES or nil
 	longest.yards, longest.name, longest.why = nil, nil, choice and "missing" or nil
 	local spells = AZS_SPELLS or {}
 	local count = table.getn(spells)
 	local chosenYards, chosenName
-	for index = 1, count - 1 do
-		local entry = spells[index]
-		local key = Field(entry, "key", 1)
-		if key and key == choice then
-			-- Held: no longer missing, though its reach may not read.
-			longest.why = nil
-		end
-		if key and not (LASTING[key] or HEALING[key] or ABSORBING[key]
-			or (REBORN and (REBORN_LASTING[key] or REBORN_HEALING[key] or REBORN_ABSORBING[key]))) then
-			local name = SpellName(key)
-			local reach = Reach(Slot(index, count), name, Field(entry, "rank", 3))
-			local yards = reach and tonumber((string.gsub(reach, " yd$", "")))
-			if yards and key == choice then
-				chosenYards, chosenName = yards, name
+	if REBORN then
+		local _, class = UnitClass("player")
+		local _, _, racialKey = RacialAbilities(spells)
+		for index = 1, count do
+			local key = Field(spells[index], "key", 1)
+			if key and key == choice and key ~= racialKey then
+				-- Held: no longer missing, even if it has no catalog range.
+				longest.why = nil
 			end
-			if yards and yards > (longest.yards or 0) then
-				longest.yards, longest.name = yards, name
+			if RangeEligible(key) and key ~= racialKey then
+				local yards = RebornSpellYards(class, key)
+				local name = SpellName(key)
+				if yards and key == choice then
+					chosenYards, chosenName = yards, name
+				end
+				if yards and yards > (longest.yards or 0) then
+					longest.yards, longest.name = yards, name
+				end
+			end
+		end
+	else
+		for index = 1, count - 1 do
+			local entry = spells[index]
+			local key = Field(entry, "key", 1)
+			if key and key == choice then
+				-- Held: no longer missing, though its reach may not read.
+				longest.why = nil
+			end
+			if RangeEligible(key) then
+				local name = SpellName(key)
+				local reach = Reach(Slot(index, count), name, Field(entry, "rank", 3))
+				local yards = reach and tonumber((string.gsub(reach, " yd$", "")))
+				if yards and key == choice then
+					chosenYards, chosenName = yards, name
+				end
+				if yards and yards > (longest.yards or 0) then
+					longest.yards, longest.name = yards, name
+				end
 			end
 		end
 	end

@@ -214,6 +214,7 @@ local rebornKinds = {
 	tether = "bannersRebornGameplay",
 	wave = "bannersRebornGameplay",
 	ring = "bannersRebornGameplay",
+	orb = "bannersRebornGameplay",
 	magnet = "bannersRebornRunes",
 	rune = "bannersRebornRunes",
 	zone = "bannersRebornRunUpdates",
@@ -241,6 +242,7 @@ local function IsRebornGameplayBanner(banner)
 		or banner.kind == "tether"
 		or banner.kind == "wave"
 		or banner.kind == "ring"
+		or banner.kind == "orb"
 		or (banner.kind == "boss" and banner.name == "Twilight Vortex")
 end
 

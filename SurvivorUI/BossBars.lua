@@ -982,6 +982,17 @@ local function ReadRebornAnchors()
 	end
 
 	local found, cursor = {}, nil
+	local liveGuardians = {}
+	if AZS_GetGuardians then
+		local ok, guardians = pcall(AZS_GetGuardians)
+		if ok and type(guardians) == "table" then
+			for _, guardian in pairs(guardians) do
+				if type(guardian) == "table" and guardian.id ~= nil then
+					liveGuardians[tostring(guardian.id)] = true
+				end
+			end
+		end
+	end
 
 	for page = 1, 4 do
 		local ok, result = pcall(AZS_GetWorldAnchors, REBORN_ANCHOR_QUERY, cursor, 256)
@@ -992,12 +1003,15 @@ local function ReadRebornAnchors()
 		for index = 1, table.getn(result.entries) do
 			local entry = result.entries[index]
 			if type(entry) == "table" and entry.kind and entry.name and entry.anchorId then
+				local unit = entry.unitId and tostring(entry.unitId)
 				table.insert(found, {
 					anchorId = entry.anchorId,
 					kind = entry.kind,
 					name = entry.name,
-					unit = entry.unitId and tostring(entry.unitId),
+					unit = unit,
 					guid = entry.guid and tostring(entry.guid),
+					guardianConfirmed = entry.kind == "guardian" and unit ~= nil
+						and liveGuardians[unit] == true,
 				})
 			end
 		end
@@ -1181,35 +1195,56 @@ local function ProjectRebornAnchors()
 		return nil
 	end
 
-	local requests = {}
+	-- Confirmed Reborn Guardians use adaptive body-height samples, as in
+	-- SurvivorPlates. The native nameplate height varies by creature.
+	local guardianOffsets = { 10, 12, 14, 16, 18 }
+	local requests, requestMap = {}, {}
 	for index = 1, count do
-		requests[index] = {
-			anchorId = rebornAnchors[index].anchorId,
-			-- Elite nameplates are vertically offset from the creature base.
-			-- Project their base position so the horizontal coordinate can be matched.
-			-- Keep the existing overhead projection for Guardians and bosses.
-			attachment = rebornAnchors[index].kind == "elite"
-				and "position" or "overhead",
-			offset = { x = 0, y = 0, z = 0 },
-		}
-	end
-
-	local ok, result = pcall(AZS_ProjectWorldAnchors, requests)
-	if not ok or type(result) ~= "table" or type(result.entries) ~= "table" then
-		return nil
+		local anchor = rebornAnchors[index]
+		if anchor.guardianConfirmed then
+			for offsetIndex = 1, table.getn(guardianOffsets) do
+				table.insert(requests, {
+					anchorId = anchor.anchorId,
+					attachment = "position",
+					offset = { x = 0, y = 0, z = guardianOffsets[offsetIndex] },
+				})
+				table.insert(requestMap, index)
+			end
+		else
+			table.insert(requests, {
+				anchorId = anchor.anchorId,
+				-- Elite nameplates are vertically offset from the creature base.
+				-- Project their base position so the horizontal coordinate can be matched.
+				-- Other anchors retain their existing overhead projection.
+				attachment = anchor.kind == "elite" and "position" or "overhead",
+				offset = { x = 0, y = 0, z = 0 },
+			})
+			table.insert(requestMap, index)
+		end
 	end
 
 	local spots = {}
-	for index = 1, count do
-		local spot = result.entries[index]
-		if spot and spot.state == "onScreen" and spot.x and spot.y then
-			spots[index] = { x = spot.x, y = spot.y }
+	for first = 1, table.getn(requests), 256 do
+		local batch = {}
+		local last = math.min(first + 255, table.getn(requests))
+		for requestIndex = first, last do
+			table.insert(batch, requests[requestIndex])
+		end
+		local ok, result = pcall(AZS_ProjectWorldAnchors, batch)
+		if ok and type(result) == "table" and type(result.entries) == "table" then
+			for offset = 1, table.getn(result.entries) do
+				local spot = result.entries[offset]
+				local anchorIndex = requestMap[first + offset - 1]
+				if anchorIndex and spot and spot.state == "onScreen" and spot.x and spot.y then
+					spots[anchorIndex] = spots[anchorIndex] or {}
+					table.insert(spots[anchorIndex], { x = spot.x, y = spot.y })
+				end
+			end
 		end
 	end
 
 	return spots
 end
-
 -- Record the plate assignment for every anchor. Only an Elite assignment
 -- updates the GUID-keyed health cache used by Boss Bars.
 local function RememberRebornAnchor(anchor, plate, now)
@@ -1238,25 +1273,34 @@ end
 -- screen coordinate matches the base projection, but their vertical
 -- coordinate does not. Match Elites horizontally; retain the original
 -- two-dimensional distance check for every other anchor kind.
-local function RebornPlateDistance(anchor, plate, spot)
-	local dx = plate.x - spot.x
-	local dy = plate.y - spot.y
+local function RebornPlateDistance(anchor, plate, spots)
+	if type(spots) ~= "table" then
+		return nil
+	end
 
-	if anchor.kind == "elite" then
-		if math.abs(dx) > REBORN_NEAR then
-			return nil
+	local best
+	for index = 1, table.getn(spots) do
+		local spot = spots[index]
+		local dx = plate.x - spot.x
+		local distance
+		if anchor.kind == "elite" then
+			if math.abs(dx) <= REBORN_NEAR then
+				distance = dx * dx
+			end
+		else
+			local dy = plate.y - spot.y
+			local candidate = dx * dx + dy * dy
+			if candidate <= REBORN_NEAR * REBORN_NEAR then
+				distance = candidate
+			end
 		end
-		return dx * dx
+		if distance and (not best or distance < best) then
+			best = distance
+		end
 	end
 
-	local distance = dx * dx + dy * dy
-	if distance <= REBORN_NEAR * REBORN_NEAR then
-		return distance
-	end
-
-	return nil
+	return best
 end
-
 -- Match world anchors to native plates. A fresh SurvivorPlates claim is
 -- already position-verified, so trust its stable anchor ID directly.
 -- Otherwise use Boss Bars' independent matching passes.

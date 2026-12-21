@@ -1384,7 +1384,7 @@ local function Tags()
 	local name, shortName, kind
 	if shown then
 		if M.reborn then
-			name, shortName, kind = SurvivorUI_RebornDifficulty(M.diff, M.heroic)
+			name, shortName, kind = SurvivorUI_RebornDifficulty(M.diff)
 		else
 			local heroic = tonumber(M.heroic)
 			if heroic then

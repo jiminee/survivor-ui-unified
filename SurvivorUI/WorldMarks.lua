@@ -440,7 +440,7 @@ local function ReadAll()
 	local health = Health()
 	spots = {}
 	base = nil
-	rangeAnchor = nil
+	rangeAnchor = reborn and { id = "player" } or nil
 	-- Each lair, for the guardians' rings (below), whatever the marks: its
 	-- spot, its state, and whether its guardian is home (within 3 yards of
 	-- it: only then does it wake as the hero comes near).
@@ -1412,7 +1412,7 @@ local function DrawRing()
 	-- Reborn uses the moving player anchor and offsets directly from the hero.
 	local reborn = SurvivorUI_IsReborn()
 	local anchor = reborn and rangeAnchor or base
-	local ringOn = reach and anchor and heroAt and On("rangeWorld")
+	local ringOn = reach and anchor and On("rangeWorld") and (reborn or heroAt)
 
 	if ringOn then
 		for index = 1, RING_POINTS do

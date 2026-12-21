@@ -2072,21 +2072,30 @@ head:SetScript("OnEnter", function()
 	if tonumber(zone.diff) and tonumber(zone.diff) ~= 1 then
 		Pair(SurvivorUI_T("Zone difficulty"), "x"..zone.diff)
 	end
-	-- A Heroic level (the game's 0.121) is worth a line, the normal one not
-	-- unless in Hyper Mode (the game's 0.143); before it, the Run Options:
-	-- "100 100 100 100" is a normal run, anything else is worth a line.
-	local heroic = tonumber(zone.heroic)
-	if heroic then
-		local hyper = SurvivorUI_IsHyper(zone)
-		if heroic > 0 or hyper then
-			Pair(SurvivorUI_T("Difficulty"), SurvivorUI_DifficultyName(heroic, hyper))
+	-- Reborn's difficulty is the displayed string, not the separate numeric
+	-- Heroic field. Original keeps its existing Heroic and Run Options display.
+	if SurvivorUI_IsReborn() then
+		local name = SurvivorUI_RebornDifficulty(zone.diff)
+		if name and (name ~= "Normal" or SurvivorUI_IsHyper(zone)) then
+			Pair(SurvivorUI_T("Difficulty"), name)
 		end
-	elseif zone.mods then
-		local index = 0
-		for value in string.gfind(zone.mods, "%d+") do
-			index = index + 1
-			if MOD_NAMES[index] and value ~= "100" then
-				Pair(SurvivorUI_T(MOD_NAMES[index]), value.."%")
+	else
+		-- A Heroic level (the game's 0.121) is worth a line, the normal one not
+		-- unless in Hyper Mode (the game's 0.143); before it, the Run Options:
+		-- "100 100 100 100" is a normal run, anything else is worth a line.
+		local heroic = tonumber(zone.heroic)
+		if heroic then
+			local hyper = SurvivorUI_IsHyper(zone)
+			if heroic > 0 or hyper then
+				Pair(SurvivorUI_T("Difficulty"), SurvivorUI_DifficultyName(heroic, hyper))
+			end
+		elseif zone.mods then
+			local index = 0
+			for value in string.gfind(zone.mods, "%d+") do
+				index = index + 1
+				if MOD_NAMES[index] and value ~= "100" then
+					Pair(SurvivorUI_T(MOD_NAMES[index]), value.."%")
+				end
 			end
 		end
 	end

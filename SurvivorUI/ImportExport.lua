@@ -29,8 +29,8 @@ bannersRebornElite bannersRebornGuardian bannersRebornBoss
 bannersRebornRift bannersRebornCurse bannersRebornGameplay
 bannersRebornRunes bannersRebornRunUpdates bannersRebornRunEvents
 bannersRebornParty bannersRebornOther
-toastsEnabled toastsAchievements toastsTrophies toastsScale toastsIconSize toastsTextSize
-toastsDuration toastsMaximum toastsSpacing
+toastsEnabled toastsAchievements toastsTrophies toastsScale toastsIconSize
+toastsTextSize toastsDuration toastsMaximum toastsSpacing
 toastsTrophyOpacity toastsTrophyBorder toastsTrophyColor
 toastsAchievementOpacity toastsAchievementBorder toastsAchievementColor
 bossBars bossBarsBosses bossBarsBossHealth bossBarsBossSize bossBarsDebuffAlign
@@ -40,7 +40,7 @@ bossBarsGuardianHealth bossBarsGuardianSize bossBarsGuardians
 bossBarsMineFirst bossBarsMost bossHealth
 bossBarsRiftBosses bossBarsRiftBossHealth bossBarsRiftBossSize
 buildCooldown buildInfoOff buildLasting buildList buildRange buildRank
-buildShows buildSymbols gameBuildToo racials romanRanks cardsShow paneStatsStep
+buildShows buildSymbols gameBuildToo racials romanRanks cardsShow cardsMode
 chatSize clock12 coinRain coinSound counterSize counters customBanners
 critBox critLines critStats ctIcons ctLayout ctMeterColors ctShort
 debuffCounterColor debuffCounterFormat debuffCounterSize
@@ -48,7 +48,7 @@ dotCounter fearCounter shoutCounter totemCounter totemCounterColor
 totemCounterFormat totemCounterSize features floorHourglass globalFont
 guardians guardiansBarArrows guardiansBarHeight guardiansCount
 guardiansDocked guardiansFree guardiansNorth guideMapButton heroMarkerColor
-hideCharFriendsButtons
+hideCharFriendsButtons paneStatsStep
 historyKeep historyKeepWins historyLongest historyPhotos historyWhich
 hover classMarks itemLinks lootBackground lootLines lootLinesReborn lootLog
 jewelry jewelryColor jewelryEmpty jewelryNames jewelryRank jewelrySlot
@@ -59,7 +59,7 @@ markCounter markPartyIcons
 meter meterFold meterFoldUnder meterRanks meterView meterWindows
 minimapClock moveKey noBackgrounds noBackgroundsOff
 noGameBosses noGameBuild noGameClock noGameDash noGameFlag
-noGameLevels noGameLoot noGameMeter noGameRevive noGameTally
+noGameLevels noGameLoot noGameMeter noGameNameplates noGameRevive noGameTally
 nowMeter nowMeterLines nowMeterMode nowMeterWidth
 numberFont numberFontSize optionsAdvanced
 pace paceBanner paceBannerHold paceClassOnly paceEffects paceMinRuns paceWindow

@@ -1006,6 +1006,10 @@ SurvivorUI_OPTION_WORDS.ru = {
 
 	-- Nameplates.
 	["Survivor Plates puts a plate over the enemies near your hero and over your friends, each kind in its color."] = "Survivor Plates отображает таблички над противниками рядом с вашим героем и над вашими союзниками; для каждого типа используется свой цвет.",
+	["Custom nameplates for enemies and friends. Off: none unless The game's is on."] = "Пользовательские таблички для противников и союзников. При отключении таблички не отображаются, если не включены игровые.",
+	["Choose Survivor Plates for custom nameplates, The game's for native nameplates, or turn both off for none."] = "Выберите Survivor Plates для пользовательских табличек, «Игровые» для стандартных табличек или отключите оба варианта, чтобы скрыть все таблички.",
+	["Survivor Plates styles the enemies' and friends' nameplates. Turn it off to restore the game's native nameplates and hand all control back to the game."] = "Survivor Plates оформляет таблички противников и союзников. Отключите его, чтобы восстановить стандартные таблички игры и полностью передать управление обратно игре.",
+	["Native nameplates"] = "Стандартные таблички игры",
 	["Survivor Plates is not installed. It comes in the same download as Survivor UI."] = "Survivor Plates не установлен. Он входит в тот же пакет загрузки, что и Survivor UI.",
 	["Kobold Vermin"] = "Кобольд-вредитель",
 	["Rank and file"] = "Рядовой противник",
@@ -1229,9 +1233,12 @@ SurvivorUI_OPTION_WORDS.ru = {
 	["Shift"] = "Shift",
 	["The key held to see the grid and drag the pieces while you play. Another one, or none (Move UI only), when Alt is your push to talk."] = "Клавиша, которую нужно удерживать во время игры, чтобы видеть сетку и перетаскивать элементы. Если Alt используется для голосовой активации, выберите другую клавишу или отключите эту функцию (тогда перемещение будет доступно только через кнопку «Переместить интерфейс»).",
 	["While choosing cards"] = "Во время выбора карт",
-	["Hide everything while choosing cards"] = "Скрывать всё во время выбора карт",
-	["a level's cards and a new piece of jewelry: on a small screen they are large, and the pieces stood on them. Untick it for everything as before, or tick below only what you want over them."] = "Карты повышения уровня и новое украшение: на небольшом экране они занимают много места, а элементы интерфейса могут их перекрывать. Снимите отметку, чтобы всё осталось как прежде, или отметьте ниже только те элементы, которые хотите оставить поверх них.",
-	["A piece ticked stays lit over the game's dark veil and takes its clicks there, with its tooltips. In the cards' part of the screen (the action bar, the player frame) it fades out all the same, so nothing covers a card."] = "Отмеченный элемент остаётся видимым поверх затемнения игры, принимает нажатия и показывает подсказки. Однако в области экрана, занятой картами (панель действий и рамка игрока), он всё равно становится прозрачным, чтобы не перекрывать карты.",
+	["Presentation"] = "Режим отображения",
+	["Hide"] = "Скрывать",
+	["Dim"] = "Затемнять",
+	["Components to keep visible"] = "Элементы, которые нужно оставить видимыми",
+	["These components stay visible above the game's card-selection veil. This section is available only with Hide."] = "Эти элементы остаются видимыми поверх затемнения игры при выборе карт. Этот раздел доступен только в режиме «Скрывать».",
+	["When Hide is selected, checked components stay visible above the game's card-selection veil and retain their clicks and tooltips. Components in the cards' area still fade out so they don't cover a card."] = "В режиме «Скрывать» отмеченные элементы остаются видимыми поверх затемнения игры, принимают нажатия и показывают подсказки. В области карт они всё равно становятся прозрачными, чтобы не перекрывать карты.",
 	["Boss bars and guardians"] = "Полосы боссов и стражи",
 	["Reset"] = "Сброс",
 	["Every piece back in place"] = "Вернуть все элементы на место",
@@ -1363,7 +1370,7 @@ SurvivorUI_OPTION_WORDS.ru = {
 	["Rift: off"] = "Разлом: выкл.",
 	["Caches, boss chests and cursed chests on the minimap."] = "Тайники, сундуки боссов и проклятые сундуки на мини-карте.",
 	["Show the Downed Player marker on the minimap when a party member is downed."] = "Показывать на мини-карте метку павшего участника группы.",
-	["Rift crystals, sealed and open portals, and Goblin Treasury markers on the minimap."] = "Метки кристаллов разлома, закрытых и открытых порталов, а также сокровищницы гоблинов на мини-карте.",
+	["Rift crystals, sealed and open portals, Boss portals, and Goblin Treasury markers on the minimap."] = "Метки кристаллов разлома, закрытых и открытых порталов, порталов к боссу и сокровищницы гоблинов на мини-карте.",
 	["for friends down, caches, bosses, elites and awake guardians out of sight: an arrow on a ring round you toward the nearest few, with how far"] = "Для павших союзников, тайников, боссов, элитных противников и пробуждённых стражей вне поля зрения: стрелки на кольце вокруг вас указывают направление к ближайшим целям и расстояние до них.",
 
 	-- Reborn-only Achievement and Trophy toast options.

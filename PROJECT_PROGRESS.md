@@ -1,8 +1,8 @@
 # SurvivorUI Unified — Project Progress & Roadmap
 
 **Document created:** November 20, 2026
-**Last updated:** December 18, 2026
-**Project status as of:** December 18, 2026
+**Last updated:** December 21, 2026
+**Project status as of:** December 21, 2026
 **Repository:** https://github.com/jiminee/survivor-ui-unified
 **Current branch:** `main`
 
@@ -757,7 +757,9 @@ Continued the Reborn minimap and nameplate refinement work after the v2.0.0 rele
 ## 4.44 v3.1.0 — Reborn UI Refinements, Combat Meter, Notifications, and Data
 
 **Date:** December 16–18, 2026
-**Release status:** Development candidate; not yet published.
+**Release status:** Published as v3.1.0 on December 19, 2026.
+
+The candidate work recorded below was subsequently published in v3.1.0.
 
 **Changes recorded for this candidate:**
 - Added a dedicated Gameplay category to Reborn Banners and placed it before Other in the category controls.
@@ -765,7 +767,7 @@ Continued the Reborn minimap and nameplate refinement work after the v2.0.0 rele
 - Expanded Reborn banner classification for additional gameplay event types while retaining Other for unrecognized types.
 - Added the Reborn Amplified damage breakdown view to the Damage Meter, using a magenta/pink accent to distinguish it from existing meter views.
 - Refined Reborn Run Tracker middle-row alignment so visible elements are centered as a group, including when individual elements are hidden. Updated the Tracker Live Preview to reflect the same layout behavior.
-- Updated the Reborn reference-data snapshot to game patch 0.8.24 / API content revision 4df2cd41ac14a2c2.
+- Updated the Reborn reference-data snapshot to game patch 0.8.24 / API content revision 4df2cd41ac14a2c2. This was superseded by the 0.8.25 snapshot recorded in Section 4.45.
 - Updated reference-data documentation to distinguish selected JSON files stored in the repository from translation resources listed in the upstream API manifest.
 - Both addon TOCs declare version 3.1.0.
 - Retained the known-good SurvivorPlates baseline containing guardian, boss, and rift-boss HP lookup handling after portal transitions. The later fallback-projection experiments for oversized/off-screen Reborn enemy models are not part of this release baseline; they were rolled back after failing to resolve the issue and introducing choppy tracking.
@@ -789,40 +791,71 @@ Continued the Reborn minimap and nameplate refinement work after the v2.0.0 rele
 - Complete package verification using the required archive-root layout: LICENSE, SurvivorUI/, and SurvivorPlates/, with no enclosing versioned directory.
 - The user performs all Git operations and publishes the release.
 
+## 4.45 v3.2.0 — Reborn Data, Interface Options, Map Pins, and Nameplate Fixes
+
+**Date:** December 19–21, 2026
+**Release status:** Local candidate; not committed, tagged, or published.
+
+**Candidate scope recorded from the user's local working-tree inventory:**
+- Updated the Reborn reference-data snapshot from game patch 0.8.24 to 0.8.25. Changed data files include data/reborn/README.md, classes.json, index.json, legends.json, set_bonuses.json, spells.json, and talents.json.
+- Updated Reborn UI, configuration, and gameplay integration across Banners.lua, BossBars.lua, BuildList.lua, Dial.lua, ImportExport.lua, Jewelry.lua, MapPins.lua, Meter.lua, Mover.lua, Options.lua, Party.lua, SurvivorUI.lua, Tracker.lua, and WorldMarks.lua.
+- Updated SurvivorPlates behavior and its TOC. The native-nameplate handoff correction handles the game client's width clamping so native nameplate text is restored when SurvivorPlates is disabled and native nameplates are enabled.
+- Added Reborn boss-portal pin artwork: SurvivorUI/Art/RebornPinBossPortal.tga and SurvivorUI/Art/RebornPinBossPortal.blp.
+- Updated Russian and Simplified Chinese localization files for changed options and interface text.
+- Added/updated import-export handling for the noGameNameplates setting.
+- Both addon TOCs declare version 3.2.0.
+
+**Files in the user's reported local change set:**
+- SurvivorPlates/SurvivorPlates.lua and SurvivorPlates/SurvivorPlates.toc.
+- SurvivorUI/Banners.lua, BossBars.lua, BuildList.lua, Dial.lua, ImportExport.lua, Jewelry.lua, Locale_ru.lua, Locale_ru_Options.lua, Locale_zh.lua, Locale_zh_Options.lua, MapPins.lua, Meter.lua, Mover.lua, Options.lua, Party.lua, SurvivorUI.lua, SurvivorUI.toc, Tracker.lua, and WorldMarks.lua.
+- data/reborn/README.md, classes.json, index.json, legends.json, set_bonuses.json, spells.json, and talents.json.
+- New artwork: SurvivorUI/Art/RebornPinBossPortal.blp and SurvivorUI/Art/RebornPinBossPortal.tga.
+
+**Review and testing:**
+- The user reviewed the local code changes in VS Code.
+- The local whitespace check initially identified trailing whitespace in SurvivorPlates/SurvivorPlates.lua; the user corrected it and reran git --no-pager diff --check, which returned clean.
+- The new TGA was identified as a 64×64 RGBA image. The companion BLP's presence was confirmed, but its internal encoding has not been independently validated.
+- The native-nameplate handoff fix was confirmed working in-game by the user on December 21, 2026.
+- This record does not claim a complete Original/Reborn regression pass, complete Lua syntax validation, or a full independent source audit.
+- The release package has not yet been built and verified.
+
+**Follow-up before staging:**
+- Complete review of the candidate's actual file diffs and remaining targeted in-game checks.
+- Validate both boss-portal artwork files and confirm they are included in the final runtime ZIP.
+- Update and review release notes, the Discord announcement, and the concise changelog.
+- Build and inspect the ZIP; its root must contain exactly LICENSE, SurvivorUI/, and SurvivorPlates/, with no wrapper directory or macOS metadata.
+- Complete final local Git review. The user alone stages, commits, pushes, tags, and publishes the release.
+
 # 5. Current Local Change Set
 
-The latest confirmed published state of jiminee/survivor-ui-unified is v3.0.0:
+Latest confirmed published state before the current candidate:
 
-- Commit: 035f0c6
-- Release tag: v3.0.0
-- Published: December 16, 2026.
-- Release asset: SurvivorUI-Unified-v3.0.0.zip.
+- v3.1.0 — published December 19, 2026.
+- v3.0.0 — commit 035f0c6, published December 16, 2026.
 
-Sections 4.1–4.42 document development leading through v2.0.1. Section 4.43 records the v3.0.0 work, and Section 4.44 records the v3.1.0 development candidate.
+Section 4.45 records the v3.2.0 local candidate. The user's December 21 working-tree inventory contained 28 modified tracked files and two new Reborn boss-portal artwork files. The local git diff --check was rerun and returned clean after a trailing-whitespace correction. Both addon TOCs declare version 3.2.0.
 
-The v3.1.0 candidate includes updated Lua source references and the updated /data/reborn 0.8.24 reference snapshot supplied through the temporary repository. That temporary repository is a reference dump, not a complete inventory of the user's local working copy. Do not infer that a file is absent locally merely because it is not in the temporary repository.
+The assistant has not modified the unified repository and has not performed Git operations there. The temporary repository is a deliverable/reference location, not a complete inventory of the user's local working copy.
 
-The local working-tree state has not yet been inspected. In particular, the Volcanic artwork files must be checked in the local working copy:
-- SurvivorUI/Art/AffixVolcanic.blp
-- SurvivorUI/Art/AffixVolcanic.tga
+Before staging, finish documentation and release-communication review, prepare and verify the runtime ZIP, then complete final local Git review. The runtime ZIP must have exactly these top-level entries: LICENSE, SurvivorUI/, and SurvivorPlates/. The data/ reference snapshot is not included in the runtime ZIP.
 
-Before the user's commit or push, inspect git status -sb, review the complete diff, and verify the release package contents. The expected runtime package structure is a top-level release folder containing LICENSE, SurvivorUI/, and SurvivorPlates/. The reference data/ directory is not required in the runtime ZIP.
+# 6. Current Git and Review Status — December 21, 2026
 
-# 6. Current Git and Review Status — December 16, 2026
+The latest confirmed published release is v3.1.0, published December 19, 2026. The v3.2.0 candidate remains local and unpublished.
 
-The latest confirmed published release is:
-
-- 035f0c6 — v3.0.0
-- Published December 16, 2026.
-- Release asset: SurvivorUI-Unified-v3.0.0.zip.
-
-The v3.1.0 candidate remains unpublished. The assistant has not modified the unified repository or performed Git operations there.
-
-The user performs all Git operations for the unified repository. The assistant must not write to that repository, commit, push, create tags, or publish releases.
+The assistant has not modified the unified repository or performed Git operations there. The user performs all Git operations for the unified repository; the assistant must not write to that repository, commit, push, create tags, or publish releases.
 
 ## Review and Testing Status
 
-Confirmed during this review:
+Confirmed for the v3.2.0 local candidate:
+- Both addon TOCs declare version 3.2.0.
+- The user's local working-tree inventory lists 28 modified tracked files and two new Reborn boss-portal artwork files.
+- The whitespace check was rerun after correcting the reported trailing whitespace and returned clean.
+- The new TGA was inspected as a 64×64 RGBA image. The companion BLP exists locally, but its internal encoding was not independently validated.
+- The noGameNameplates import/export setting is present in ImportExport.lua and used by the options implementation.
+- The native-nameplate handoff fix was confirmed in-game by the user on December 21: disabling SurvivorPlates while native nameplates are enabled restores the native nameplates correctly.
+
+Previously confirmed data checks retained from the earlier release review:
 - Reborn JSON datasets parse successfully and their counts agree with index.json.
 - The Reborn README and index use the same API content revision.
 - The 183 curated spell entries checked match the Reborn JSON source.
@@ -833,8 +866,9 @@ Confirmed during this review:
 - The Reborn Loot Log's 30-record-per-run cap is present.
 - The Volcanic texture path is referenced by the affix implementation.
 
-Still requiring explicit verification:
-- Presence of both Volcanic artwork files in the local working copy and final ZIP.
+Still requiring explicit verification for v3.2.0:
+- Final ZIP contents and inclusion of both RebornPinBossPortal artwork files.
+- Internal BLP encoding/texture validation for the new boss-portal artwork.
 - Complete local working-tree file inventory and Git diff.
 - Final release package contents.
 - Remaining targeted in-game checks listed in Section 7.
@@ -1131,6 +1165,35 @@ Suggested format:
 - The user performs all Git operations and publishes the release.
 
 
+### Milestone — v3.2.0 Reborn Data, UI, Map Pins, and Nameplate Fixes
+
+**Date:** December 19–21, 2026
+**Commit:** Pending; candidate remains in the user's local working tree.
+**Release:** Not yet published.
+
+**Objective:**
+- Update Reborn support to game patch 0.8.25 and complete the current interface/nameplate refinements while preserving Original behavior.
+
+**Changes:**
+- Updated the selected Reborn JSON reference snapshot to 0.8.25.
+- Updated Reborn options, interface modules, MapPins/WorldMarks, and import/export support.
+- Added Reborn boss-portal pin artwork.
+- Updated Russian and Simplified Chinese translations alongside relevant interface changes.
+- Corrected native nameplate text restoration when SurvivorPlates is switched off while native nameplates are enabled.
+
+**Files affected:**
+- The candidate file inventory is recorded in Section 4.45.
+
+**Testing:**
+- User reviewed the local changes in VS Code.
+- git diff --check returned clean after a whitespace correction.
+- Native nameplate handoff behavior was confirmed working in-game on December 21.
+- Complete cross-edition regression, full Lua syntax validation, BLP internal validation, and final ZIP verification are not claimed.
+
+**Follow-up:**
+- Complete remaining candidate review, artwork/package verification, release communications, and final Git review before staging.
+- User performs all Git operations and publishes the release.
+
 ### Milestone — Reborn Minimap Icons, World Marks, and UI Refinements
 
 **Date:** December 9–12, 2026
@@ -1175,7 +1238,7 @@ Run these commands from the repository directory.
 Check current branch and working tree:
 
 ```bash
-git status
+git status --short
 ```
 
 Review recent commits:
@@ -1187,7 +1250,7 @@ git --no-pager log --oneline --graph --decorate -12
 Review changed files:
 
 ```bash
-git diff --stat
+git --no-pager diff --stat
 ```
 
 Check for whitespace errors:
@@ -1205,10 +1268,12 @@ git rev-list --left-right --count main...origin/main
 Create a checkpoint after completing a group of changes:
 
 ```bash
-git add -A
-git status
-git commit -m "Describe the completed work"
-git push origin main
+git add <intended-paths>
+git diff --cached --check
+git --no-pager diff --cached --name-status
+git status --short
+# Stage only after documentation, release notes, package verification, and final review.
+# The user performs the commit and push after confirming the staged scope.
 ```
 
 **Important:** Review `git status` before committing. Make sure unrelated files are not accidentally included.
