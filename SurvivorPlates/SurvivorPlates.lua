@@ -70,6 +70,7 @@
 --   /splates click      clicks go through the plates but the one under the mouse (default), or every plate takes them
 --   /splates overlap    plates stay right over their enemies (default), or move apart in a crowd
 --   /splates count      the plates on screen now, by kind (a check)
+--   /splates diagnose   Reborn lair, anchor and visible-plate snapshot
 --   /splates scale N    plate size, 0.5 to 2 (default 1)
 --
 -- A key of one's own turns all the plates on and off as /splates none does
@@ -128,15 +129,15 @@ local BORDER_TEXTURE = "Interface\\Tooltips\\Nameplate-Border"
 -- bosses in front, then the guardians, then the elites).
 local KINDS = {
 	normal   = { width = 81,  height = 8,  name = 8,  share = 7, color = { 0.77, 0.12, 0.12 } },
-	elite    = { width = 95,  height = 9,  name = 9,  share = 7, color = { 0.12, 0.72, 0.12 },
+	elite    = { width = 95,  height = 9,  name = 9,  share = 7, color = { 0.35, 1.00, 0.20 },
 		skull = "EliteSkull", skullSize = 14, rise = 10 },
 	guardian = { width = 106, height = 10, name = 9,  share = 8, color = { 0.00, 0.44, 0.87 },
 		skull = "MinimapSkull", skullSize = 19, rise = 20 },
 	rift     = { width = 119, height = 11, name = 10, share = 8, color = { 0.72, 0.32, 1.00 },
 		skull = "BossSkull", skullSize = 22, rise = 30 },
-	boss     = { width = 119, height = 11, name = 10, share = 8, color = { 0.64, 0.21, 0.93 },
+	boss     = { width = 119, height = 11, name = 10, share = 8, color = { 1.00, 0.55, 0.15 },
 		skull = "BossSkull", skullSize = 22, rise = 30 },
-	final    = { width = 128, height = 11, name = 10, share = 8, color = { 1.00, 0.50, 0.00 },
+	final    = { width = 128, height = 11, name = 10, share = 8, color = { 0.95, 0.25, 0.55 },
 		skull = "BossSkull", skullSize = 22, rise = 30 },
 	-- The friends' bars 30% thinner and their names a fifth smaller, in a
 	-- gold rim (Lucas, 2026-11-02): the party in the class's color (this one
@@ -146,8 +147,7 @@ local KINDS = {
 	pet      = { width = 81,  height = 5.5, name = 6.4, share = 5, rim = true, color = { 0.30, 0.88, 0.62 } },
 	totem    = { width = 81,  height = 5.5, name = 6.4, share = 5, rim = true, color = { 0.30, 0.88, 0.62 } },
 }
--- Reborn uses the same enemy colors as SurvivorUI's Boss Bars.
--- Keep the original Survivor Plates palette unchanged.
+-- SurvivorPlates uses the same enemy colors as SurvivorUI's Boss Bars in both editions.
 if IsReborn() then
 	KINDS.elite.color = { 0.35, 1.00, 0.20 }
 	KINDS.guardian.color = { 0.00, 0.44, 0.87 }
@@ -196,16 +196,20 @@ local function ProjectTallBossPosition(body, anchor)
 			return x * ratio, y * ratio, offset
 		end
 	end
+	-- Keep the overlay horizontally attached to the unit's body anchor.
+	-- Projecting a high point can shift X substantially under perspective;
+	-- use the elevated point only for vertical placement.
+	local bodyX = ProjectAt(0)
 	local x, y, usedHeight = ProjectAt(height)
 	if x then
-		return x, y, usedHeight, false
+		return bodyX or x, y, usedHeight, false
 	end
 	for index = 1, table.getn(TALL_MODEL_FALLBACK_HEIGHTS) do
 		local fallback = math.min(height, TALL_MODEL_FALLBACK_HEIGHTS[index])
 		if fallback < height then
 			x, y, usedHeight = ProjectAt(fallback)
 			if x then
-				return x, y, usedHeight, true
+				return bodyX or x, y, usedHeight, true
 			end
 		end
 	end
@@ -251,6 +255,7 @@ end
 -- world anchors identify visible elites, guardians and bosses exactly.
 local liveKind = {}
 local liveGuardiansById, liveGuardiansByName = {}, {}
+local liveLairsById = {}
 local liveBossesById, liveBossesByName = {}, {}
 local liveRiftBossesById, liveRiftBossesByName = {}, {}
 local liveRefreshAt = -1
@@ -300,6 +305,7 @@ local function RefreshLiveKinds()
 	liveRefreshAt = now
 	local found = {}
 	local guardiansById, guardiansByName = {}, {}
+	local lairsById = {}
 	local bossesById, bossesByName = {}, {}
 	local riftBossesById, riftBossesByName = {}, {}
 	local reborn = IsReborn()
@@ -353,16 +359,31 @@ local function RefreshLiveKinds()
 				end
 			end
 		end
+		-- A Guardian is authoritative only when its unit ID is present in
+		-- the active lair catalog. Names and health never promote an unrelated
+		-- Elite to Guardian status.
+		local lairs
+		if AZS_GetLairs then
+			local ok, result = pcall(AZS_GetLairs)
+			if ok and type(result) == "table" then lairs = result end
+		end
+		if not lairs and type(AZS_LAIRS) == "table" then lairs = AZS_LAIRS end
+		if type(lairs) == "table" then
+			for index = 1, table.getn(lairs) do
+				local lair = lairs[index]
+				local id = Field(lair, "id", 4)
+				if id ~= nil then lairsById[tostring(id)] = lair end
+			end
+		end
 		if AZS_GetGuardians then
 			local ok, guardians = pcall(AZS_GetGuardians)
 			if ok and type(guardians) == "table" then
 				for index = 1, table.getn(guardians) do
 					local guardian = guardians[index]
-					if type(guardian) == "table" then
-						AddLiveKind(found, guardian.name, "guardian")
-						if guardian.id ~= nil then
-							guardiansById[tostring(guardian.id)] = guardian
-						end
+					if type(guardian) == "table" and guardian.id ~= nil
+							and lairsById[tostring(guardian.id)] then
+						-- Keep only lair-confirmed records in the Guardian lookup.
+						guardiansById[tostring(guardian.id)] = guardian
 						if guardian.name then
 							local matches = guardiansByName[guardian.name]
 							if not matches then
@@ -376,6 +397,7 @@ local function RefreshLiveKinds()
 			end
 		end
 		liveGuardiansById, liveGuardiansByName = guardiansById, guardiansByName
+		liveLairsById = lairsById
 		liveBossesById, liveBossesByName = bossesById, bossesByName
 		liveRiftBossesById, liveRiftBossesByName = riftBossesById, riftBossesByName
 	else
@@ -501,8 +523,12 @@ local function ReadAnchors()
 			-- Let that independent live list confirm a guardian even when its
 			-- displayed name is also used by an ordinary elite.
 			local guardian = unit and liveGuardiansById[unit]
-			if guardian then
+			if guardian and liveLairsById[unit] then
 				kind = "guardian"
+			elseif kind == "guardian" then
+				-- A Guardian-looking anchor without a matching lair is not a
+				-- Guardian. Treat it as an Elite until the lair relationship exists.
+				kind = "elite"
 			end
 			if kind and entry.name and entry.anchorId then
 				local anchor = { id = entry.anchorId, kind = kind, name = entry.name, unit = unit,
@@ -778,6 +804,49 @@ local function Claim()
 				overlay.anchorConfirmedThisVisit = true
 				overlay.claimAnchorId = anchor.id
 				overlay.tallModel = reborn and anchor.modelHeight and anchor.modelHeight >= TALL_MODEL_HEIGHT or nil
+			end
+		end
+	end
+
+	-- Secondary plate association: maximum health may associate a plate
+	-- with an already lair-confirmed Guardian, but can never classify one.
+	-- Native nameplate max health can differ from the API by a few points
+	-- because the client stores large health values at limited precision.
+	-- A same-name Elite is not itself a reason to reject this association:
+	-- the health match must uniquely identify one visible plate. If two or
+	-- more plates fit the tolerance, leave the Guardian unclaimed.
+	if reborn then
+		for index = 1, count do
+			local anchor = anchors[index]
+			if anchor.guardianConfirmed and not matched[index]
+					and table.getn(spotOptions[index]) > 0 then
+				local guardian = anchor.unit and liveGuardiansById[tostring(anchor.unit)]
+				local hpm = guardian and tonumber(guardian.hpm)
+				if hpm and hpm > 0 then
+					-- Require a 99.99% max-health match when associating a visible plate.
+					local tolerance = hpm * 0.0001
+					local candidate, matches = nil, 0
+					for each = 1, shownCount do
+						local overlay = visible[each]
+						if not taken[overlay] and overlay.lastName == anchor.name
+								and not overlay.lastFriend then
+							local _, high = overlay.stock.health:GetMinMaxValues()
+							high = tonumber(high)
+							if high and math.abs(high - hpm) <= tolerance then
+								candidate, matches = overlay, matches + 1
+							end
+						end
+					end
+					if matches == 1 and candidate then
+						taken[candidate], matched[index] = true, true
+						candidate.claim, candidate.claimName, candidate.claimAt, candidate.unit =
+							anchor.kind, anchor.name, now, anchor.unit
+						candidate.lastAnchorKind = anchor.kind
+						candidate.lastAnchorId, candidate.lastAnchorUnit = anchor.id, anchor.unit
+						candidate.anchorConfirmedThisVisit = true
+						candidate.claimAnchorId = anchor.id
+					end
+				end
 			end
 		end
 	end
@@ -1097,9 +1166,11 @@ local function RebornUnitId(overlay)
 
 		for _, record in pairs(records) do
 			if type(record) == "table" then
-				local name = Field(record, "name", 3)
+				-- SurvivorUI_Units returns positional AZS_UNITS records;
+				-- the dedicated Reborn getters return named objects.
+				local name = forcedKind and record.name or Field(record, "name", 3)
 				local kind = forcedKind or Field(record, "kind", 1)
-				local id = Field(record, "id", 2)
+				local id = forcedKind and record.id or Field(record, "id", 2)
 
 				if forcedKind == "boss" and (record.final == true or record.final == 1) then
 					kind = "final"
@@ -1602,6 +1673,8 @@ local function Update(overlay, settings, hasTarget, now)
 		if overlay.claimAt and overlay.claimAt > 0 and now - overlay.claimAt >= CLAIM_LASTS then
 			overlay.claim, overlay.claimName, overlay.unit, overlay.claimAt = nil, nil, nil, 0
 			overlay.claimAnchorId = nil -- Retire anchor identity when its claim expires.
+			overlay.anchorConfirmedThisVisit = false
+			overlay.lastAnchorKind = nil
 			overlay.tallModel = nil
 		end
 	end
@@ -1641,10 +1714,13 @@ local function Update(overlay, settings, hasTarget, now)
 		elseif named[name] == "rift" then
 			-- Keep a confirmed Rift Boss purple when it becomes the target.
 			kind = "rift"
-		elseif isTarget and targetKind then
+		elseif isTarget and targetKind and not (reborn and targetKind == "guardian") then
+			-- Reborn target classification alone cannot bypass lair confirmation.
 			kind = targetKind
 		elseif named[name] then
-			kind = named[name]
+			-- A shared name is never enough to identify a Guardian. Only
+			-- this plate's own confirmed anchor claim may assign that kind.
+			kind = (reborn and named[name] == "guardian") and "elite" or named[name]
 		end
 	end
 	if kind ~= overlay.kind then
@@ -2072,6 +2148,18 @@ local function SkinPlate(plate)
 		end
 	end
 	plate.survivorOverlay = overlay
+	-- Reborn reuses native WorldFrame nameplate frames for successive enemies.
+	-- A reused frame does not increase WorldFrame:GetNumChildren(), so the
+	-- discovery scan may not run before the game's native art is briefly shown.
+	-- Re-suppress the saved native regions as soon as the pooled plate is shown.
+	-- Keep the handoff path untouched while Survivor Plates is disabled.
+	if IsReborn() then
+		plate:HookScript("OnShow", function()
+			if not Settings().hidden then
+				ReskinNativePlate(overlay)
+			end
+		end)
+	end
 
 	overlay.bar = CreateFrame("Frame", nil, overlay)
 	overlay.bar:SetPoint("CENTER", overlay, "CENTER", 0, -4)
@@ -2468,6 +2556,7 @@ local scanned = 0
 local partyCount = 0
 local readWait, claimWait = READ_EVERY, CLAIM_EVERY
 local discoveryWait = 0
+local rebornChildCount = -1
 local scanner = CreateFrame("Frame")
 scanner:SetScript("OnUpdate", function()
 	if Settings().hidden then return end
@@ -2481,15 +2570,18 @@ scanner:SetScript("OnUpdate", function()
 		kindsVersion = kindsVersion + 1
 	end
 
-	-- Reborn can expose a plate before its native name and health regions are
-	-- ready. Revisit all current children there, allowing incomplete candidates
-	-- to be recognized on a later frame. Existing overlays are skipped by
-	-- SkinPlate(), so this does not skin a recycled plate twice.
+	-- Reborn can expose a newly allocated native plate as soon as it is added
+	-- to WorldFrame. Catch child-pool growth on this frame instead of waiting
+	-- for the 10 Hz readiness retry, so its stock art is blanked before the
+	-- next rendered frame whenever the plate's regions are already available.
+	-- Existing pooled plates were skinned when first discovered; the timed
+	-- full scan remains to catch regions which the client initializes later.
 	if IsReborn() then
-		-- Ten checks a second are quick enough to catch newly ready plates while
-		-- avoiding a full WorldFrame child scan on every rendered frame.
+		local childCount = WorldFrame:GetNumChildren()
+		local childCountChanged = childCount ~= rebornChildCount
+		rebornChildCount = childCount
 		discoveryWait = discoveryWait + arg1
-		if discoveryWait >= CLAIM_EVERY then
+		if childCountChanged or discoveryWait >= CLAIM_EVERY then
 			discoveryWait = 0
 			local children = { WorldFrame:GetChildren() }
 			for index = 1, table.getn(children) do
@@ -2763,6 +2855,50 @@ local function Say(text)
 	DEFAULT_CHAT_FRAME:AddMessage("Survivor Plates: "..text)
 end
 
+-- One-shot Reborn diagnostic retained during Guardian/Elite development.
+local function DiagnoseReborn()
+	if not IsReborn() then
+		Say("diagnose is available only in Reborn.")
+		return
+	end
+	RefreshLiveKinds()
+	ReadAnchors()
+	local lairSlots, activeLairs, guardianCount = 0, 0, 0
+	for id in pairs(liveLairsById) do
+		lairSlots = lairSlots + 1
+		-- The API may retain empty lair slots as id 0; count only real IDs
+		-- as active lairs while preserving the slot in the detailed listing.
+		if (tonumber(id) or 0) > 0 then activeLairs = activeLairs + 1 end
+	end
+	for _ in pairs(liveGuardiansById) do guardianCount = guardianCount + 1 end
+	Say("diagnose: lair slots "..lairSlots..", active lairs "..activeLairs
+		..", Guardians "..guardianCount..", anchors "
+		..table.getn(anchors)..", visible plates "..shownCount..".")
+	for id, lair in pairs(liveLairsById) do
+		local hp = tonumber(Field(lair, "hp", 12)) or 0
+		local hpm = tonumber(Field(lair, "hpm", 13)) or 0
+		local guardian = liveGuardiansById[id]
+		Say("LAIR "..id.." "..tostring(Field(lair, "name", 3) or "")
+			.." hp="..hp.."/"..hpm.." guardian="..(guardian and "yes" or "no"))
+	end
+	for index = 1, table.getn(anchors) do
+		local anchor = anchors[index]
+		Say("ANCHOR "..tostring(anchor.name).." kind="..tostring(anchor.kind)
+			.." unit="..tostring(anchor.unit).." lair="..(anchor.unit and liveLairsById[anchor.unit] and "yes" or "no")
+			.." confirmed="..tostring(anchor.guardianConfirmed))
+	end
+	for index = 1, table.getn(overlays) do
+		local overlay = overlays[index]
+		if overlay.plate:IsVisible() then
+			local low, high = overlay.stock.health:GetMinMaxValues()
+			Say("PLATE "..tostring(overlay.lastName).." kind="..tostring(overlay.kind)
+				.." claim="..tostring(overlay.claim).." unit="..tostring(overlay.unit)
+				.." anchor="..tostring(overlay.claimAnchorId).." nativeHP="
+				..tostring(overlay.stock.health:GetValue()).."/"..tostring(high))
+		end
+	end
+end
+
 -- A one-shot Reborn snapshot of the live anchors and native plates. This is
 -- deliberately on demand: it does not add work to the frame/update loop.
 -- Each kind's command (all, friends: the earlier ones) and its name.
@@ -2787,7 +2923,10 @@ SlashCmdList["SURVIVORPLATES"] = function(msg)
 	local number = tonumber(argument)
 
 	local kind = COMMAND_KINDS[command]
-	if kind then
+	if command == "diagnose" then
+		DiagnoseReborn()
+		return
+	elseif kind then
 		settings.show[kind] = not settings.show[kind]
 		if FRIEND_KINDS[kind] then
 			settings.friendsChosen = true
@@ -2863,7 +3002,7 @@ SlashCmdList["SURVIVORPLATES"] = function(msg)
 		settings.scale = math.max(0.5, math.min(2, number))
 		Say("scale "..settings.scale..".")
 	else
-		Say("/splates none | normal | elites | guardians | bosses | pets | totems | party | suggested | target | names | keys | click | count | scale 0.5-2")
+		Say("/splates none | normal | elites | guardians | bosses | pets | totems | party | suggested | target | names | keys | click | count | diagnose | scale 0.5-2")
 		return
 	end
 	Restyle()

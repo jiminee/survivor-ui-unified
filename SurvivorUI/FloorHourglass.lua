@@ -27,6 +27,8 @@
 -- with the counters (Counters: Hourglass).
 
 if SurvivorUI_Standby then return end
+-- Reborn uses its separate cooldown-floor implementation.
+if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then return end
 
 local ART = "Interface\\AddOns\\SurvivorUI\\Art\\"
 

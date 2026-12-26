@@ -63,6 +63,17 @@ local WORDS = {
 	notOther = "ice shard",                     -- the mage's Ice Shards are no soul shards
 }
 
+-- Reborn has no Soul Shards or Combo Points. Keep the two supported
+-- special resources in this module (Lightwell and Bloodrage), but do not
+-- inspect spells, tooltips, or fallback counters for unsupported resources.
+local function Available()
+	if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
+		local proc = AZS_RUN and AZS_RUN.proc
+		return proc == "lightwell" or proc == "bloodrage"
+	end
+	return true
+end
+
 local function On()
 	return not SurvivorUI_Feature or SurvivorUI_Feature(style.feature)
 end
@@ -776,6 +787,11 @@ watch:SetScript("OnUpdate", function()
 	end
 	local elapsed = wait
 	wait = 0
+	-- Gate by edition before reading the run proc or doing any resource work.
+	if not Available() then
+		holder:Hide()
+		return
+	end
 	local phase = AZS_GetPhase and AZS_GetPhase()
 	local value, full, styled = Exact()
 	-- The game's proc's look, or the soul shards' counted.

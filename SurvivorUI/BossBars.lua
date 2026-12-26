@@ -880,35 +880,70 @@ local function Before(a, b)
 	return false
 end
 
+-- Reborn Guardian IDs are authoritative only when the current lair list
+-- contains the same unit ID. A same-name or unassociated unit is not a Guardian.
+local function RebornLairIds()
+	if not AZS_GetLairs then
+		return nil
+	end
+
+	local ok, lairs = pcall(AZS_GetLairs)
+	if not ok or type(lairs) ~= "table" then
+		return nil
+	end
+
+	local ids = {}
+	for _, lair in pairs(lairs) do
+		if type(lair) == "table" then
+			local id = tonumber(Field(lair, "id", 4)) or 0
+			if id > 0 then
+				ids[tostring(id)] = true
+			end
+		end
+	end
+	return ids
+end
+
 -- Reborn keeps individual Guardians outside AZS_UNITS, in AZS_GetGuardians.
--- Add those records only on Reborn; the Original unit list stays untouched.
+-- Add only lair-confirmed records; the Original unit list stays untouched.
 local function UnitsWithRebornGuardians(units)
 	-- GetPlayerBuff is part of the Original client API and is absent on Reborn.
 	-- Returning the original list here preserves the Original path exactly.
-	if not SurvivorUI_IsReborn() or not AZS_GetGuardians then
+	if not SurvivorUI_IsReborn() then
 		return units
 	end
 
-	-- Read the live Guardian list each update; Reborn can replace its API tables.
-	local ok, guardians = pcall(AZS_GetGuardians)
-	if not ok or type(guardians) ~= "table" then
-		return units
-	end
+	-- If the lair read fails, keep ordinary units but reject every Guardian.
+	local lairIds = RebornLairIds()
 
-	-- Copy the unit array before merging so the API-owned list is never changed.
-	local merged, seen = {}, {}
-	for index = 1, table.getn(units or {}) do
-		local unit = units[index]
-		table.insert(merged, unit)
-		local id = Field(unit, "id", 2)
-		if id ~= nil then
-			seen[tostring(id)] = true
+	-- Read the live Guardian list only when it can be checked against lairs.
+	local guardians
+	if lairIds and AZS_GetGuardians then
+		local ok, result = pcall(AZS_GetGuardians)
+		if ok and type(result) == "table" then
+			guardians = result
 		end
 	end
 
-	-- Convert each Guardian to the named fields consumed by Fill and Wanted.
-	for _, guardian in pairs(guardians) do
+	-- Copy the unit array before merging so the API-owned list is never changed.
+	-- Also reject any Guardian unit lacking a matching current lair ID.
+	local merged, seen = {}, {}
+	for index = 1, table.getn(units or {}) do
+		local unit = units[index]
+		local kind = Field(unit, "kind", 1)
+		local id = Field(unit, "id", 2)
+		if kind ~= "guardian" or (lairIds and id ~= nil and lairIds[tostring(id)]) then
+			table.insert(merged, unit)
+			if id ~= nil then
+				seen[tostring(id)] = true
+			end
+		end
+	end
+
+	-- Convert only lair-confirmed Guardians to the named fields consumed by Fill and Wanted.
+	for _, guardian in pairs(guardians or {}) do
 		if type(guardian) == "table" and guardian.id ~= nil
+			and lairIds and lairIds[tostring(guardian.id)]
 			and not seen[tostring(guardian.id)] then
 			table.insert(merged, {
 				kind = "guardian",
@@ -983,11 +1018,15 @@ local function ReadRebornAnchors()
 
 	local found, cursor = {}, nil
 	local liveGuardians = {}
-	if AZS_GetGuardians then
+	-- Confirm a Guardian only when its unit ID is present in both live APIs.
+	-- If the lair read fails, no world anchor is promoted to Guardian.
+	local lairIds = RebornLairIds()
+	if lairIds and AZS_GetGuardians then
 		local ok, guardians = pcall(AZS_GetGuardians)
 		if ok and type(guardians) == "table" then
 			for _, guardian in pairs(guardians) do
-				if type(guardian) == "table" and guardian.id ~= nil then
+				if type(guardian) == "table" and guardian.id ~= nil
+					and lairIds[tostring(guardian.id)] then
 					liveGuardians[tostring(guardian.id)] = true
 				end
 			end

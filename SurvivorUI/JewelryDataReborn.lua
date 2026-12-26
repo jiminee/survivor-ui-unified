@@ -381,6 +381,7 @@ SurvivorUI_JEWELRY_REBORN = {
 			"Sacred Shield",
 			"Avenging Wrath",
 			"Crusader Strike",
+			"Flash of Light",
 			"Hammer Lightning",
 		},
 		HUNTER = {
@@ -458,6 +459,8 @@ SurvivorUI_JEWELRY_REBORN = {
 			"Lava Lash",
 			"Riptide",
 			"Feral Spirit",
+			"Chain Heal",
+			"Earth Shield",
 		},
 		MAGE = {
 			"Fireball",
@@ -617,6 +620,6 @@ SurvivorUI_JEWELRY_REBORN = {
         Neck = 22,
         Ring = 12,
         Trinket = 32,
-        ClassSpells = 240,
+        ClassSpells = 243,
     },
 }

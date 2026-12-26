@@ -161,6 +161,11 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Medium"] = "中",
 	["Large"] = "大",
 	["Default: Noto Sans SC"] = "默认：Noto Sans SC",
+	["Reset all settings"] = "重置所有设置",
+	["Reset all settings to default?"] = "将所有设置恢复为默认值？",
+	["Every SurvivorUI and SurvivorPlates setting, including layout and sizes, will be reset. Saved profiles, run history, records and collections will be kept."] = "SurvivorUI 和 SurvivorPlates 的所有设置（包括布局和大小）都将重置。已保存的配置档案、冒险历史、纪录和收藏数据会保留。",
+	["Reset settings"] = "重置设置",
+	["Returns SurvivorUI and SurvivorPlates settings to their defaults. Saved profiles, run history, records and collections are kept."] = "将 SurvivorUI 和 SurvivorPlates 的设置恢复为默认值。已保存的配置档案、冒险历史、纪录和收藏数据会保留。",
 
 	-- Modules.
 	["Each part of SurvivorUI on or off as a whole: off, it does not run at all. Where the game has its own, The game's beside it is that one: SurvivorUI's puts it away, and with both unticked neither shows. Hover one for what it does; * after a reload."] = "整体开关 SurvivorUI 的各个部分：关闭后完全不运行。游戏有自带版本的，旁边的“游戏自带”就是它：SurvivorUI 的会把它隐藏，两个都取消勾选则都不显示。鼠标悬停查看说明；* 表示重载后生效。",
@@ -598,7 +603,8 @@ SurvivorUI_OPTION_WORDS.zh = {
 	["Marks"] = "印记",
 	["Faerie Fire: how many enemies carry it, bosses too; each one it hits counts for the mark's time (its tooltip's), so one hit again before it fades counts twice until it does"] = "精灵之火：有多少个敌人带着它，包括首领；每个被命中的敌人按印记的时长（鼠标提示中的）计算，所以在消失前再次命中的敌人会被计两次，直到消失",
 	["At its fastest"] = "达到最快时",
-	["a small gold hourglass at the foot of a spell's button once its cooldown is at the game's floor, 0.25 sec (Hellfire's 0.5, Divine Shield's 4): more haste or cooldown cards do nothing for it then. Hover it to see. Not on Soulfire, Polymorph, Hunter's Mark, Seal Fate, Bloodrage and Lightwell, which the game times its own way."] = "法术的冷却达到游戏的下限时，按钮底部会出现一个金色小沙漏：0.25 秒（地狱烈焰 0.5 秒，圣盾术 4 秒），此时再多的急速或冷却卡牌对它都没有用。鼠标悬停可查看。灵魂之火、变形术、猎人印记、封印命运、血性狂暴和光束泉不显示，因为游戏用另一种方式计算它们的冷却。",
+	["A small gold hourglass appears at the foot of a spell's button when its cooldown reaches the game's floor: 0.25 sec (Hellfire's 0.5; Divine Shield's 4). Hover it to see. Not shown for abilities the game times its own way."] = "当法术冷却达到游戏下限时，按钮底部会显示一个金色小沙漏：0.25 秒（地狱烈焰为 0.5 秒；圣盾术为 4 秒）。鼠标悬停可查看详情。游戏以其他方式计算冷却的技能不会显示沙漏。",
+	["A small gold hourglass appears at the foot of a spell's button when its cooldown reaches the game's floor: 0.25 sec (Hellfire's 0.5; Shield Wall, Ice Block, Dispersion, Aspect of the Turtle and Icebound Fortitude: 6; Cloak of Shadows and Blur: 7; Divine Shield: 7). Hover it to see. Not shown for abilities the game times its own way."] = "当法术冷却达到游戏下限时，按钮底部会显示一个金色小沙漏：0.25 秒（地狱烈焰为 0.5 秒；盾墙、寒冰屏障、消散、灵龟守护和寒冰锁链为 6 秒；暗影斗篷和疾影为 7 秒；圣盾术为 7 秒）。鼠标悬停可查看详情。游戏以其他方式计算冷却的技能不会显示沙漏。",
 	["Their size, color and format, in"] = "它们的大小、颜色和格式，在",
 
 	-- Summons.

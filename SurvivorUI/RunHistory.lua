@@ -515,7 +515,7 @@ local function Snapshot(phase)
 	for _, crit in pairs(record.crits) do
 		local color = SurvivorUI_MeterColor and SurvivorUI_MeterColor(crit.ability)
 		crit.color = color and { color[1], color[2], color[3] } or nil
-		crit.icon = SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(crit.ability) or nil
+		crit.icon = SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(crit.ability, crit.spellId) or nil
 	end
 	record.build = RunReborn.BuildSnapshot() or {}
 	record.gear = (type(AZS_RequestAbilities) == "function" and type(AZS_GEAR) == "table") and RunReborn.GearSnapshot() or (SurvivorUI_GearSnapshot and SurvivorUI_GearSnapshot() or nil)

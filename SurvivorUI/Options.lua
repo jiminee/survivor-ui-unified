@@ -2296,6 +2296,20 @@ if not SurvivorUI_IsReborn() then
 end
 
 ------------------------------------------------------------------------------
+-- Reset all settings together, apart from the page-specific resets above.
+Subheader(page, "Reset")
+Note(page, "Returns SurvivorUI and SurvivorPlates settings to their defaults. Saved profiles, run history, records and collections are kept.")
+Button(page, "Reset all settings", 200, 0, Asked("Reset all settings to default?",
+	"Every SurvivorUI and SurvivorPlates setting, including layout and sizes, will be reset. Saved profiles, run history, records and collections will be kept.",
+	"Reset settings",
+	function()
+		if SurvivorUI_ResetAllSettings then
+			SurvivorUI_ResetAllSettings()
+		end
+	end))
+page.y = page.y - 30
+
+-------------------------------------------------------------------------------
 -- Modules: each part of SurvivorUI on or off as a whole. Off, it does not
 -- run, and the Default comes back where there is one; the other tabs keep only
 -- how each part shows. Two columns; hover one for what it does.
@@ -7044,7 +7058,13 @@ Check(page, "Marks", OnUnlessOff("markCounter"), Flip("markCounter"), "Faerie Fi
 -- The hourglass at a button's foot while its spell is at the game's floor
 -- (FloorHourglass.lua): with the counters, as Lucas asked (2026-11-05).
 Subheader(page, "At its fastest")
-Check(page, "Hourglass", OnUnlessOff("floorHourglass"), Flip("floorHourglass"), "a small gold hourglass at the foot of a spell's button once its cooldown is at the game's floor, 0.25 sec (Hellfire's 0.5, Divine Shield's 4): more haste or cooldown cards do nothing for it then. Hover it to see. Not on Soulfire, Polymorph, Hunter's Mark, Seal Fate, Bloodrage and Lightwell, which the game times its own way.")
+local hourglassNote
+if SurvivorUI_IsReborn() then
+	hourglassNote = "A small gold hourglass appears at the foot of a spell's button when its cooldown reaches the game's floor: 0.25 sec (Hellfire's 0.5; Shield Wall, Ice Block, Dispersion, Aspect of the Turtle and Icebound Fortitude: 6; Cloak of Shadows and Blur: 7; Divine Shield: 7). Hover it to see. Not shown for abilities the game times its own way."
+else
+	hourglassNote = "A small gold hourglass appears at the foot of a spell's button when its cooldown reaches the game's floor: 0.25 sec (Hellfire's 0.5; Divine Shield's 4). Hover it to see. Not shown for abilities the game times its own way."
+end
+Check(page, "Hourglass", OnUnlessOff("floorHourglass"), Flip("floorHourglass"), hourglassNote)
 
 -- Their looks: the Totem counter's and the Debuff counter's, each its own
 -- size, color and format, in Frames & bar's Advanced box (the size that was

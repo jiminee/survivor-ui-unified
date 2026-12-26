@@ -40,7 +40,8 @@ local ICON = 24                  -- the class's icon: a square as high as the ro
 local BAR_WIDTH = 140
 local ROW_HEIGHT = 24
 local ROW_GAP = 5
-local MOST = 4                   -- party1 to party4: five heroes at most
+local MOST = 4                   -- Original and ordinary parties: four friends
+local REBORN_MOST = 9            -- Reborn Warbands: nine friends plus the player
 local ROW_WIDTH = ICON + 1 + BAR_WIDTH
 local REVIVE_WIDTH, REVIVE_HEIGHT = 240, 16
 local LEADER_ICON = "Interface\\GroupFrame\\UI-Group-LeaderIcon"
@@ -137,9 +138,57 @@ local function Revive()
 	return (AZS_GetRevive and AZS_GetRevive()) or {}
 end
 
+-- Reborn uses raidN tokens for Warbands; GetNumRaidMembers includes the
+-- player, so omit that unit and retain up to nine friends. Original and
+-- ordinary parties keep their existing party1..party4 path.
+local function IsReborn()
+	return SurvivorUI_IsReborn and SurvivorUI_IsReborn()
+end
+
+local function RaidCount()
+	if not (IsReborn() and GetNumRaidMembers) then
+		return 0
+	end
+	local ok, count = pcall(GetNumRaidMembers)
+	return ok and Num(count) or 0
+end
+
+local function MemberUnits()
+	local units = {}
+	local raid = RaidCount()
+	if raid > 10 then
+		-- This panel replaces only parties and Warbands (up to ten total).
+		-- Larger raids keep AzerothSurvivorsUI's native raid frames.
+		return units
+	end
+	if raid > 0 then
+		for index = 1, raid do
+			local unit = "raid"..index
+			if UnitExists(unit) then
+				local ok, isPlayer = pcall(UnitIsUnit, unit, "player")
+				if not (ok and isPlayer) then
+					table.insert(units, unit)
+					if table.getn(units) >= REBORN_MOST then
+						break
+					end
+				end
+			end
+		end
+		return units
+	end
+
+	local count = math.min(MOST, Num(Safe(GetNumPartyMembers)))
+	for index = 1, count do
+		local unit = "party"..index
+		if UnitExists(unit) then
+			table.insert(units, unit)
+		end
+	end
+	return units
+end
+
 local function Members()
-	local count = Safe(GetNumPartyMembers) or 0
-	return math.min(MOST, Num(count))
+	return table.getn(MemberUnits())
 end
 
 local function Text(parent, size, point, x, y)
@@ -272,14 +321,19 @@ local function Row(index)
 	row.health:SetPoint("LEFT", row.icon, "RIGHT", 1, 0)
 	Border(row.health)
 	-- How far you have brought the friend back, over the health.
+	-- Reborn party shields share the player's striped overlay. Original
+	-- keeps its existing party-row layering and behavior unchanged.
+	if IsReborn() and SurvivorUI_NewShield then
+		row.shield = SurvivorUI_NewShield(row.health)
+	end
 	row.revive = FlatBar(row.health, BAR_WIDTH, ROW_HEIGHT)
 	row.revive:SetAllPoints(row.health)
-	row.revive:SetFrameLevel(row.health:GetFrameLevel() + 1)
+	row.revive:SetFrameLevel(row.health:GetFrameLevel() + 2)
 	row.revive:SetStatusBarColor(REVIVE_FILL[1], REVIVE_FILL[2], REVIVE_FILL[3], 0.85)
 	row.revive:Hide()
 	row.texts = CreateFrame("Frame", nil, row.health)
 	row.texts:SetAllPoints(row.health)
-	row.texts:SetFrameLevel(row.health:GetFrameLevel() + 2)
+	row.texts:SetFrameLevel(row.health:GetFrameLevel() + 3)
 	row.name = Text(row.texts, 10, "LEFT", 5, 0)
 	row.name:SetHeight(12)
 	row.name:SetJustifyH("LEFT")
@@ -502,6 +556,13 @@ local function Paint(row, friend)
 	end
 	local r, g, b = ClassColor(friend.class)
 	local share = friend.most > 0 and friend.health / friend.most or 0
+	if row.shield and SurvivorUI_PaintShield then
+		local held = friend.most > 0 and Num(friend.shield) / friend.most or 0
+		if friend.offline or friend.down then
+			held = 0
+		end
+		SurvivorUI_PaintShield(row.shield, row.health, BAR_WIDTH, share, held, r, g, b)
+	end
 	local value, color = Percent(share), { 1, 1, 1 }
 	if friend.offline then
 		row.health:SetValue(1)
@@ -568,8 +629,8 @@ local function Paint(row, friend)
 	row:Show()
 end
 
-local function Friend(index, revive)
-	local unit = "party"..index
+local function Friend(index, revive, unit)
+	unit = unit or ("party"..index)
 	if not UnitExists(unit) then
 		return nil
 	end
@@ -580,6 +641,10 @@ local function Friend(index, revive)
 		health = Num(UnitHealth(unit)), most = Num(UnitHealthMax(unit)),
 		leader = Safe(UnitIsPartyLeader, unit) and true or false,
 	}
+	-- Reborn exposes each member's shield by name; Original remains untouched.
+	if IsReborn() and AZS_GetShield then
+		friend.shield = Num(Safe(AZS_GetShield, name))
+	end
 	local ok, connected = pcall(UnitIsConnected, unit)
 	friend.offline = ok and not connected
 	local rescuing = Named(revive.reviving)
@@ -662,9 +727,11 @@ function SurvivorUI_ToggleRevive()
 end
 
 local PlaceFrames                -- the holder's place, set below
+local MaxRows
 
 local function DrawFrames(revive)
-	local count = Members()
+	local units = MemberUnits()
+	local count = table.getn(units)
 	local samples = count == 0 and Placing("Party frames")
 	local shown = 0
 	local down = Down()
@@ -685,12 +752,13 @@ local function DrawFrames(revive)
 		end
 	else
 		for index = 1, count do
-			local friend = Friend(index, revive)
+			local unit = units[index]
+			local friend = Friend(index, revive, unit)
 			if friend then
 				shown = shown + 1
 				local row = Row(shown)
 				row.sample = nil
-				row.unit = "party"..index
+				row.unit = unit
 				PlaceRow(row, down)
 				Paint(row, friend)
 			end
@@ -708,10 +776,14 @@ local function DrawFrames(revive)
 	end
 end
 
--- The room a full party takes: four friends, one over the other, with their
--- lines of buffs between them when these go over or under the rows.
+-- The room reserved for the largest supported group in the current mode.
+MaxRows = function()
+	return RaidCount() > 0 and REBORN_MOST or MOST
+end
+
 local function Full()
-	return MOST * (ROW_HEIGHT + BuffBand()) + (MOST - 1) * ROW_GAP
+	local most = MaxRows()
+	return most * (ROW_HEIGHT + BuffBand()) + (most - 1) * ROW_GAP
 end
 
 -- Left of your frame, the party's room level with the frame's bottom, until
@@ -775,7 +847,103 @@ local stockAway = CreateFrame("Frame")
 stockAway:Hide()
 local stockHidden
 
+-- AzerothSurvivorsUI owns separate secure headers for party, five-player
+-- raids and larger raids. Hide their visual and mouse layers while this
+-- Reborn panel is enabled, without disabling their modules or changing their
+-- secure unit/visibility drivers. Recheck periodically for late-created
+-- headers and children; restore each frame's original alpha and mouse state.
+local nativeFrameStates, nativeRoots = {}, {}
+
+local function SetNativeFrame(frame, away)
+	if not frame then
+		return
+	end
+	local state = nativeFrameStates[frame]
+	if away then
+		if not state then
+			local alpha, mouse = 1, nil
+			if frame.GetAlpha then
+				local ok, value = pcall(frame.GetAlpha, frame)
+				if ok then alpha = value end
+			end
+			if frame.IsMouseEnabled then
+				local ok, value = pcall(frame.IsMouseEnabled, frame)
+				if ok then mouse = value end
+			end
+			state = { alpha = alpha, mouse = mouse }
+			nativeFrameStates[frame] = state
+		end
+		if frame.SetAlpha then
+			pcall(frame.SetAlpha, frame, 0)
+		end
+		if state.mouse ~= nil and frame.EnableMouse then
+			pcall(frame.EnableMouse, frame, false)
+		end
+	else
+		if state then
+			if frame.SetAlpha then
+				pcall(frame.SetAlpha, frame, state.alpha)
+			end
+			if state.mouse ~= nil and frame.EnableMouse then
+				pcall(frame.EnableMouse, frame, state.mouse)
+			end
+			nativeFrameStates[frame] = nil
+		end
+	end
+	if frame.GetChildren then
+		local children = { frame:GetChildren() }
+		for index = 1, table.getn(children) do
+			SetNativeFrame(children[index], away)
+		end
+	end
+end
+
+local NATIVE_GROUP_MODULES = {
+	"PartyFrames", "RaidFrame5", "RaidFrame25", "RaidFrame40",
+}
+
+local function NativeGroupFrames(away)
+	if away and IsReborn() then
+		local addon = getglobal("AzerothSurvivorsUI")
+		for index = 1, table.getn(NATIVE_GROUP_MODULES) do
+			local module
+			if addon and addon.GetModule then
+				local ok, value = pcall(addon.GetModule, addon, NATIVE_GROUP_MODULES[index], true)
+				if ok then module = value end
+			end
+			local frame = module and module.frame
+			if module and module.GetFrame then
+				local ok, value = pcall(module.GetFrame, module)
+				if ok and value then frame = value end
+			end
+			if frame then
+				nativeRoots[frame] = true
+				SetNativeFrame(frame, true)
+				if frame.content then
+					nativeRoots[frame.content] = true
+					SetNativeFrame(frame.content, true)
+				end
+			end
+		end
+		-- The compact Blizzard raid manager can exist independently of the
+		-- addon's module frames (for example, if its module is not enabled).
+		for _, name in pairs({ "CompactRaidFrameContainer", "CompactRaidFrameManager" }) do
+			local frame = getglobal(name)
+			if frame then
+				nativeRoots[frame] = true
+				SetNativeFrame(frame, true)
+			end
+		end
+	elseif not away then
+		for frame in pairs(nativeRoots) do
+			SetNativeFrame(frame, false)
+		end
+		nativeRoots = {}
+	end
+end
+
 local function StockFrames(away)
+	NativeGroupFrames(away)
 	if stockHidden == away then
 		-- Shown again some other way (an engine without SetParent): hidden.
 		if away then
@@ -915,15 +1083,14 @@ function SurvivorUI_PartySnapshot()
 			})
 		end
 	end
-	for index = 1, MOST do
-		local unit = "party"..index
-		if UnitExists(unit) then
-			local name = UnitName(unit)
-			if name and not seen[name] then
-				seen[name] = true
-				local _, class = UnitClass(unit)
-				table.insert(out, { name = name, class = class })
-			end
+	local units = MemberUnits()
+	for index = 1, table.getn(units) do
+		local unit = units[index]
+		local name = UnitName(unit)
+		if name and not seen[name] then
+			seen[name] = true
+			local _, class = UnitClass(unit)
+			table.insert(out, { name = name, class = class })
 		end
 	end
 	if not seen[me] and table.getn(out) > 0 then
@@ -953,7 +1120,9 @@ watch:SetScript("OnUpdate", function()
 	end
 	local revive = Revive()
 	local framesOn = Feature("partyFrames")
-	StockFrames(framesOn)
+	-- Suppress AzerothSurvivorsUI's native group frames only while a real
+	-- group (or the Party-frame placement sample) is being replaced.
+	StockFrames(framesOn and (Members() > 0 or Placing("Party frames")))
 	if framesOn then
 		DrawFrames(revive)
 	elseif holder:IsShown() then

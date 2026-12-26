@@ -695,3 +695,38 @@ function SurvivorUI_ImportSettingsPackage(package, includeLayout)
     end
 	return true, uiChanges, plateChanges
 end
+
+------------------------------------------------------------------------------
+-- Reset every approved configuration field while keeping records, collections
+-- and saved profiles. The existing allowlists are the single source of truth
+-- for what constitutes a portable user setting.
+function SurvivorUI_ResetAllSettings()
+	SurvivorUIDB = type(SurvivorUIDB) == "table" and SurvivorUIDB or {}
+	for key in pairs(EXPORT_UI_FIELDS) do
+		SurvivorUIDB[key] = nil
+	end
+	-- Clear layout-only approved settings too (including the Toasts positions).
+	for key in pairs(EXPORT_UI_LAYOUT_FIELDS) do
+		SurvivorUIDB[key] = nil
+	end
+
+	SurvivorPlatesDB = type(SurvivorPlatesDB) == "table" and SurvivorPlatesDB or {}
+	for key in pairs(EXPORT_PLATES_FIELDS) do
+		SurvivorPlatesDB[key] = nil
+	end
+
+	-- Apply SurvivorPlates' established first-install defaults now; its
+	-- remaining defaults and SurvivorUI's defaults are completed on reload.
+	if type(SurvivorPlates_Defaults) == "function" then
+		SurvivorPlates_Defaults()
+	end
+	-- Overlapping is a native game setting, not a SavedVariable.
+	if type(SurvivorPlates_SetOverlapping) == "function" then
+		SurvivorPlates_SetOverlapping(true)
+	end
+
+	if ReloadUI then
+		ReloadUI()
+	end
+	return true
+end

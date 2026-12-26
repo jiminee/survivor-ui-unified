@@ -1363,6 +1363,32 @@ end
 local function FromItems(name)
 	local lower = string.lower(name)
 
+	-- Reborn's meter source names may omit punctuation and collapse spacing
+	-- (e.g. "Thori'dal  the Stars' Fury"). Normalize both sides before matching.
+	local function NormalizeItemName(value)
+		return string.gsub(string.lower(value or ""), "[^%w]", "")
+	end
+	local normalized = NormalizeItemName(name)
+
+	-- Reborn's generated amulet catalogue carries the canonical item name and
+	-- icon even when the native meter cannot associate an item source with a spell.
+	-- This is metadata lookup, not a dependency on the current equipment table.
+	if SurvivorUI_IsReborn and SurvivorUI_IsReborn()
+		and type(AZS_GEN) == "table" and type(AZS_GEN.amulets) == "table" then
+		for _, item in ipairs(AZS_GEN.amulets) do
+			if type(item) == "table" and type(item.name) == "string" and item.name ~= ""
+				and type(item.icon) == "string" and item.icon ~= "" then
+				local itemLower = string.lower(item.name)
+				local itemNormalized = NormalizeItemName(item.name)
+				if normalized == itemNormalized
+					or string.find(normalized, itemNormalized, 1, true) == 1
+					or string.find(itemNormalized, normalized, 1, true) then
+					return "Interface\\Icons\\" .. item.icon
+				end
+			end
+		end
+	end
+
 	-- Reborn exposes equipped jewelry through AZS_GEAR, including its icon.
 	-- Match the meter's shorter source name against the full equipped item name.
 	if type(AZS_GEAR) == "table" then
@@ -1370,7 +1396,6 @@ local function FromItems(name)
 			if type(gear) == "table" and type(gear.name) == "string" and gear.name ~= ""
 				and type(gear.icon) == "string" and gear.icon ~= "" then
 				local itemLower = string.lower(gear.name)
-
 				if lower == itemLower
 					or string.find(lower, itemLower, 1, true) == 1
 					or string.find(itemLower, lower, 1, true) then
@@ -1519,7 +1544,15 @@ function SurvivorUI_RankText(number, bare)
 end
 
 -- The same icon for a source anywhere in the interface (the Biggest Crits box).
-function SurvivorUI_MeterIcon(name)
+function SurvivorUI_MeterIcon(name, spellId)
+	-- The optional numeric ID is supplied only by Reborn's combat-event feed.
+	-- Original callers keep the established name-based resolver unchanged.
+	if spellId and SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
+		local icon = IconSpell(spellId)
+		if icon then
+			return icon
+		end
+	end
 	return IconOf(name)
 end
 

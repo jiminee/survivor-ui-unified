@@ -250,19 +250,19 @@ SurvivorUI_LANGUAGE_FONTS = {
 	ja = "Interface\\AddOns\\SurvivorUI\\Fonts\\NotoSansSC-Medium.ttf",
 }
 
-local BAR_BUTTONS = { 1, 2, 3, 4, 5, 6, 12 }     -- The original game uses 12 for the = key
-local BUTTON_SIZE = 36
-local BUTTON_GAP = 2
-local ROW_BELOW_CENTER = 150                    -- the row sits this far under the hero, who stands mid-screen
-local SECTION_GAP = 6                           -- between a unit frame and the buttons
-
-local FRAME_WIDTH = 150                         -- the bar part of a unit frame
-local POWER_HEIGHT = 3
-local HEALTH_HEIGHT = BUTTON_SIZE - POWER_HEIGHT - 1
-
-local ENEMY = { 0.80, 0.22, 0.22 }
-
-local CHAT_SIZE = 10                            -- default; /sui chat N changes it
+local UI_LAYOUT = {
+	BAR_BUTTONS = { 1, 2, 3, 4, 5, 6, 12 }, -- The original game uses 12 for the = key
+	BUTTON_SIZE = 36,
+	BUTTON_GAP = 2,
+	ROW_BELOW_CENTER = 150, -- the row sits this far under the hero, who stands mid-screen
+	SECTION_GAP = 6, -- between a unit frame and the buttons
+	FRAME_WIDTH = 150, -- the bar part of a unit frame
+	POWER_HEIGHT = 3,
+	HEALTH_HEIGHT = 32,
+	ENEMY = { 0.80, 0.22, 0.22 },
+	CHAT_SIZE = 10, -- default; /sui chat N changes it
+}
+UI_LAYOUT.HEALTH_HEIGHT = UI_LAYOUT.BUTTON_SIZE - UI_LAYOUT.POWER_HEIGHT - 1
 
 -- Saved between sessions; the /sui command at the end of the file changes them.
 -- Every look the addon gives the game's interface can be switched off in the
@@ -346,7 +346,7 @@ local function Settings()
 			SurvivorUIDB.chatSize = nil
 		end
 	end
-	SurvivorUIDB.chatSize = SurvivorUIDB.chatSize or CHAT_SIZE
+	SurvivorUIDB.chatSize = SurvivorUIDB.chatSize or UI_LAYOUT.CHAT_SIZE
 	-- From v3.0.37 the stats at 0 or less are hidden by default
 	-- (CharacterPane.lua): put back on once for everyone, kept as each one
 	-- sets it after that.
@@ -1035,9 +1035,9 @@ end
 -- The row: the buttons' holder is the anchor everything else hangs from.
 
 local row = CreateFrame("Frame", "SurvivorUIRow", UIParent)
-row:SetWidth(7 * (BUTTON_SIZE + BUTTON_GAP) - BUTTON_GAP) -- Six class slots plus the racial display
-row:SetHeight(BUTTON_SIZE)
-row:SetPoint("CENTER", UIParent, "CENTER", 0, -ROW_BELOW_CENTER)
+row:SetWidth(7 * (UI_LAYOUT.BUTTON_SIZE + UI_LAYOUT.BUTTON_GAP) - UI_LAYOUT.BUTTON_GAP) -- Six class slots plus the racial display
+row:SetHeight(UI_LAYOUT.BUTTON_SIZE)
+row:SetPoint("CENTER", UIParent, "CENTER", 0, -UI_LAYOUT.ROW_BELOW_CENTER)
 row:SetMovable(true)
 row:SetFrameStrata("LOW")
 
@@ -1048,9 +1048,9 @@ row.slots = {}
 for position = 1, 7 do -- Keep a backing slot for each of the six spells and the racial
 	local slot = CreateFrame("Frame", nil, row)
 	row.slots[position] = slot
-	slot:SetWidth(BUTTON_SIZE)
-	slot:SetHeight(BUTTON_SIZE)
-	slot:SetPoint("LEFT", row, "LEFT", (position - 1) * (BUTTON_SIZE + BUTTON_GAP), 0)
+	slot:SetWidth(UI_LAYOUT.BUTTON_SIZE)
+	slot:SetHeight(UI_LAYOUT.BUTTON_SIZE)
+	slot:SetPoint("LEFT", row, "LEFT", (position - 1) * (UI_LAYOUT.BUTTON_SIZE + UI_LAYOUT.BUTTON_GAP), 0)
 	AddBorder(slot)
 	AddBacking(slot)
 end
@@ -1068,7 +1068,23 @@ local function HealthColor(unit)
 		end
 		return 0.6, 0.6, 0.6
 	end
-	return ENEMY[1], ENEMY[2], ENEMY[3]
+	return UI_LAYOUT.ENEMY[1], UI_LAYOUT.ENEMY[2], UI_LAYOUT.ENEMY[3]
+end
+
+-- Shared shield overlay construction. Party rows use the same textures and
+-- frame layering as the player's health bar.
+function SurvivorUI_NewShield(parent)
+	local shield = CreateFrame("Frame", nil, parent)
+	shield:SetAllPoints(parent)
+	shield:SetFrameLevel(parent:GetFrameLevel() + 1)
+	shield.fill = shield:CreateTexture(nil, "BACKGROUND")
+	shield.fill:SetTexture(FLAT)
+	shield.stripes = shield:CreateTexture(nil, "BORDER")
+	shield.stripes:SetTexture("Interface\\AddOns\\SurvivorUI\\Art\\ShieldStripes")
+	shield.edge = shield:CreateTexture(nil, "ARTWORK")
+	shield.edge:SetTexture(FLAT)
+	shield:Hide()
+	return shield
 end
 
 -- side: "LEFT" puts the frame left of the buttons with its portrait on the far
@@ -1077,18 +1093,18 @@ local function UnitFrame(unit, name, side, dropdown)
 	local left = side == "LEFT"
 
 	local frame = CreateFrame("Button", name, UIParent)
-	frame:SetWidth(FRAME_WIDTH + 1 + BUTTON_SIZE)
-	frame:SetHeight(BUTTON_SIZE)
+	frame:SetWidth(UI_LAYOUT.FRAME_WIDTH + 1 + UI_LAYOUT.BUTTON_SIZE)
+	frame:SetHeight(UI_LAYOUT.BUTTON_SIZE)
 	if left then
-		frame:SetPoint("RIGHT", row, "LEFT", -SECTION_GAP, 0)
+		frame:SetPoint("RIGHT", row, "LEFT", -UI_LAYOUT.SECTION_GAP, 0)
 	else
-		frame:SetPoint("LEFT", row, "RIGHT", SECTION_GAP, 0)
+		frame:SetPoint("LEFT", row, "RIGHT", UI_LAYOUT.SECTION_GAP, 0)
 	end
 	frame.unit = unit
 
 	frame.portrait = CreateFrame("Frame", nil, frame)
-	frame.portrait:SetWidth(BUTTON_SIZE)
-	frame.portrait:SetHeight(BUTTON_SIZE)
+	frame.portrait:SetWidth(UI_LAYOUT.BUTTON_SIZE)
+	frame.portrait:SetHeight(UI_LAYOUT.BUTTON_SIZE)
 	frame.portrait:SetPoint(left and "LEFT" or "RIGHT", frame, left and "LEFT" or "RIGHT", 0, 0)
 	AddBorder(frame.portrait)
 	AddBacking(frame.portrait)
@@ -1097,28 +1113,16 @@ local function UnitFrame(unit, name, side, dropdown)
 	-- The stock portrait is a disc; cropped in, it fills the square.
 	frame.portrait.texture:SetTexCoord(0.15, 0.85, 0.15, 0.85)
 
-	frame.health = FlatBar(frame, FRAME_WIDTH, HEALTH_HEIGHT)
+	frame.health = FlatBar(frame, UI_LAYOUT.FRAME_WIDTH, UI_LAYOUT.HEALTH_HEIGHT)
 	frame.health:SetPoint(left and "TOPRIGHT" or "TOPLEFT", frame, left and "TOPRIGHT" or "TOPLEFT", 0, 0)
 
-	frame.power = FlatBar(frame, FRAME_WIDTH, POWER_HEIGHT)
+	frame.power = FlatBar(frame, UI_LAYOUT.FRAME_WIDTH, UI_LAYOUT.POWER_HEIGHT)
 	frame.power:SetPoint("TOP", frame.health, "BOTTOM", 0, -1)
 
 	-- The player's shield over the health (UpdateShield, below), and the name
 	-- and the numbers a level over both.
 	if unit == "player" then
-		local shield = CreateFrame("Frame", nil, frame.health)
-		shield:SetAllPoints(frame.health)
-		shield:SetFrameLevel(frame.health:GetFrameLevel() + 1)
-		shield.fill = shield:CreateTexture(nil, "BACKGROUND")
-		shield.fill:SetTexture(FLAT)
-		shield.fill:SetVertexColor(0.59, 0.82, 1, 0.45)
-		shield.stripes = shield:CreateTexture(nil, "BORDER")
-		shield.stripes:SetTexture("Interface\\AddOns\\SurvivorUI\\Art\\ShieldStripes")
-		shield.edge = shield:CreateTexture(nil, "ARTWORK")
-		shield.edge:SetTexture(FLAT)
-		shield.edge:SetVertexColor(0.9, 0.97, 1, 1)
-		shield:Hide()
-		frame.shield = shield
+		frame.shield = SurvivorUI_NewShield(frame.health)
 	end
 	frame.texts = CreateFrame("Frame", nil, frame.health)
 	frame.texts:SetAllPoints(frame.health)
@@ -1127,7 +1131,7 @@ local function UnitFrame(unit, name, side, dropdown)
 	frame.name = Text(frame.texts, 10, "LEFT", 5, 0)
 	-- The player's health reads "524 | 100%", a target's only "67%": the target's
 	-- name gets the room the numbers leave.
-	frame.nameRoom = unit == "player" and FRAME_WIDTH - 82 or FRAME_WIDTH - 44
+	frame.nameRoom = unit == "player" and UI_LAYOUT.FRAME_WIDTH - 82 or UI_LAYOUT.FRAME_WIDTH - 44
 	frame.name:SetWidth(frame.nameRoom)
 	frame.name:SetHeight(12)
 	frame.name:SetJustifyH("LEFT")
@@ -1178,11 +1182,13 @@ local function ShieldLook(shield, look)
 	shield.edge:SetVertexColor(colors.edge[1], colors.edge[2], colors.edge[3], colors.edge[4])
 end
 
-local function UpdateShield(frame, health, r, g, b)
-	local shield = frame.shield
-	local run = AZS_RUN or {}
-	local most = tonumber(run.hpm) or 0
-	local held = most > 0 and (tonumber(run.sh) or 0) / most or 0
+-- Paint a shield share over any health bar, including its portion beyond
+-- full health. The same fill, stripes, edge and contrast treatment serve the
+-- player frame and every Reborn party row.
+function SurvivorUI_PaintShield(shield, bar, width, health, held, r, g, b)
+	if not shield then
+		return
+	end
 	if held <= 0.002 then
 		shield:Hide()
 		return
@@ -1194,18 +1200,24 @@ local function UpdateShield(frame, health, r, g, b)
 		from, to, edge, over = 1 - held, 1, 1 - held, true
 	end
 	ShieldLook(shield, over and (0.3 * r + 0.59 * g + 0.11 * b) > 0.75 and "dark" or "light")
-	local bar = frame.health
 	shield.fill:ClearAllPoints()
-	shield.fill:SetPoint("TOPLEFT", bar, "TOPLEFT", FRAME_WIDTH * from, 0)
-	shield.fill:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", FRAME_WIDTH * to, 0)
+	shield.fill:SetPoint("TOPLEFT", bar, "TOPLEFT", width * from, 0)
+	shield.fill:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", width * to, 0)
 	shield.stripes:ClearAllPoints()
-	shield.stripes:SetPoint("TOPLEFT", bar, "TOPLEFT", FRAME_WIDTH * from, 0)
-	shield.stripes:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", FRAME_WIDTH * to, 0)
+	shield.stripes:SetPoint("TOPLEFT", bar, "TOPLEFT", width * from, 0)
+	shield.stripes:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", width * to, 0)
 	shield.stripes:SetTexCoord(from, to, 0, 1)
 	shield.edge:ClearAllPoints()
-	shield.edge:SetPoint("TOPLEFT", bar, "TOPLEFT", FRAME_WIDTH * edge - 1, 0)
-	shield.edge:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", FRAME_WIDTH * edge + 1, 0)
+	shield.edge:SetPoint("TOPLEFT", bar, "TOPLEFT", width * edge - 1, 0)
+	shield.edge:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", width * edge + 1, 0)
 	shield:Show()
+end
+
+local function UpdateShield(frame, health, r, g, b)
+	local run = AZS_RUN or {}
+	local most = tonumber(run.hpm) or 0
+	local held = most > 0 and (tonumber(run.sh) or 0) / most or 0
+	SurvivorUI_PaintShield(frame.shield, frame.health, UI_LAYOUT.FRAME_WIDTH, health, held, r, g, b)
 end
 
 local function UpdateUnitFrame(frame)
@@ -1246,11 +1258,11 @@ local function UpdateUnitFrame(frame)
 			style = "percent"
 		end
 	end
-	local room = FRAME_WIDTH - 44
+	local room = UI_LAYOUT.FRAME_WIDTH - 44
 	if style == "both" or style == "absolutePercent" then
-		room = FRAME_WIDTH - 82
+		room = UI_LAYOUT.FRAME_WIDTH - 82
 	elseif style == "absolute" then
-		room = FRAME_WIDTH - 52
+		room = UI_LAYOUT.FRAME_WIDTH - 52
 	end
 	if room ~= frame.nameRoom then
 		frame.nameRoom = room
@@ -1303,7 +1315,7 @@ local function UpdateUnitFrame(frame)
 	local noPower = UnitPowerType(unit) == 1 and Feature("bloodrage")
 	if noPower ~= frame.noPower then
 		frame.noPower = noPower
-		frame.health:SetHeight(noPower and BUTTON_SIZE or HEALTH_HEIGHT)
+		frame.health:SetHeight(noPower and UI_LAYOUT.BUTTON_SIZE or UI_LAYOUT.HEALTH_HEIGHT)
 		if noPower then
 			frame.power:Hide()
 		else
@@ -1462,7 +1474,7 @@ local function PlaceButton(prefix, id, position)
 
 	button:ClearAllPoints()
 	if position then
-		button:SetPoint("LEFT", row, "LEFT", (position - 1) * (BUTTON_SIZE + BUTTON_GAP), 0)
+		button:SetPoint("LEFT", row, "LEFT", (position - 1) * (UI_LAYOUT.BUTTON_SIZE + UI_LAYOUT.BUTTON_GAP), 0)
 		button.survivorKept = true
 		StyleButton(button)
 	else
@@ -1480,9 +1492,9 @@ do
 
 	-- Build a separate button; the six native class-spell buttons stay untouched.
 	racial.button = CreateFrame("Button", "SurvivorUIRacialButton", row)
-	racial.button:SetWidth(BUTTON_SIZE)
-	racial.button:SetHeight(BUTTON_SIZE)
-	racial.button:SetPoint("LEFT", row, "LEFT", 6 * (BUTTON_SIZE + BUTTON_GAP), 0)
+	racial.button:SetWidth(UI_LAYOUT.BUTTON_SIZE)
+	racial.button:SetHeight(UI_LAYOUT.BUTTON_SIZE)
+	racial.button:SetPoint("LEFT", row, "LEFT", 6 * (UI_LAYOUT.BUTTON_SIZE + UI_LAYOUT.BUTTON_GAP), 0)
 	AddBorder(racial.button)
 	AddBacking(racial.button)
 	racial.button.icon = racial.button:CreateTexture(nil, "ARTWORK")
@@ -1689,25 +1701,90 @@ end
 local nativeMicroButtonWatch = CreateFrame("Frame")
 nativeMicroButtonWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
 nativeMicroButtonWatch:RegisterEvent("ADDON_LOADED")
--- Reborn can expose the native Shapeshift Bar when a form ability is active.
--- Hide its container rather than disabling an individual spell button.
-function SurvivorUI_SuppressRebornShapeshiftBar()
+-- Reborn's stance/shapeshift bars are not part of SurvivorUI's action bar.
+-- Keep them under the same hidden parent strategy used for the native micro
+-- buttons. Also remove their managed-position entries: hiding alone does not
+-- stop UIParent's layout manager from treating the bars as active.
+function SurvivorUI_IsFrameChildOf(frame, ancestor)
+	local parent = frame and frame:GetParent()
+	while parent do
+		if parent == ancestor then
+			return true
+		end
+		parent = parent.GetParent and parent:GetParent() or nil
+	end
+	return false
+end
+
+function SurvivorUI_SuppressRebornNativeFrames()
 	if not SurvivorUI_IsReborn() then
 		return
 	end
-	local frame = getglobal("ShapeshiftBarFrame")
-	if frame then
-		if not frame.survivorUIHidden then
-			frame.Show = function() end
-			frame.survivorUIHidden = true
+
+	-- SurvivorUI owns both Reborn chat positions. The stock managed-frame
+	-- layout must not move them when a stance/pet bar changes state.
+	local managed = UIPARENT_MANAGED_FRAME_POSITIONS
+	if type(managed) == "table" then
+		managed["StanceBarFrame"] = nil
+		managed["ShapeshiftBarFrame"] = nil
+		managed["ChatFrame1"] = nil
+		managed["ChatFrame2"] = nil
+	end
+
+	-- Some clients expose StanceBarFrame, others expose ShapeshiftBarFrame;
+	-- if both exist and one contains the other, suppress only the outer frame.
+	local candidates, unique = {}, {}
+	for _, name in pairs({ "StanceBarFrame", "ShapeshiftBarFrame" }) do
+		local frame = getglobal(name)
+		if frame and not unique[frame] then
+			unique[frame] = true
+			table.insert(candidates, frame)
 		end
-		frame:Hide()
+	end
+
+	for _, frame in pairs(candidates) do
+		local nested = false
+		for _, other in pairs(candidates) do
+			if other ~= frame and SurvivorUI_IsFrameChildOf(frame, other) then
+				nested = true
+				break
+			end
+		end
+
+		if not nested then
+			if frame:GetParent() ~= nativeMicroButtonCage then
+				-- Preserve the old screen rectangle as faux anchors, as
+				-- AzerothSurvivorsUI does, while the hidden parent suppresses it.
+				local left, right = frame:GetLeft(), frame:GetRight()
+				local top, bottom = frame:GetTop(), frame:GetBottom()
+				if frame.UnregisterAllEvents then
+					frame:UnregisterAllEvents()
+				end
+				frame:SetParent(nativeMicroButtonCage)
+				frame:ClearAllPoints()
+				if left and right and top and bottom then
+					frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+					frame:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMLEFT", right, bottom)
+				else
+					frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", 10, 10)
+					frame:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMLEFT", 20, 20)
+				end
+			end
+
+			-- A hidden parent prevents visibility even if the game calls Show().
+			-- The override also prevents a shown state if the frame is restored.
+			if not frame.survivorUIHidden then
+				frame.Show = function() end
+				frame.survivorUIHidden = true
+			end
+			frame:Hide()
+		end
 	end
 end
 
 nativeMicroButtonWatch:SetScript("OnEvent", function()
 	SuppressNativeMicroButtons()
-	SurvivorUI_SuppressRebornShapeshiftBar()
+	SurvivorUI_SuppressRebornNativeFrames()
 end)
 local nativeMicroButtonElapsed = 0
 nativeMicroButtonWatch:SetScript("OnUpdate", function()
@@ -1717,7 +1794,7 @@ nativeMicroButtonWatch:SetScript("OnUpdate", function()
 	end
 	nativeMicroButtonElapsed = 0
 	SuppressNativeMicroButtons()
-	SurvivorUI_SuppressRebornShapeshiftBar()
+	SurvivorUI_SuppressRebornNativeFrames()
 end)
 
 local function LayoutBar()
@@ -1732,9 +1809,9 @@ local function LayoutBar()
 	local positions = {}
 	-- Reborn has no native action in slot 12: its seventh position is the
 	-- separate racial display. The original game still uses slot 12 for =.
-	for position = 1, table.getn(BAR_BUTTONS) do
+	for position = 1, table.getn(UI_LAYOUT.BAR_BUTTONS) do
 		if position < 7 or not SurvivorUI_IsReborn() then
-			positions[BAR_BUTTONS[position]] = position
+			positions[UI_LAYOUT.BAR_BUTTONS[position]] = position
 		end
 	end
 	SurvivorUI_UpdateRacialButton()
@@ -1796,7 +1873,7 @@ local function LayoutBar()
 	if xp then
 		xp:ClearAllPoints()
 		xp:SetPoint("TOP", row, "BOTTOM", 0, -5)
-		xp:SetWidth(row:GetWidth() + 2 * (SECTION_GAP + FRAME_WIDTH + 1 + BUTTON_SIZE))
+		xp:SetWidth(row:GetWidth() + 2 * (UI_LAYOUT.SECTION_GAP + UI_LAYOUT.FRAME_WIDTH + 1 + UI_LAYOUT.BUTTON_SIZE))
 		xp:SetHeight(4)
 		xp:SetStatusBarTexture(FLAT)
 		if not xp.survivorBorder then
@@ -3846,12 +3923,14 @@ end
 -- The addon reads hits from the combat log, which names the enemy but not
 -- which one of several with that name. The number goes over one of them.
 
-local DAMAGE_LIFE = 0.55        -- seconds on screen
-local DAMAGE_RISE = 62          -- how far a number climbs
-local DAMAGE_MAX = 48           -- numbers alive at once
-local CRIT_SIZE = 22            -- a critical strike's number; a normal one is 14
-local CRIT_POP_SIZE = 30        -- its size for the first instant
-local CRIT_POP_TIME = 0.09
+local DAMAGE_TEXT = {
+	DAMAGE_LIFE = 0.55, -- seconds on screen
+	DAMAGE_RISE = 62, -- how far a number climbs
+	DAMAGE_MAX = 48, -- numbers alive at once
+	CRIT_SIZE = 22, -- a critical strike's number; a normal one is 14
+	CRIT_POP_SIZE = 30, -- its size for the first instant
+	CRIT_POP_TIME = 0.09,
+}
 
 local damageLayer = CreateFrame("Frame", "SurvivorUIDamage", UIParent)
 damageLayer:SetAllPoints(UIParent)
@@ -3863,7 +3942,7 @@ local damageLive = 0
 local function DamageText()
 	-- All of them showing: none to give, without looking (a swarm's hits come
 	-- by the thousand).
-	if damageLive >= DAMAGE_MAX then
+	if damageLive >= DAMAGE_TEXT.DAMAGE_MAX then
 		return nil
 	end
 	for index = 1, table.getn(damageTexts) do
@@ -3871,7 +3950,7 @@ local function DamageText()
 			return damageTexts[index]
 		end
 	end
-	if table.getn(damageTexts) >= DAMAGE_MAX then
+	if table.getn(damageTexts) >= DAMAGE_TEXT.DAMAGE_MAX then
 		return nil
 	end
 	local text = damageLayer:CreateFontString(nil, "OVERLAY")
@@ -4019,19 +4098,21 @@ end
 -- taken falls from under the hero, in red. Hits that come together start a
 -- line apart, so the column reads. Each column moves in move mode.
 
-local SIDE_LIFE = 1.3
-local SIDE_RISE = 190
-local SIDE_GAP = 15             -- between numbers that start together
--- The hits dealt in two columns, the plain ones left of the hero, the crits
--- right of it, so one never covers the other.
-local SIDE_COLUMNS = {
-	-- Five grid squares out (the move mode's lines are 32 apart).
-	dealt = { x = -160, y = 0, rise = 1 },
-	crit = { x = 160, y = 0, rise = 1 },
-	-- The hits taken fall from under the action bar; the heals rise over the
-	-- hero.
-	taken = { x = 0, y = -167, rise = -1, reach = 70 },
-	heal = { x = 0, y = 181, rise = 1, reach = 70 },
+local SIDE_TEXT = {
+	SIDE_LIFE = 1.3,
+	SIDE_RISE = 190,
+	SIDE_GAP = 15, -- between numbers that start together
+	-- The hits dealt in two columns, the plain ones left of the hero, the crits
+	-- right of it, so one never covers the other.
+	SIDE_COLUMNS = {
+		-- Five grid squares out (the move mode's lines are 32 apart).
+		dealt = { x = -160, y = 0, rise = 1 },
+		crit = { x = 160, y = 0, rise = 1 },
+		-- The hits taken fall from under the action bar; the heals rise over the
+		-- hero.
+		taken = { x = 0, y = -167, rise = -1, reach = 70 },
+		heal = { x = 0, y = 181, rise = 1, reach = 70 },
+	},
 }
 local sideStack = {}            -- [column] = { at = time, count = numbers started together }
 
@@ -4061,7 +4142,7 @@ local function ColumnDefault(kind)
 	elseif kind == "crit" then
 		return x + (CT().ctDistance or 170), y
 	end
-	return x + SIDE_COLUMNS[kind].x, y + SIDE_COLUMNS[kind].y
+	return x + SIDE_TEXT.SIDE_COLUMNS[kind].x, y + SIDE_TEXT.SIDE_COLUMNS[kind].y
 end
 
 local function ColumnMoved(kind)
@@ -4119,7 +4200,15 @@ local OWN_ICON = "Interface\\AddOns\\SurvivorUI\\Art\\SurvivorIcon"
 local RANGED = { ["Auto Shot"] = true, ["Shoot"] = true, ["Shot"] = true, ["Auto Shoot"] = true }
 local iconCache, iconCacheAt = {}, 0
 
-local function SourceIcon(source)
+local function SourceIcon(source, spellId)
+	-- Reborn's combat feed supplies the exact spell ID for pet abilities;
+	-- prefer it before the name cache, which cannot distinguish unknown pets.
+	if spellId and SurvivorUI_MeterIcon then
+		local icon = SurvivorUI_MeterIcon(source, spellId)
+		if icon then
+			return icon, false
+		end
+	end
 	-- Melee hits use the weapon currently equipped in the main hand.
 	if source == "Melee" then
 		return GetInventoryItemTexture("player", 16) or OWN_ICON, false
@@ -4154,7 +4243,7 @@ end
 
 -- A hit dealt in the meter's color and with its source's icon, as chosen;
 -- false when neither.
-local function Dress(text, dealt, crit, source, healed)
+local function Dress(text, dealt, crit, source, healed, spellId)
 	local ct = CT()
 	local colored = dealt and source and ct.ctMeterColors
 	if colored then
@@ -4163,7 +4252,7 @@ local function Dress(text, dealt, crit, source, healed)
 	end
 	local icon, whole
 	if (dealt or healed) and source and ct.ctIcons then
-		icon, whole = SourceIcon(source)
+		icon, whole = SourceIcon(source, spellId)
 		-- A heal whose source has no icon shows none.
 		if healed and icon == OWN_ICON then
 			icon = nil
@@ -4230,7 +4319,7 @@ local function AddUp(key, kind, amount)
 	return true
 end
 
-local function SpawnSide(kind, amount, crit, periodic, source)
+local function SpawnSide(kind, amount, crit, periodic, source, spellId)
 	local ct = CT()
 	local dealt = kind == "dealt"
 	-- The crits in a column of their own, on the right, or with the rest.
@@ -4247,7 +4336,7 @@ local function SpawnSide(kind, amount, crit, periodic, source)
 	end
 	text.sum, text.count, text.addKey, text.relabel = tonumber(amount) or 0, 1, key, nil
 	lastOf[key] = text
-	local column = SIDE_COLUMNS[kind]
+	local column = SIDE_TEXT.SIDE_COLUMNS[kind]
 	local startX, startY = ColumnAt(kind)
 	local now = GetTime()
 	local stack = sideStack[kind] or { at = 0, count = 0 }
@@ -4259,7 +4348,7 @@ local function SpawnSide(kind, amount, crit, periodic, source)
 	end
 	stack.at = now
 
-	local size = crit and CRIT_POP_SIZE * CritScale() or ((periodic and 12 or 14) + FONT_BUMP)
+	local size = crit and DAMAGE_TEXT.CRIT_POP_SIZE * CritScale() or ((periodic and 12 or 14) + FONT_BUMP)
 	Face(text, size, crit and "THICKOUTLINE" or "OUTLINE")
 	if kind == "taken" then
 		text:SetTextColor(1, 0.22, 0.22)
@@ -4273,20 +4362,20 @@ local function SpawnSide(kind, amount, crit, periodic, source)
 		text:SetTextColor(1, 1, 1)
 	end
 	text:SetText(Label(kind, text.sum, 1))
-	Dress(text, dealt, crit, source, kind == "heal")
+	Dress(text, dealt, crit, source, kind == "heal", spellId)
 
 	text.live = true
 	text.crit = crit
 	text.popped = nil
-	text.life = crit and SIDE_LIFE * 1.2 or SIDE_LIFE
+	text.life = crit and SIDE_TEXT.SIDE_LIFE * 1.2 or SIDE_TEXT.SIDE_LIFE
 	text.age = 0
 	text.side = true
 	text.anchor = nil
 	-- Numbers that start together line up, the later ones a line behind.
 	text.x = startX
-	text.y = startY - column.rise * stack.count * SIDE_GAP
+	text.y = startY - column.rise * stack.count * SIDE_TEXT.SIDE_GAP
 	text.drift = 0
-	text.rise = (column.reach or ct.ctRise or SIDE_RISE) * column.rise
+	text.rise = (column.reach or ct.ctRise or SIDE_TEXT.SIDE_RISE) * column.rise
 	text:SetAlpha(0)
 	text:Show()
 	damageLive = damageLive + 1
@@ -4358,7 +4447,7 @@ do
 				if one.kind == "damage" and one.anchorId and amount then
 					local hit = table.remove(feed.spare) or {}
 					hit.at, hit.id, hit.name, hit.amount, hit.crit = now, one.anchorId, one.targetName, amount, one.critical
-					hit.ability, hit.meter, hit.source, hit.held = one.abilityName, one.meterSource, one.sourceId, nil
+					hit.ability, hit.meter, hit.source, hit.spellId, hit.held = one.abilityName, one.meterSource, one.sourceId, tonumber(one.spellId), nil
 					hit.key = Key(amount, hit.crit)
 					feed.last = feed.last + 1
 					feed.ring[feed.last] = hit
@@ -4472,9 +4561,21 @@ do
 			meter = SurvivorUI_MeterPetById(found.source) or meter
 		end
 		if meter and meter ~= found.ability then
-			return meter
+			return meter, found and found.spellId
 		end
-		return nil
+		return nil, found and found.spellId
+	end
+
+	-- The numeric spell identity for the same matched Reborn combat-log hit.
+	-- Original has no AZS combat-event feed and keeps its existing name path.
+	function SurvivorUI_HitSpellId(name, line)
+		if not AZS_GetCombatTextEvents then
+			return nil
+		end
+		local _, _, owner, petSpell = string.find(name or "", "^(.-)'s (.+)$")
+		name = petSpell or name
+		local _, spellId = SurvivorUI_HitLine(name, line)
+		return spellId
 	end
 
 	-- The numbers held to their hits, where the game says those are now: run after
@@ -4523,13 +4624,13 @@ do
 	end
 end
 
-local function SpawnDamage(target, amount, crit, periodic, source)
+local function SpawnDamage(target, amount, crit, periodic, source, spellId)
 	local ct = CT()
 	if (periodic and not ct.ctPeriodic) or (not target and not ct.ctTaken) then
 		return
 	end
 	if SideOn() then
-		SpawnSide(target and "dealt" or "taken", amount, crit, periodic, source)
+		SpawnSide(target and "dealt" or "taken", amount, crit, periodic, source, spellId)
 		return
 	end
 	local text = DamageText()
@@ -4570,12 +4671,12 @@ local function SpawnDamage(target, amount, crit, periodic, source)
 	end
 
 	if not target then
-		Face(text, crit and CRIT_POP_SIZE * CritScale() or 14, crit and "THICKOUTLINE" or "OUTLINE")
+		Face(text, crit and DAMAGE_TEXT.CRIT_POP_SIZE * CritScale() or 14, crit and "THICKOUTLINE" or "OUTLINE")
 		text:SetTextColor(1, 0.22, 0.22)
 		amount = "-"..amount
 	elseif crit then
 		-- Lands oversized, then settles: see the update below.
-		Face(text, CRIT_POP_SIZE * CritScale(), "THICKOUTLINE")
+		Face(text, DAMAGE_TEXT.CRIT_POP_SIZE * CritScale(), "THICKOUTLINE")
 		text:SetTextColor(1, 0.76, 0.08)
 	elseif periodic then
 		Face(text, 12 + FONT_BUMP, "OUTLINE")
@@ -4585,17 +4686,17 @@ local function SpawnDamage(target, amount, crit, periodic, source)
 		text:SetTextColor(1, 1, 1)
 	end
 	text:SetText(amount)
-	Dress(text, target ~= nil, crit, source)
+	Dress(text, target ~= nil, crit, source, nil, spellId)
 
 	text.live = true
 	text.crit = crit
 	text.popped = nil
-	text.life = crit and DAMAGE_LIFE * 1.3 or DAMAGE_LIFE
+	text.life = crit and DAMAGE_TEXT.DAMAGE_LIFE * 1.3 or DAMAGE_TEXT.DAMAGE_LIFE
 	text.age = 0
 	text.x = x + (math.random() - 0.5) * 24
 	text.y = y
 	text.drift = (math.random() - 0.5) * 30
-	text.rise = crit and DAMAGE_RISE * 1.3 or DAMAGE_RISE
+	text.rise = crit and DAMAGE_TEXT.DAMAGE_RISE * 1.3 or DAMAGE_TEXT.DAMAGE_RISE
 	if not target then
 		-- A hit the hero took falls instead, apart from the ones it deals.
 		text.rise = -text.rise
@@ -4623,9 +4724,9 @@ damageLayer:SetScript("OnUpdate", function()
 				text:SetText(Label(text.relabel, text.sum, text.count))
 				text.relabel = nil
 			end
-			if text.crit and not text.popped and text.age >= CRIT_POP_TIME then
+			if text.crit and not text.popped and text.age >= DAMAGE_TEXT.CRIT_POP_TIME then
 				text.popped = true
-				Face(text, CRIT_SIZE * CritScale(), "THICKOUTLINE")
+				Face(text, DAMAGE_TEXT.CRIT_SIZE * CritScale(), "THICKOUTLINE")
 			end
 			if t >= 1 then
 				text.live = nil
@@ -4681,28 +4782,42 @@ local function ParseDamage(message)
 	if string.find(message, " crit", 1, true) then
 		_, _, who, target, amount = string.find(message, "^(.-) crits (.+) for (%d+)")
 		if target then
-			return target, amount, true, false, SurvivorUI_SourceOf(SourceOf(who), message)
+			local ability = SourceOf(who)
+			local source = SurvivorUI_SourceOf(ability, message)
+			local spellId = SurvivorUI_HitSpellId and SurvivorUI_HitSpellId(ability, message)
+			return target, amount, true, false, source, spellId
 		end
 		_, _, who, target, amount = string.find(message, "^(.-) crit (.+) for (%d+)")
 		if target then
-			return target, amount, true, false, SurvivorUI_SourceOf(SourceOf(who), message)
+			local ability = SourceOf(who)
+			local source = SurvivorUI_SourceOf(ability, message)
+			local spellId = SurvivorUI_HitSpellId and SurvivorUI_HitSpellId(ability, message)
+			return target, amount, true, false, source, spellId
 		end
 	end
 	if string.find(message, " hit", 1, true) then
 		_, _, who, target, amount = string.find(message, "^(.-) hits (.+) for (%d+)")
 		if target then
-			return target, amount, false, false, SurvivorUI_SourceOf(SourceOf(who), message)
+			local ability = SourceOf(who)
+			local source = SurvivorUI_SourceOf(ability, message)
+			local spellId = SurvivorUI_HitSpellId and SurvivorUI_HitSpellId(ability, message)
+			return target, amount, false, false, source, spellId
 		end
 		_, _, who, target, amount = string.find(message, "^(.-) hit (.+) for (%d+)")
 		if target then
-			return target, amount, false, false, SurvivorUI_SourceOf(SourceOf(who), message)
+			local ability = SourceOf(who)
+			local source = SurvivorUI_SourceOf(ability, message)
+			local spellId = SurvivorUI_HitSpellId and SurvivorUI_HitSpellId(ability, message)
+			return target, amount, false, false, source, spellId
 		end
 	end
 	-- "Kobold Vermin suffers 12 Fire damage from your Flame Shock."
 	local spell
 	_, _, target, amount, spell = string.find(message, "^(.+) suffers (%d+) .+ from your (.-)%.?$")
 	if target then
-		return target, amount, false, true, spell
+		local source = SurvivorUI_SourceOf(spell, message)
+		local spellId = SurvivorUI_HitSpellId and SurvivorUI_HitSpellId(spell, message)
+		return target, amount, false, true, source, spellId
 	end
 end
 
@@ -4720,7 +4835,11 @@ local HEAL_TYPES = { HEAL = true, HEAL_CRIT = true, PERIODIC_HEAL = true }
 -- mode). A newer record comes under it: the last ones rise over it. /sui
 -- record shows one at once.
 
-local RECORD_SIZE, RECORD_POP_SIZE, RECORD_POP = 32, 44, 0.12
+local RECORD_TEXT = {
+	RECORD_SIZE = 32,
+	RECORD_POP_SIZE = 44,
+	RECORD_POP = 0.12,
+}
 local RECORD_FADE = 0.5                     -- seconds it takes to fade, after its hold
 local RECORD_GOLD = { 1.00, 0.84, 0.20 }
 
@@ -4923,7 +5042,7 @@ function ShowRecord(amount, source, fx)
 	if SurvivorUI_RecordFxStart then
 		SurvivorUI_RecordFxStart(recordShown, fx or SurvivorUI_RecordFxKind("crit"), scale, 0, recordShown.life)
 	end
-	Face(recordShown.number, RECORD_POP_SIZE * scale, "THICKOUTLINE")
+	Face(recordShown.number, RECORD_TEXT.RECORD_POP_SIZE * scale, "THICKOUTLINE")
 	recordShown.number:SetTextColor(RECORD_GOLD[1], RECORD_GOLD[2], RECORD_GOLD[3])
 	recordShown.number:SetText(Amount(amount))
 	Face(recordShown.label, 10 * math.max(0.8, scale), "OUTLINE")
@@ -4931,7 +5050,7 @@ function ShowRecord(amount, source, fx)
 	recordShown.label:SetText(SurvivorUI_T("NEW BEST CRIT"))
 	local icon, whole = nil, false
 	if source and ct.ctIcons then
-		icon, whole = SourceIcon(source)
+		icon, whole = SourceIcon(source, spellId)
 	end
 	if icon then
 		recordShown.icon:SetTexture(icon)
@@ -4964,9 +5083,9 @@ recordShown:SetScript("OnUpdate", function()
 		return
 	end
 	local scale = this.scale or 1
-	if not this.popped and age >= RECORD_POP then
+	if not this.popped and age >= RECORD_TEXT.RECORD_POP then
 		this.popped = true
-		Face(this.number, RECORD_SIZE * scale, "THICKOUTLINE")
+		Face(this.number, RECORD_TEXT.RECORD_SIZE * scale, "THICKOUTLINE")
 	end
 	local fade = life - RECORD_FADE
 	if SurvivorUI_RecordFxUpdate then
@@ -5177,7 +5296,7 @@ damageEvents:SetScript("OnEvent", function()
 	if SurvivorUI_Overflow("numbers") and not storm.Rest(arg1 or "") then
 		return
 	end
-	local target, amount, crit, periodic, source = ParseDamage(arg1 or "")
+	local target, amount, crit, periodic, source, spellId = ParseDamage(arg1 or "")
 	if target then
 		-- A crit that beats its ability's best, or the run's biggest, as
 		-- chosen: its moment, held still.
@@ -5193,7 +5312,7 @@ damageEvents:SetScript("OnEvent", function()
 				return
 			end
 		end
-		SpawnDamage(target, amount, crit, periodic, source)
+		SpawnDamage(target, amount, crit, periodic, source, spellId)
 	end
 end)
 

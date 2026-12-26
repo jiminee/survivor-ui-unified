@@ -1788,6 +1788,68 @@ local function JewelryIconPath(icon)
 	if string.find(icon, "^Interface\\") then return icon end
 	return "Interface\\Icons\\"..icon
 end
+local function UsableJewelryIcon(icon)
+	local path = JewelryIconPath(icon)
+	if path and string.lower(path) ~= "interface\\icons\\inv_misc_questionmark" then
+		return path
+	end
+end
+
+-- Reborn's ability snapshot carries the authoritative icon and display name.
+-- Match the catalog spell by its API name first, then its stable key's display
+-- name; do not depend on an action-bar slot or Meter.lua's shared resolver.
+local function RebornSpellIcon(spell)
+	if not REBORN or not spell then
+		return nil
+	end
+
+	-- Azeroth Survivors loads Generated/Content.lua before its other modules.
+	-- AZS_GEN.spells is the complete class spell pool, unlike AZS_SPELLS,
+	-- which contains only the spells currently selected for this run.
+	local generated = AZS_GEN and AZS_GEN.spells
+	local class = ClassName()
+	local spells = generated and generated[class]
+	local wanted = Plain(English(spell))
+
+	-- Resolve against this hero's class first. This avoids collisions between
+	-- same-named abilities belonging to different classes (for example,
+	-- Death Coil for Warlock and Death Knight).
+	for index = 1, table.getn(spells or {}) do
+		local ability = spells[index]
+		if type(ability) == "table"
+			and ability.name
+			and Plain(English(ability.name)) == wanted then
+			return UsableJewelryIcon(ability.icon)
+		end
+	end
+
+	-- A class-specific amulet should always belong to the current class, but
+	-- retain a safe unique-name fallback for catalog entries whose class token
+	-- is not present in the generated table for an older game build.
+	local found
+	for owner, entries in pairs(generated or {}) do
+		if type(entries) == "table" then
+			for index = 1, table.getn(entries) do
+				local ability = entries[index]
+				if type(ability) == "table" and ability.name
+					and Plain(English(ability.name)) == wanted then
+					if found then
+						return nil
+					end
+					found = ability
+				end
+			end
+		end
+	end
+	return found and UsableJewelryIcon(found.icon) or nil
+end
+local function ClassSpellIcon(spell)
+	if REBORN then
+		return RebornSpellIcon(spell)
+			or UsableJewelryIcon(SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(spell))
+	end
+	return SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(spell)
+end
 
 -- A piece: found (in its quality's color) or still to find (faint).
 local function Piece(row, entry)
@@ -1823,9 +1885,17 @@ local function Piece(row, entry)
 		-- Prefer the icon recorded from the live item, then its catalog icon.
 		local catalogIcon = entry.codex and entry.codex.reborn
 			and entry.codex.reborn.icon
-		local icon = item.texture or catalogIcon
-			or (entry.spell and SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(entry.spell))
-		row.icon:SetTexture(JewelryIconPath(icon) or "Interface\\Icons\\INV_Misc_QuestionMark")
+		local icon
+		if REBORN then
+			-- Empty API icon fields must not block the spell-icon fallback.
+			icon = UsableJewelryIcon(item.texture)
+				or UsableJewelryIcon(catalogIcon)
+				or ClassSpellIcon(entry.spell)
+		else
+			icon = item.texture or catalogIcon
+				or (entry.spell and SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(entry.spell))
+		end
+		row.icon:SetTexture((REBORN and icon) or JewelryIconPath(icon) or "Interface\\Icons\\INV_Misc_QuestionMark")
 		row.icon:SetVertexColor(1, 1, 1)
 		row.name:SetTextColor(1, 1, 1)
 	elseif entry.classColor then
@@ -1834,8 +1904,8 @@ local function Piece(row, entry)
 		row.color = { c[1], c[2], c[3] }
 		row.wash:SetVertexColor(c[1], c[2], c[3], 0.10)
 		row.edge:SetVertexColor(c[1], c[2], c[3], 0.8)
-		local icon = SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(entry.spell)
-		row.icon:SetTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+		local icon = ClassSpellIcon(entry.spell)
+		row.icon:SetTexture((REBORN and icon) or JewelryIconPath(icon) or "Interface\\Icons\\INV_Misc_QuestionMark")
 		row.icon:SetVertexColor(0.55, 0.55, 0.55)
 		row.name:SetTextColor(0.35 + c[1] * 0.4, 0.35 + c[2] * 0.4, 0.35 + c[3] * 0.4)
 	else
@@ -2091,6 +2161,16 @@ function panel.Draw()
 	end
 	local tallest = math.max(table.getn(left), table.getn(right))
 	panel:SetHeight(22 + tallest * ROW + 12 + 6)
+end
+
+-- The Reborn ability snapshot may arrive after the collection is opened.
+-- Refresh its spell icons when that authoritative data becomes available.
+if REBORN and AZS and AZS.On then
+	AZS.On("AZSABILITIES", function()
+		if panel:IsShown() then
+			panel.Draw()
+		end
+	end)
 end
 
 ------------------------------------------------------------------------------

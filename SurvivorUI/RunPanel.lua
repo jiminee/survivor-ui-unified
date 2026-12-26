@@ -73,6 +73,7 @@ local CRIT_PALETTE = {
 
 local run = {}
 local critBest, critStats, critColor, critSeen = {}, {}, {}, 0
+local critBestSpell = {}          -- [ability] = numeric Reborn spell ID for its best crit
 local critBestAt = {}           -- [ability] = the run second its best was set
 local hitStats = {}             -- [ability] = { last, sum, count }, normal hits only
 -- A pet's line told by its blows (Cheef, 2026-11-06): the Felhunter's swings,
@@ -86,6 +87,7 @@ end
 
 local function ResetCrits()
 	critBest, critStats, critColor, critSeen = {}, {}, {}, 0
+	critBestSpell = {}
 	critBestAt = {}
 	hitStats = {}
 	petParts = {}
@@ -959,7 +961,7 @@ end
 function SurvivorUI_CritList(most)
 	local sorted = {}
 	for ability, amount in pairs(critBest) do
-		table.insert(sorted, { ability = ability, amount = amount })
+		table.insert(sorted, { ability = ability, amount = amount, spellId = critBestSpell[ability] })
 	end
 	table.sort(sorted, function(a, b) return a.amount > b.amount end)
 	while table.getn(sorted) > (most or 5) do
@@ -1400,7 +1402,7 @@ local function DrawCrits()
 			for _, line in pairs(row.edges) do
 				line:SetVertexColor(color[1], color[2], color[3], 0.6)
 			end
-			local icon = SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(ability)
+			local icon = SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(ability, critBestSpell[ability])
 			if icon then
 				row.icon:SetTexture(icon)
 				row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -1574,7 +1576,7 @@ local function Begin()
 	end
 end
 
-local function RecordCrit(ability, amount)
+local function RecordCrit(ability, amount, spellId)
 	amount = tonumber(amount)
 	if not ability or not amount then
 		return
@@ -1601,6 +1603,9 @@ local function RecordCrit(ability, amount)
 	if not critBest[ability] or amount > critBest[ability] then
 		critBest[ability] = amount
 		critBestAt[ability] = RunNow()
+		-- The ID must describe this best hit; do not leave an older ID
+		-- attached if this particular event had no matching game-feed row.
+		critBestSpell[ability] = (tonumber(spellId) and tonumber(spellId) > 0) and tonumber(spellId) or nil
 	end
 	-- The meter now's stretches count it too (MeterNow.lua).
 	if SurvivorUI_MeterNowNote then
@@ -1716,16 +1721,16 @@ end
 -- left out if it is not there.
 local NAMELESS_WAIT = 0.25
 
-local function Nameless(name, message, amount, crit)
+local function Nameless(name, message, amount, crit, spellId)
 	if name ~= "Unknown" then
 		return false
 	end
-	table.insert(held, { at = GetTime(), nameless = message, amount = amount, crit = crit })
+	table.insert(held, { at = GetTime(), nameless = message, amount = amount, crit = crit, spellId = spellId })
 	return true
 end
 
 -- A line kept back to tell whose, or false to record it as it is.
-local function Hold(name, amount, crit)
+local function Hold(name, amount, crit, spellId)
 	local key, demon = SurvivorUI_PetCast and SurvivorUI_PetCast(name)
 	if not key then
 		return false
@@ -1734,7 +1739,7 @@ local function Hold(name, amount, crit)
 	if not (cdmax and cdmax >= SLOWEST_LIST) then
 		return false
 	end
-	table.insert(held, { at = GetTime(), key = key, hero = name, demon = demon, amount = amount, crit = crit })
+	table.insert(held, { at = GetTime(), key = key, hero = name, demon = demon, amount = amount, crit = crit, spellId = spellId })
 	return true
 end
 
@@ -1769,7 +1774,7 @@ castWatch:SetScript("OnUpdate", function()
 			table.remove(held, index)
 			SurvivorUI_BlowLine = line.nameless
 			if line.crit then
-				RecordCrit(whose, line.amount)
+				RecordCrit(whose, line.amount, line.spellId)
 			else
 				RecordHit(whose, line.amount)
 			end
@@ -1844,10 +1849,13 @@ local function Crit(message)
 		-- "Spirit Wolf crits Kobold Vermin for 30."
 		_, _, ability, _, amount = string.find(message, "^(.+) crits (.+) for (%d+)")
 	end
+	local _, _, owner, petSpell = string.find(ability or "", "^(.-)'s (.+)$")
+	local lookupName = petSpell or ability
+	local spellId = SurvivorUI_HitSpellId and SurvivorUI_HitSpellId(lookupName, message)
 	local name = SurvivorUI_SourceOf and SurvivorUI_SourceOf(ability, message) or ability
-	if not Nameless(name, message, amount, true) and not Hold(name, amount, true) then
+	if not Nameless(name, message, amount, true, spellId) and not Hold(name, amount, true, spellId) then
 		NotePart(name, ability, amount, true)
-		RecordCrit(name, amount)
+		RecordCrit(name, amount, spellId)
 	end
 end
 

@@ -1,8 +1,8 @@
 # SurvivorUI Unified — Project Progress & Roadmap
 
 **Document created:** November 20, 2026
-**Last updated:** December 21, 2026
-**Project status as of:** December 21, 2026
+**Last updated:** December 26, 2026
+**Project status as of:** December 26, 2026
 **Repository:** https://github.com/jiminee/survivor-ui-unified
 **Current branch:** `main`
 
@@ -20,6 +20,8 @@ The primary objective is to maintain one shared addon codebase rather than separ
 Differences between the two games should be handled through compatibility logic and adapters wherever practical, while preserving the existing functionality and appearance of SurvivorUI.
 
 The project includes gameplay information, UI customization, combat information, notifications, unit frames, action bars, and other quality-of-life features.
+
+---
 
 # 2. Development Principles
 
@@ -794,7 +796,7 @@ The candidate work recorded below was subsequently published in v3.1.0.
 ## 4.45 v3.2.0 — Reborn Data, Interface Options, Map Pins, and Nameplate Fixes
 
 **Date:** December 19–21, 2026
-**Release status:** Local candidate; not committed, tagged, or published.
+**Release:** Published as v3.2.0 on December 22, 2026 (commit `de7181d`).
 
 **Candidate scope recorded from the user's local working-tree inventory:**
 - Updated the Reborn reference-data snapshot from game patch 0.8.24 to 0.8.25. Changed data files include data/reborn/README.md, classes.json, index.json, legends.json, set_bonuses.json, spells.json, and talents.json.
@@ -819,64 +821,136 @@ The candidate work recorded below was subsequently published in v3.1.0.
 - This record does not claim a complete Original/Reborn regression pass, complete Lua syntax validation, or a full independent source audit.
 - The release package has not yet been built and verified.
 
-**Follow-up before staging:**
-- Complete review of the candidate's actual file diffs and remaining targeted in-game checks.
-- Validate both boss-portal artwork files and confirm they are included in the final runtime ZIP.
-- Update and review release notes, the Discord announcement, and the concise changelog.
-- Build and inspect the ZIP; its root must contain exactly LICENSE, SurvivorUI/, and SurvivorPlates/, with no wrapper directory or macOS metadata.
-- Complete final local Git review. The user alone stages, commits, pushes, tags, and publishes the release.
+**Release outcome:**
+- The user committed and pushed v3.2.0 as `de7181d`, created and pushed the annotated `v3.2.0` tag, and published the release.
+- The release package contained only `LICENSE`, `SurvivorUI/`, and `SurvivorPlates/` at its root.
+- The user performs all Git operations and release publication.
+
+## 4.46 v3.3.0 — Reborn UI, Party, Card Selection, and Reference Data
+
+**Date:** December 22–26, 2026
+**Candidate:** v3.3.0; both addon TOCs declare version 3.3.0.
+**Status:** Source review and release documentation are complete; the user's final Git review remains.
+
+**Objective:**
+- Continue Reborn-specific interface and gameplay integration while preserving Original behavior and edition-specific implementations.
+
+**Candidate source inventory (22 changed paths):**
+- `SurvivorUI/SurvivorUI.toc`
+- `SurvivorUI/RunPanel.lua`
+- `SurvivorUI/RunHistory.lua`
+- `SurvivorUI/Meter.lua`
+- `SurvivorUI/SurvivorUI.lua`
+- `SurvivorUI/Jewelry.lua`
+- `SurvivorUI/JewelryDataReborn.lua`
+- `SurvivorUI/TalentTreesReborn.lua`
+- `SurvivorUI/Banners.lua`
+- `SurvivorUI/SoulShards.lua`
+- `SurvivorUI/CardsNoticeReborn.lua`
+- `SurvivorUI/CardsNotice.lua`
+- `SurvivorUI/BossBars.lua`
+- `SurvivorUI/FloorHourglass.lua`
+- `SurvivorUI/FloorHourglassReborn.lua`
+- `SurvivorUI/Party.lua`
+- `SurvivorUI/Locale_zh_Options.lua`
+- `SurvivorUI/Locale_ru_Options.lua`
+- `SurvivorUI/Options.lua`
+- `SurvivorUI/ImportExport.lua`
+- `SurvivorPlates/SurvivorPlates.toc`
+- `SurvivorPlates/SurvivorPlates.lua`
+
+**Reborn reference data:**
+- Updated the selected `data/reborn/` snapshot for game patch 0.8.29, using API schema 1 and content revision `1a7e6aa6c2730972`.
+- Updated JSON files: `classes.json`, `index.json`, `legends.json`, `set_bonuses.json`, `spells.json`, and `talents.json`.
+- Updated `JewelryDataReborn.lua` and `TalentTreesReborn.lua`. `SpellsDataReborn.lua` remains unchanged.
+- The selected JSON snapshot contains 12 classes, 249 spells, 474 talents, 44 jewelry entries, 22 amulets, 243 legendary entries, 6 stat caps, 170 set bonuses, and 62 zones.
+- The Original reference data is unchanged. The Reborn `i18n/` JSON directory is not part of the selected repository snapshot.
+
+**Changes:**
+- Refined Reborn card-selection presentation while preserving native card dimensions, button actions, hover behavior, and disabled styling. The Reborn layout moves Banish beneath each card and repositions the spell tray; the Original `CardsNotice.lua` path remains available as its compatibility/fallback implementation.
+- Expanded Reborn Party support for the player plus up to nine other warband members (10 total including the player) and added the player-frame shield overlay.
+- Corrected Reborn class-specific Jewelry Collection icon resolution using the game's generated class spell catalogue, without changing the shared Meter icon resolver.
+- Added punctuation- and whitespace-normalized spell-name matching for Damage Meter icon lookup, resolving catalogue-name mismatches such as Thori'dal.
+- Updated Reborn spell identity handling across meter and Run History records so numeric spell IDs remain available for icon resolution, fixing pet damage icon lookup.
+- Kept separate Original and Reborn Floor Hourglass implementations, with edition-aware loading and behavior.
+- Refined Reborn banner presentation. The `update` event always displays and is not user-toggleable or assigned to a banner category.
+- Improved Reborn elite-versus-guardian identification across SurvivorPlates and BossBars, and improved nameplate re-show handling to reduce flicker when new enemies spawn. Intermittent nameplate flicker remains an accepted limitation.
+- Corrected Reborn resource-display gating so unsupported Soul Shards and Combo Points are suppressed; this also fixes the Soulfire tooltip issue.
+- Updated Reset All import/export handling so both ordinary UI settings and saved layout fields are reset, including Toasts positions.
+- Added Reborn-only suppression of Blizzard-managed positioning for ChatFrame1 and ChatFrame2 to prevent the native layout manager from overriding SurvivorUI's chat placement.
+- Corrected Reborn SurvivorPlates field access against the 0.8.29 API record shapes: `AZS_LAIRS` positional indexes and named Guardian/Boss getter records are handled according to their actual schemas. The `/splates diagnose` command remains available.
+- Retained the tall-boss positioning diagnostic path; small camera-angle-dependent differences are accepted rather than treated as a release blocker.
+- Consolidated constants in the main Lua chunk to avoid the client's 200-local-variable limit.
+
+**Testing and review:**
+- The user confirmed that the reduced-local-count build starts without the prior Lua chunk local-variable-limit error.
+- The user confirmed the Reborn Floor Hourglass indicator appears on the action bar as intended.
+- The user confirmed the Party shield overlay works.
+- The user confirmed the Reborn Jewelry icon resolver fixes the missing class-specific spell icons.
+- The user confirmed the Damage Meter icon lookup handles the Thori'dal catalogue-name mismatch and that pet damage icon lookup is fixed.
+- The user accepted the Reborn card-selection styling and the persistent update-banner presentation.
+- The SurvivorPlates field-index correction was checked against the authoritative 0.8.29 API record schemas; all seven targeted source checks passed. This is source-level verification, not a Lua parser or in-game validation.
+- The chat-frame positioning change was reviewed against AzerothSurvivorsUI's corresponding managed-frame-position handling. The user could not reproduce the movement locally and accepted the source-level correction; this is not an in-game reproduction claim.
+- The user accepts the remaining small camera-angle differences for tall bosses and the intermittent nameplate flicker for this release.
+- A complete Original/Reborn regression pass and full Lua syntax validation are not claimed.
+
+**Release preparation:**
+- Release documentation is prepared: README, Reborn data README, this progress record, full release notes, Discord announcement, and concise changelog. The Chinese README remains unchanged by design.
+- Complete the user's final local Git review. The assistant does not modify the main repository or perform Git operations.
+- After the user commits and pushes the approved candidate and creates the annotated tag, build and verify the release ZIP from that tag. Its root must contain exactly `LICENSE`, `SurvivorUI/`, and `SurvivorPlates/`; do not include `data/`, a wrapper directory, or macOS metadata.
+
+---
 
 # 5. Current Local Change Set
 
-Latest confirmed published state before the current candidate:
+Latest published state:
+- v3.2.0 — published December 22, 2026, commit `de7181d`, annotated tag `v3.2.0`.
 
-- v3.1.0 — published December 19, 2026.
-- v3.0.0 — commit 035f0c6, published December 16, 2026.
+Current candidate:
+- v3.3.0 — both addon TOCs declare version 3.3.0.
+- The user's confirmed candidate inventory contains exactly 22 changed SurvivorUI/SurvivorPlates source paths, listed in Section 4.46, plus six changed files under `data/reborn/`.
+- The six changed Reborn JSON files are `classes.json`, `index.json`, `legends.json`, `set_bonuses.json`, `spells.json`, and `talents.json`.
+- Generated `JewelryDataReborn.lua` and `TalentTreesReborn.lua` are updated; `SpellsDataReborn.lua` is unchanged.
+- The candidate source snapshot and approved correction deliverables are references for the user's local working tree, not a complete inventory of that working tree.
 
-Section 4.45 records the v3.2.0 local candidate. The user's December 21 working-tree inventory contained 28 modified tracked files and two new Reborn boss-portal artwork files. The local git diff --check was rerun and returned clean after a trailing-whitespace correction. Both addon TOCs declare version 3.2.0.
+The main repository remains read-only to the assistant. The assistant has not edited it or performed Git operations. The user performs all Git operations and release publication.
 
-The assistant has not modified the unified repository and has not performed Git operations there. The temporary repository is a deliverable/reference location, not a complete inventory of the user's local working copy.
+Before staging, the user should confirm that the final local working tree contains the approved source corrections, review the complete diff, and stage only the intended candidate and documentation files. The runtime ZIP is built only after the user has committed/pushed and tagged the release; the ZIP excludes `data/`.
 
-Before staging, finish documentation and release-communication review, prepare and verify the runtime ZIP, then complete final local Git review. The runtime ZIP must have exactly these top-level entries: LICENSE, SurvivorUI/, and SurvivorPlates/. The data/ reference snapshot is not included in the runtime ZIP.
+---
 
-# 6. Current Git and Review Status — December 21, 2026
+# 6. Current Git and Review Status — December 26, 2026
 
-The latest confirmed published release is v3.1.0, published December 19, 2026. The v3.2.0 candidate remains local and unpublished.
+The latest published release is v3.2.0 (commit `de7181d`, tag `v3.2.0`). The v3.3.0 candidate has passed the agreed source review and release documentation is prepared; the user's final Git review remains.
 
-The assistant has not modified the unified repository or performed Git operations there. The user performs all Git operations for the unified repository; the assistant must not write to that repository, commit, push, create tags, or publish releases.
+The assistant has not modified the unified repository and has not performed Git operations there. The user performs all Git operations for the unified repository; the assistant must not write to that repository, commit, push, create tags, or publish releases.
 
 ## Review and Testing Status
 
-Confirmed for the v3.2.0 local candidate:
-- Both addon TOCs declare version 3.2.0.
-- The user's local working-tree inventory lists 28 modified tracked files and two new Reborn boss-portal artwork files.
-- The whitespace check was rerun after correcting the reported trailing whitespace and returned clean.
-- The new TGA was inspected as a 64×64 RGBA image. The companion BLP exists locally, but its internal encoding was not independently validated.
-- The noGameNameplates import/export setting is present in ImportExport.lua and used by the options implementation.
-- The native-nameplate handoff fix was confirmed in-game by the user on December 21: disabling SurvivorPlates while native nameplates are enabled restores the native nameplates correctly.
+Confirmed for the v3.3.0 candidate:
+- Both addon TOCs declare version 3.3.0.
+- The user confirmed the Lua chunk local-variable-limit startup error no longer occurs in the reduced-local-count build.
+- The user confirmed the Reborn Floor Hourglass indicator and Party shield overlay work in-game.
+- The user confirmed the Jewelry Collection class-specific missing-icon fix.
+- The user accepted the Reborn card-selection styling and update-banner treatment.
+- The Reborn reference snapshot is associated with game patch 0.8.29 and API content revision `1a7e6aa6c2730972`; its manifest reports the counts recorded in Section 4.46.
+- SurvivorPlates' Reborn positional and named-record access was checked against the 0.8.29 API schemas. Seven targeted source checks passed.
+- The Reborn chat-frame managed-position suppression was source-reviewed against AzerothSurvivorsUI's implementation and accepted by the user.
 
-Previously confirmed data checks retained from the earlier release review:
-- Reborn JSON datasets parse successfully and their counts agree with index.json.
-- The Reborn README and index use the same API content revision.
-- The 183 curated spell entries checked match the Reborn JSON source.
-- The Reborn talent JSON is unchanged from the previous release.
-- The latest generated jewelry Lua file has the corrected Druid Swipe (Bear) and Mangle (Bear) entries.
-- Both addon TOCs specify version 3.0.0.
-- The reviewed SurvivorUI TOC includes the expected module and generated-data load order.
-- The Reborn Loot Log's 30-record-per-run cap is present.
-- The Volcanic texture path is referenced by the affix implementation.
+Accepted limitations and verification boundaries:
+- The user accepts small camera-angle-dependent tall-boss nameplate differences; `/splates diagnose` remains in the candidate.
+- Intermittent SurvivorPlates nameplate flicker remains accepted for this release.
+- The chat-frame positioning issue could not be reproduced locally by the user. The correction is source-reviewed and accepted, not confirmed by an in-game reproduction.
+- SurvivorPlates field-index checks are source-level only; no Lua parser or in-game validation was performed for that correction.
+- A complete Original/Reborn regression pass and full Lua syntax validation are not claimed.
 
-Still requiring explicit verification for v3.2.0:
-- Final ZIP contents and inclusion of both RebornPinBossPortal artwork files.
-- Internal BLP encoding/texture validation for the new boss-portal artwork.
-- Complete local working-tree file inventory and Git diff.
-- Final release package contents.
-- Remaining targeted in-game checks listed in Section 7.
-- Complete settings export/import round trip.
-- Requested Range Indicator first-install defaults: Guardian aggro on; Character and Minimap off; Guardian reset off in Original.
-- Clean Original and Reborn regression sessions covering major panels, options, card-selection screens, and normal gameplay.
+Remaining release steps:
+- Review the final local working-tree and staged diffs, including the 22 source paths and six Reborn JSON files.
+- Run the user's final whitespace check.
+- User stages, commits, and pushes the changes, then creates and pushes the annotated tag.
+- Build and inspect the ZIP from the pushed tag while publishing the GitHub release. Its root must contain exactly `LICENSE`, `SurvivorUI/`, and `SurvivorPlates/`.
 
-The full Lua code-level review and Original compatibility audit were intentionally excluded at the user's direction. Do not interpret the checks above as a full source audit or full runtime regression pass.
+---
 
 # 7. Remaining Roadmap
 
@@ -1194,6 +1268,7 @@ Suggested format:
 - Complete remaining candidate review, artwork/package verification, release communications, and final Git review before staging.
 - User performs all Git operations and publishes the release.
 
+
 ### Milestone — Reborn Minimap Icons, World Marks, and UI Refinements
 
 **Date:** December 9–12, 2026
@@ -1230,6 +1305,8 @@ Suggested format:
 - v2.0.0 was subsequently published on December 13, 2026 (commit `092e71b7e72caf3142587f85153479edd377b0f0`).
 - Follow-up minimap sizing/visibility and Elite projection work is tracked separately in Section 4.42 for v2.0.1.
 - The user alone performs all Git operations and publishes releases.
+
+---
 
 # 9. Useful Git Commands
 

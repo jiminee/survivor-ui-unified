@@ -6,6 +6,8 @@
 -- before, or the options' Layout tab to pick the pieces.
 
 if SurvivorUI_Standby then return end
+-- Reborn has its own card-selection notice and presentation.
+if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then return end
 
 local FLAT = "Interface\\ChatFrame\\ChatFrameBackground"
 local WIDTH = 440

@@ -248,6 +248,10 @@ end
 
 -- Unknown Reborn kinds belong to Other, which is enabled by default.
 local function RebornSetting(banner)
+	-- Reborn game-update notices are mandatory system messages, not a user category.
+	if SurvivorUI_IsReborn() and type(banner) == "table" and banner.kind == "update" then
+		return nil
+	end
 	if IsRebornGameplayBanner(banner) then
 		return "bannersRebornGameplay"
 	end
@@ -265,6 +269,10 @@ end
 
 -- Check whether the active game's own saved settings allow this category.
 local function Allowed(banner)
+	-- Reborn update notices must always display; do not add a category toggle.
+	if SurvivorUI_IsReborn() and type(banner) == "table" and banner.kind == "update" then
+		return true
+	end
 	-- Reborn has a separate category set; never reuse original-game settings.
 	if SurvivorUI_IsReborn() then
 		return DB()[RebornSetting(banner)] ~= false
@@ -431,6 +439,15 @@ local function MakeBanner(index)
 	frame:SetFrameStrata("HIGH")
 	frame:Hide()
 
+	-- Reborn update notices get a compact, translucent panel behind the text.
+	-- Use a solid-color texture so the panel does not depend on an external asset.
+	-- Its dimensions are fitted to the rendered text in ShowBanner().
+	local background = frame:CreateTexture(nil, "ARTWORK")
+	background:SetTexture(1, 1, 1, 1)
+	background:SetVertexColor(0.015, 0.02, 0.035, 0.55)
+	background:Hide()
+	frame.updateBackground = background
+
 	local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 	label:SetPoint("CENTER", frame, "CENTER", 0, 0)
 	label:SetWidth(600)
@@ -584,10 +601,40 @@ local function ShowBanner(banner)
 	local frame, index = ChooseFrame()
 	-- Refresh the font and size before reusing a frame for this new message.
 	ApplyBannerTextSize(frame)
+	local isUpdateNotice = SurvivorUI_IsReborn() and banner.kind == "update"
+	if frame.updateBackground then
+		if isUpdateNotice then
+			frame.updateBackground:Show()
+		else
+			frame.updateBackground:Hide()
+		end
+	end
 	local r, g, b = BannerColor(banner.kind, banner.boss,
 		IsRebornGameplayBanner(banner))
+	if isUpdateNotice then
+		-- Use a stronger amber so update notices are distinct from pale-gold Other banners.
+		r, g, b = 1, 0.72, 0.28
+	end
 	frame.label:SetText(message)
 	frame.label:SetTextColor(r, g, b)
+
+	-- Keep the update panel close to this message's actual rendered bounds.
+	-- A few pixels of padding separate the panel from the glyphs without
+	-- making adjacent banners appear to share the same background.
+	if isUpdateNotice and frame.updateBackground then
+		local textWidth = frame.label:GetStringWidth() or 0
+		local textHeight = frame.label:GetStringHeight() or 0
+		local maxWidth = frame.label:GetWidth() or 600
+		if textWidth <= 0 then textWidth = maxWidth end
+		if textHeight <= 0 then textHeight = 16 end
+		textWidth = math.min(textWidth, maxWidth)
+
+		frame.updateBackground:ClearAllPoints()
+		frame.updateBackground:SetPoint("CENTER", frame.label, "CENTER", 0, 0)
+		frame.updateBackground:SetWidth(textWidth + 8)
+		frame.updateBackground:SetHeight(textHeight + 4)
+	end
+
 	LayoutFrame(frame, index)
 	frame.remaining = HoldTime()
 	frame.born = GetTime()

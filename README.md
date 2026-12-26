@@ -9,7 +9,6 @@ Originally created for Azeroth Survivors by **morderous**, the project has since
 
 The unified project supports both game editions, preserving the original experience while introducing Reborn-specific integrations and additional features.
 
-
 ## Screenshots
 
 ![SurvivorUI in-game screenshot](docs/screenshots/screenshot.png)
@@ -19,7 +18,6 @@ The unified project supports both game editions, preserving the original experie
 ![Profiles feature](docs/screenshots/screenshot-profiles.png)
 
 ![Loot tracking feature](docs/screenshots/screenshot-loot.png)
-
 
 SurvivorUI consists of two independent addons:
 
@@ -44,12 +42,15 @@ Existing functionality has been maintained and expanded with additional interfac
 
 ### Azeroth Survivors Reborn
 
-Reborn integration introduces edition-aware functionality and adaptations for the Reborn API, including Reborn-specific combat information, notification categories, tracker refinements, and updated 0.8.25 reference data.
+Reborn integration introduces edition-aware functionality and adaptations for the Reborn API, including Reborn-specific combat information, notification categories, tracker refinements, and updated 0.8.29 reference data.
 
 This includes:
 
 - Dedicated Reborn compatibility and API integrations.
-- Reborn-specific spell and class data.
+- Reborn-specific spell and class data, updated for game patch 0.8.29.
+- Reborn card-selection presentation that preserves the game's native card behavior while refining the layout.
+- Expanded Reborn party support for the player and up to nine other warband members, with party inspection and shield information.
+- Reborn-specific cooldown-floor indicators and improved spell identity/icon resolution in Jewelry Collection and run records.
 - Adapted talent and ability lookups.
 - Reborn run tracking and combat information.
 - Improved enemy, guardian, and boss detection.
@@ -234,6 +235,20 @@ Some features are shared between editions, while others are edition-specific.
 Reborn-specific functionality is separated from Original behavior wherever necessary to maintain compatibility.
 
 Check the latest release notes for version-specific changes and compatibility information.
+
+---
+
+## What's New in v3.3.0
+
+- Refined Reborn card selection while preserving the game's native card dimensions, actions, hover behavior, and disabled styling.
+- Expanded Reborn Party support to the player plus up to nine other warband members (10 total including the player), with a player-frame shield overlay.
+- Fixed class-specific missing spell icons in Reborn Jewelry Collection.
+- Improved Damage Meter icon lookup by normalizing punctuation and whitespace in spell names, resolving catalogue-name mismatches such as Thori'dal. Preserved numeric spell IDs in meter and Run History records, fixing pet damage icon lookup.
+- Kept separate Original and Reborn cooldown-floor hourglass implementations.
+- Refined the persistent Reborn update banner. Correctly suppressed unsupported Soul Shards and Combo Points, fixing the Soulfire tooltip issue.
+- Improved Reborn elite-versus-guardian identification in SurvivorPlates and BossBars, reduced nameplate flicker when newly spawned enemies appear, corrected SurvivorPlates record-field handling, and improved Reborn chat-frame layout compatibility.
+- Fixed Reset All to clear saved layout fields, including Toasts positions.
+- Updated selected Reborn reference data to game patch 0.8.29.
 
 ---
 
