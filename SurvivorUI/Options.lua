@@ -11332,6 +11332,23 @@ if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
 		return what .. " · " .. slot .. " · " .. string.format(itemLevel, 80)
 			.. "  |cff33ff33" .. upgrade .. "|r"
 	end
+	-- Match Toasts.lua's fixed single-line rows and character-safe ellipsis.
+	local function FitToastPreviewLine(word, value, width)
+		value = tostring(value or "")
+		word:SetWordWrap(false)
+		word:SetWidth(width)
+		word:SetText(value)
+		if (word:GetStringWidth() or 0) <= width then return end
+		local reset = string.sub(value, -2) == "|r" and "|r" or ""
+		if reset ~= "" then value = string.sub(value, 1, -3) end
+		while value ~= "" do
+			value = string.gsub(value, "[\\128-\\191]+$", "")
+			value = string.sub(value, 1, -2)
+			word:SetText(value .. "..." .. reset)
+			if (word:GetStringWidth() or 0) <= width then return end
+		end
+		word:SetText("..." .. reset)
+	end
 	local function RefreshToasts()
 		if toastPage.preview then toastPage.preview:Refresh() end
 		if SurvivorUI_ToastsRefresh then SurvivorUI_ToastsRefresh() end
@@ -11412,30 +11429,32 @@ if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
 					if self.lootStars and self.lootStars.Paint then self.lootStars:Paint(3) end
 				end
 			end
-			local titleText = kind == "loot" and LootPreviewLabel() or string.upper(kind)
-			local titleSize = math.max(6, math.max(7, (11 + textSize) * scale) * sampleScale)
-			local title = self:Word(font, titleSize, "OUTLINE", color[1], color[2], color[3], titleText)
-			local textWidth = cardWidth - iconSize - 30 * scale * sampleScale
-			title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10 * scale * sampleScale, -5 * scale * sampleScale)
-			title:SetWidth(textWidth)
+			local textWidth = cardWidth - iconSize - 26 * scale * sampleScale
 			if kind == "loot" then
-				for size = math.floor(titleSize), 6, -1 do
-					title:SetFont(font, size, "OUTLINE")
-					if title:GetStringWidth() <= textWidth then break end
-				end
-			end
-			local name = self:Word(font, math.max(6, math.max(8, (16 + textSize) * scale) * sampleScale),
-				"OUTLINE", kind == "loot" and color[1] or 1, kind == "loot" and color[2] or 1,
-				kind == "loot" and color[3] or 1, sampleName)
-			if kind == "loot" then
-				name:SetPoint("LEFT", icon, "RIGHT", 10 * scale * sampleScale, 0)
-				name:SetPoint("RIGHT", background, "RIGHT", -6 * scale * sampleScale, 0)
+				local title = self:Word(font, math.max(6, 12 * scale * sampleScale), "OUTLINE",
+					color[1], color[2], color[3], LootPreviewLabel())
+				title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 12 * scale * sampleScale, -3 * scale * sampleScale)
+				FitToastPreviewLine(title, LootPreviewLabel(), textWidth)
+
+				local name = self:Word(font, math.max(6, math.max(8, 16 + textSize) * scale * sampleScale),
+					"OUTLINE", color[1], color[2], color[3], sampleName)
+				name:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2 * scale * sampleScale)
+				FitToastPreviewLine(name, sampleName, textWidth)
+
 				local affixes = AZS_AffixText and AZS_AffixText("Critical Strike^!Haste^#Power", ", ")
 					or "Critical Strike, Haste, Power"
-				local stats = self:Word(font, math.max(5, 8 * scale * sampleScale), "OUTLINE", 0.3, 1, 0.3, affixes)
-				stats:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 10 * scale * sampleScale, -2 * scale * sampleScale)
-				stats:SetWidth(textWidth)
+				local stats = self:Word(font, math.max(6, 12 * scale * sampleScale),
+					"OUTLINE", 0.3, 1, 0.3, affixes)
+				stats:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -2 * scale * sampleScale)
+				FitToastPreviewLine(stats, affixes, textWidth)
 			else
+				local titleText = string.upper(kind)
+				local title = self:Word(font, math.max(6, math.max(7, (11 + textSize) * scale) * sampleScale),
+					"OUTLINE", color[1], color[2], color[3], titleText)
+				title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10 * scale * sampleScale, -5 * scale * sampleScale)
+				title:SetWidth(textWidth)
+				local name = self:Word(font, math.max(6, math.max(8, (16 + textSize) * scale) * sampleScale),
+					"OUTLINE", 1, 1, 1, sampleName)
 				name:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2 * scale * sampleScale)
 				name:SetWidth(textWidth)
 			end

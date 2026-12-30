@@ -97,8 +97,8 @@ local function Install()
 	if type(project) ~= "function" or project == hooked then return false end
 	local previous = project
 	local wrapper
-	wrapper = function(...)
-		previous(...)
+	wrapper = function()
+		previous()
 		StyleCards()
 	end
 	hooked = wrapper
