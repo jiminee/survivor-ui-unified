@@ -417,6 +417,31 @@ local function Place(pin, east, south, yardsAcross, size)
 	pin:Show()
 end
 
+-- Place a goblin using the game's rotated minimap projection. Keep the same
+-- custom pin size, edge treatment and "Out of reach" setting as other pins.
+local function PlaceGoblin(pin, x, y, radius, north, west, size)
+	local edge = math.floor(size * EDGE_SIZE / PIN_SIZE + 0.5)
+	local distance = math.sqrt(x * x + y * y)
+	local limit = radius - edge / 2
+	pin.yards = math.sqrt(north * north + west * west)
+	if distance > limit then
+		if Settings().pinEdge == "hide" then
+			pin:Hide()
+			return
+		end
+		x, y = x * limit / distance, y * limit / distance
+		size = edge
+		pin:SetAlpha(0.7)
+	else
+		pin:SetAlpha(1)
+	end
+	pin:SetWidth(size)
+	pin:SetHeight(size)
+	pin:ClearAllPoints()
+	pin:SetPoint("CENTER", Minimap, "CENTER", x, y)
+	pin:Show()
+end
+
 -- From the hero to a cache or a lair, east and south in yards: by the world's
 -- yards when the game sends the hero's, else by the map.
 local function WayTo(place, px, py, heroX, heroY, span)
@@ -477,6 +502,80 @@ local function Moving()
 		end
 	end
 	return away, units, lairs
+end
+
+-- The game's 0.8.30 Goblins.lua uses the active vault entry and live
+-- world-unit positions directly. Use the same source and minimap projection
+-- so our custom artwork follows the same goblins and respects minimap rotation.
+-- Older Reborn builds retain the anchor/GUID fallback below.
+local function TreasureGoblins()
+	local goblins = {}
+	if not (REBORN and AZS_VAULT and AZS_VAULT.st == "open") then
+		return goblins
+	end
+	local entry = tonumber(AZS_VAULT.e)
+	if not entry then
+		return goblins
+	end
+
+	if type(AZS_WorldUnits) == "function"
+		and type(AZS_UnitWorldPosition) == "function"
+		and type(AZS_MinimapView) == "function"
+		and type(AZS_MinimapWorldOffset) == "function" then
+		local unitsOK, units = pcall(AZS_WorldUnits, 0)
+		local heroOK, heroX, heroY = pcall(AZS_UnitWorldPosition, "player")
+		local viewOK, view = pcall(AZS_MinimapView)
+		if not unitsOK or type(units) ~= "table"
+			or not heroOK or not tonumber(heroX) or not tonumber(heroY)
+			or not viewOK or type(view) ~= "table" then
+			return goblins
+		end
+		for index = 1, table.getn(units) do
+			local unit = units[index]
+			if type(unit) == "table" and tonumber(unit.entry) == entry
+				and unit.alive and tonumber(unit.x) and tonumber(unit.y) then
+				table.insert(goblins, unit)
+			end
+		end
+		return goblins, tonumber(heroX), tonumber(heroY), view
+	end
+
+	-- Compatibility with older Reborn builds that expose world units and
+	-- anchors but not the 0.8.30 minimap projection helpers.
+	if not (type(AZS_WorldUnits) == "function" and type(AZS_GetWorldAnchors) == "function") then
+		return goblins
+	end
+	local ok, worldUnits = pcall(AZS_WorldUnits, 0)
+	local units = ok and type(worldUnits) == "table"
+		and (worldUnits.entries or worldUnits.units or worldUnits) or {}
+	local guids = {}
+	for index = 1, table.getn(units) do
+		local unit = units[index]
+		if type(unit) == "table" and tonumber(unit.entry) == entry and unit.guid then
+			guids[string.lower(tostring(unit.guid))] = true
+		end
+	end
+	if not next(guids) then
+		return goblins
+	end
+	local cursor
+	for page = 1, 8 do
+		local fine, result = pcall(AZS_GetWorldAnchors, { kinds = { "enemy" }, states = { "alive" } }, cursor, 256)
+		if not fine or type(result) ~= "table" then
+			break
+		end
+		for index = 1, table.getn(result.entries or {}) do
+			local enemy = result.entries[index]
+			if enemy.anchorId and guids[string.lower(tostring(enemy.anchorId))] then
+				table.insert(goblins, enemy)
+			end
+		end
+		if not result.hasMore or not result.nextCursor then
+			break
+		end
+		cursor = result.nextCursor
+	end
+	return goblins
 end
 
 ------------------------------------------------------------------------------
@@ -825,6 +924,61 @@ if REBORN and hooksecurefunc and AZS_UpdateRiftMarks then
 	hooksecurefunc("AZS_UpdateRiftMarks", ApplyRiftPinVisibility)
 end
 
+-- 0.8.30 draws its own goblin heads and green arrows in private frames. The
+-- native updater is global, so hide those frames after each native update.
+-- This is unconditional: our custom minimap system owns goblin-pin visibility,
+-- and pinGoblins off must mean no goblin markers, not native replacements.
+local nativeGoblinHooked = false
+
+local function HideNativeGoblinMarks()
+	if not (Minimap and Minimap.GetChildren) then
+		return
+	end
+	local children = { Minimap:GetChildren() }
+	for index = 1, table.getn(children) do
+		local child = children[index]
+		if child and child.GetRegions then
+			local regions = { child:GetRegions() }
+			for regionIndex = 1, table.getn(regions) do
+				local region = regions[regionIndex]
+				local texture = region and region.GetTexture and region:GetTexture()
+				if type(texture) == "string"
+					and string.find(texture, "minimap-goblin", 1, true) then
+					child:Hide()
+					break
+				end
+			end
+		end
+	end
+end
+
+local function HookNativeGoblinMarks()
+	if not (REBORN and not nativeGoblinHooked
+		and type(AZS_UpdateGoblinMarks) == "function") then
+		return
+	end
+	if hooksecurefunc then
+		hooksecurefunc("AZS_UpdateGoblinMarks", HideNativeGoblinMarks)
+	else
+		local nativeUpdate = AZS_UpdateGoblinMarks
+		AZS_UpdateGoblinMarks = function()
+			nativeUpdate()
+			HideNativeGoblinMarks()
+		end
+	end
+	nativeGoblinHooked = true
+	-- Clear any native marks already created before our hook was installed.
+	AZS_UpdateGoblinMarks()
+end
+
+if REBORN then
+	local goblinHooker = CreateFrame("Frame")
+	goblinHooker:RegisterEvent("VARIABLES_LOADED")
+	goblinHooker:RegisterEvent("PLAYER_ENTERING_WORLD")
+	goblinHooker:SetScript("OnEvent", HookNativeGoblinMarks)
+	HookNativeGoblinMarks()
+end
+
 local pinsWere                  -- the pins on or off at the last look
 
 local function Update()
@@ -878,6 +1032,10 @@ local function Update()
 				since = GetTime() - AZS_LAIRS_UPDATED
 			end
 			local away, units, liveLairs = Moving()
+			local goblins, goblinHeroX, goblinHeroY, goblinView = {}, nil, nil, nil
+			if reborn and settings.pinGoblins == true then
+				goblins, goblinHeroX, goblinHeroY, goblinView = TreasureGoblins()
+			end
 			LeashMap(liveLairs, px, py, yardsAcross)
 			ringed = true
 
@@ -1006,6 +1164,47 @@ local function Update()
 					end
 					local east, south = WorldWay(px, py, x, y)
 					Place(pin, east, south, yardsAcross, math.max(10, lairSize + look.size))
+				end
+			end
+			-- Treasure Goblins use the game's live unit positions and rotated
+			-- minimap projection on 0.8.30; older builds use the anchor fallback.
+			if reborn and settings.pinGoblins == true and px then
+				for index = 1, table.getn(goblins) do
+					local goblin = goblins[index]
+					local x, y = tonumber(goblin.x), tonumber(goblin.y)
+					if x and y then
+						local pinX, pinY, radius
+						local north, west
+						if goblinView and goblinHeroX and goblinHeroY then
+							north, west = x - goblinHeroX, y - goblinHeroY
+							local fine
+							fine, pinX, pinY, radius = pcall(AZS_MinimapWorldOffset, north, west, goblinView)
+							if not fine or not tonumber(pinX) or not tonumber(pinY) or not tonumber(radius) then
+								pinX = nil
+							end
+						else
+							local east, south = WorldWay(px, py, x, y)
+							if east then
+								local half = Minimap:GetWidth() / 2
+								local perYard = (2 * half) / yardsAcross
+								pinX, pinY, radius = east * perYard, -south * perYard, half
+								north, west = px - x, py - y
+							end
+						end
+						if pinX then
+							shown = shown + 1
+							local pin = Pin(shown)
+							pin.art:SetTexture(ART.."RebornPinTreasureGoblin")
+							pin.art:SetTexCoord(0, 1, 0, 1)
+							pin.art:SetVertexColor(1, 1, 1)
+							pin.glow:Hide()
+							pin.title = SurvivorUI_T("Treasure Goblin")
+							pin.note = goblin.name
+							pin.flagged = nil
+							pin.timer:Hide()
+							PlaceGoblin(pin, pinX, pinY, radius, north, west, lairSize)
+						end
+					end
 				end
 			end
 		end

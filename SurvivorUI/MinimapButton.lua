@@ -93,7 +93,9 @@ SurvivorUI_MAPBUTTON_COLORS = {
 -- its first color, its name }; and their first order, the first at the foot.
 local stack = {}
 local ORDER = { "options", "history", "effects", "sound", "range" }
-if not SurvivorUI_IsReborn() then
+if SurvivorUI_IsReborn() then
+	table.insert(ORDER, "jewelry")
+else
 	table.insert(ORDER, "guide")
 end
 
@@ -474,6 +476,15 @@ local function Switch(spec)
 	return switch
 end
 
+local function JewelryAutoSkipOn()
+	return type(AZS_Setting) == "function" and AZS_Setting("autoSkipJewels") == true
+end
+local function FlipJewelryAutoSkip()
+	if not SurvivorUI_IsReborn() or type(AZS_Setting) ~= "function" or type(AZS_SetSetting) ~= "function" or type(AZS_ApplyUpgradeSettings) ~= "function" then return end
+	AZS_SetSetting("autoSkipJewels", not JewelryAutoSkipOn())
+	AZS_ApplyUpgradeSettings()
+end
+
 local effectsSwitch = Switch({ key = "effects", name = "SurvivorUIEffectsButton", art = "Effects", option = "effectsMapButton",
 	binding = "SURVIVORUI_SPELLEFFECTS", read = EffectsOn, flip = FlipEffects, title = "Spell effects",
 	onLine = "Shown. Click: hide them (no explosions, missiles, glows or beams)", offLine = "Hidden. Click: show them" })
@@ -485,6 +496,14 @@ local rangeSwitch = Switch({ key = "range", name = "SurvivorUIRangeButton", art 
 	binding = "SURVIVORUI_RANGERING", read = RangeOn, flip = FlipRange, title = "Range indicator",
 	onLine = "Shown. Click: hide it, on the minimap and round you", offLine = "Hidden. Click: show it again",
 	note = "Which rings show, and their look: options, Range indicator." })
+
+local jewelrySwitch
+if SurvivorUI_IsReborn() then
+	jewelrySwitch = Switch({ key = "jewelry", name = "SurvivorUIJewelryAutoSkipButton", art = "Jewelry", option = "jewelryMapButton",
+		binding = "SURVIVORUI_JEWELRYAUTOSKIP", read = JewelryAutoSkipOn, flip = FlipJewelryAutoSkip,
+		title = "Auto-Skip Jewelry Upgrades", onLine = "On. Click: stop automatically skipping jewelry upgrades",
+		offLine = "Off. Click: automatically skip jewelry upgrades for gold", note = "Automatically skip (for gold) jewelry upgrades." })
+end
 
 -- The keys (Bindings.xml): each switch as its click, said in the chat, as a
 -- key gives no other sign of it.
@@ -499,6 +518,7 @@ BINDING_HEADER_SURVIVORUI = "Survivor UI"
 BINDING_NAME_SURVIVORUI_SPELLEFFECTS = "Spell effects on or off"
 BINDING_NAME_SURVIVORUI_SOUNDEFFECTS = "Sound effects on or off"
 BINDING_NAME_SURVIVORUI_RANGERING = "Range indicator on or off"
+if SurvivorUI_IsReborn() then BINDING_NAME_SURVIVORUI_JEWELRYAUTOSKIP = "Auto-Skip Jewelry Upgrades on or off" end
 
 function SurvivorUI_ToggleSpellEffects()
 	KeyFlip(effectsSwitch)
@@ -510,6 +530,9 @@ end
 
 function SurvivorUI_ToggleRangeRing()
 	KeyFlip(rangeSwitch)
+end
+function SurvivorUI_ToggleJewelryAutoSkip()
+	if jewelrySwitch and SurvivorUI_IsReborn() then KeyFlip(jewelrySwitch) end
 end
 
 ------------------------------------------------------------------------------

@@ -42,12 +42,12 @@ Existing functionality has been maintained and expanded with additional interfac
 
 ### Azeroth Survivors Reborn
 
-Reborn integration introduces edition-aware functionality and adaptations for the Reborn API, including Reborn-specific combat information, notification categories, tracker refinements, and updated 0.8.29 reference data.
+Reborn integration introduces edition-aware functionality and adaptations for the Reborn API, including Reborn-specific combat information, notification categories, tracker refinements, and updated 0.8.30 reference data.
 
 This includes:
 
 - Dedicated Reborn compatibility and API integrations.
-- Reborn-specific spell and class data, updated for game patch 0.8.29.
+- Reborn-specific spell and class data, updated for game patch 0.8.30.
 - Reborn card-selection presentation that preserves the game's native card behavior while refining the layout.
 - Expanded Reborn party support for the player and up to nine other warband members, with party inspection and shield information.
 - Reborn-specific cooldown-floor indicators and improved spell identity/icon resolution in Jewelry Collection and run records.
@@ -138,7 +138,7 @@ A standalone nameplate enhancement addon.
 
 The following additions and adaptations are developed specifically for Azeroth Survivors Reborn.
 
-- **Reborn Run Tracker:** Adapted run tracking and game-mode-specific information.
+- **Reborn Run Tracker:** Adapted run tracking and encounter-progression information.
 - **Reborn Spell Data:** Dedicated spell catalog and class-specific ability information.
 - **Talent Integration:** Reborn talent tree data and compatibility.
 - **Range Indicator:** Spell-range and guardian aggro information, with character and minimap indicators.
@@ -146,7 +146,8 @@ The following additions and adaptations are developed specifically for Azeroth S
 - **Dash Button:** Optional Divine Steed / Dash button functionality.
 - **Reborn Nameplates:** Adapted guardian, elite, and boss recognition.
 - **Reborn Options:** Edition-specific settings and module controls.
-- **Reborn Loot and Trophy Tracking:** Revamped Loot and Trophy tracking.
+- **Reborn Loot and Trophy Tracking:** Revamped Loot and Trophy tracking, including detailed Loot pickup cards.
+- **Reborn Toasts:** Configurable Loot, Trophy, and Achievement notifications with native-notification handoff controls.
 - **Reborn Compatibility:** API-specific adaptations while keeping Original functionality separate.
 
 Reborn functionality continues to evolve alongside the game and its API.
@@ -238,17 +239,17 @@ Check the latest release notes for version-specific changes and compatibility in
 
 ---
 
-## What's New in v3.3.0
+## What's New in v4.0.0
 
-- Refined Reborn card selection while preserving the game's native card dimensions, actions, hover behavior, and disabled styling.
-- Expanded Reborn Party support to the player plus up to nine other warband members (10 total including the player), with a player-frame shield overlay.
-- Fixed class-specific missing spell icons in Reborn Jewelry Collection.
-- Improved Damage Meter icon lookup by normalizing punctuation and whitespace in spell names, resolving catalogue-name mismatches such as Thori'dal. Preserved numeric spell IDs in meter and Run History records, fixing pet damage icon lookup.
-- Kept separate Original and Reborn cooldown-floor hourglass implementations.
-- Refined the persistent Reborn update banner. Correctly suppressed unsupported Soul Shards and Combo Points, fixing the Soulfire tooltip issue.
-- Improved Reborn elite-versus-guardian identification in SurvivorPlates and BossBars, reduced nameplate flicker when newly spawned enemies appear, corrected SurvivorPlates record-field handling, and improved Reborn chat-frame layout compatibility.
-- Fixed Reset All to clear saved layout fields, including Toasts positions.
-- Updated selected Reborn reference data to game patch 0.8.29.
+- Expanded Run History with improved tracker, Loot List, Damage Meter, talent-tree, jewelry, death-recap, and Build List presentation.
+- Added historical Loot and Damage Meter information to Run History, including Loot collection independent of the live Loot List setting.
+- Improved damage-source spell identity and icon handling, including DoT attribution and pet/Beast Cleave icon fixes.
+- Added Treasure Goblin minimap pins and world markers, with Reborn 0.8.30 position handling and SurvivorPlates integration.
+- Added an auto-skip Jewelry Upgrades minimap button and a right-click Party kick option using the game's native behavior.
+- Added Reborn Loot pickup cards and configurable Loot, Trophy, and Achievement notifications, with a scrollable Toasts options page and item-specific Loot presentation.
+- Refined Trophy row separation and embedded Run History Build List dividers.
+- Improved target debuff icon refresh, minimap and WorldMarks behavior, and Reborn cooldown-floor spell-data integration.
+- Updated selected Reborn reference data to game patch 0.8.30.
 
 ---
 

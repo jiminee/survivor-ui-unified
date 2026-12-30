@@ -668,7 +668,12 @@ SurvivorUI_WORDS.ru = {
 	["ENDLESS"] = "БЕСКОНЕЧНО",
 	["LEFT"] = "УХОД",
 	["ITS LAST 10 SECONDS"] = "ПОСЛЕДНИЕ 10 СЕКУНД",
+	["LAST 4 HITS"] = "ПОСЛЕДНИЕ 4 УДАРА",
+	["TOP 4 DAMAGE TAKEN BY KIND"] = "ТОП-4 ВИДА ПОЛУЧЕННОГО УРОНА",
+	["TOP 4 DAMAGE TAKEN BY SOURCE"] = "ТОП-4 ИСТОЧНИКА ПОЛУЧЕННОГО УРОНА",
 	["DAMAGE TAKEN, BY KIND"] = "ПОЛУЧЕННЫЙ УРОН, ПО ВИДАМ",
+	["DAMAGE TAKEN BY SOURCE"] = "ПОЛУЧЕННЫЙ УРОН, ПО ИСТОЧНИКАМ",
+	["{1} blows · biggest {2} · {3}%"] = "{1} ударов · максимум {2} · {3}%",
 	["Boss melee"] = "Босс, ближний бой",
 	["Boss spell"] = "Босс, заклинание",
 	["Elite"] = "Элитный",
@@ -684,6 +689,18 @@ SurvivorUI_WORDS.ru = {
 	["Troll"] = "Тролль",
 	["In all:  {1}  \194\183  {2} won|r  \194\183  {3} fallen|r  \194\183  {4} left|r"] = "Всего:  {1}  \194\183  победы: {2}|r  \194\183  гибели: {3}|r  \194\183  уходы: {4}|r",
 	["{1} played  \194\183  {2} kills  \194\183  {3} damage  \194\183  {4} gold  \194\183  +{5} talent experience"] = "В игре: {1}  \194\183  убийств: {2}  \194\183  урона: {3}  \194\183  золота: {4}  \194\183  опыта талантов: +{5}",
+	["Alive"] = "Жив",
+	["Rift boss"] = "Босс разлома",
+	["(passive)"] = "(пассивное)",
+	["Item Level: {1}"] = "Уровень предмета: {1}",
+	["Stars: {1}"] = "Звёзды: {1}",
+	["Set: {1}"] = "Комплект: {1}",
+	["Power: {1}"] = "Мощь: {1}",
+	["Not for your class"] = "Не подходит вашему классу",
+	["Usable by your class"] = "Подходит вашему классу",
+	["Upgrade"] = "Улучшение",
+	["Worn: {1}"] = "Надето: {1}",
+	["Worn power: {1}"] = "Мощь надетого: {1}",
 
 	-- The other pieces: boss bars, loot, party, summons, map, minimap, chat,
 	-- the time setter, the records.
@@ -771,6 +788,11 @@ SurvivorUI_WORDS.ru = {
 	["Click to tick your computer's time, or untick it and slide to the time zone you want, and to pick 24 or 12 hours."] = "Щёлкните, чтобы взять время компьютера, или снимите флажок и выберите нужный часовой пояс, а также 24 или 12 часов.",
 	["Survivor UI: the spells are locked on the bar, where the game lays them (Frames & bar, Spells locked on the bar, unlocks them)."] = "Survivor UI: заклинания закреплены на панели там, где их кладёт игра (Frames & bar, Spells locked on the bar открепляет их).",
 	["Survivor UI: the sample shows SurvivorUI's numbers; choose SurvivorUI in Combat text first."] = "Survivor UI: образец показывает числа SurvivorUI; сначала выберите SurvivorUI в Combat text.",
+	["Guardian's lair: {1}"] = "Логово стража: {1}",
+	["A guardian holds this lair"] = "Страж занимает это логово",
+	["Empty lair"] = "Пустое логово",
+	["Treasure Goblin"] = "Гоблин-сокровищник",
+	["Treasure Goblin minimap pins are only supported in Reborn."] = "Мини-карты с метками гоблинов-сокровищников поддерживаются только в Reborn.",
 
 	-- /sui's help (SurvivorUI.lua): the commands stay as they are typed.
 	["Survivor UI: /sui opt  opens the options: every piece on or off, panel size, and a move mode with a grid"] = "Survivor UI: /sui opt  открывает настройки: каждый элемент вкл./выкл., размер панелей и режим перемещения с сеткой",
@@ -1416,11 +1438,6 @@ SurvivorUI_WORDS.ru = {
     ["The Overlapping setting must be true or false."] = "Параметр Overlapping должен иметь значение true или false.",
     ["The package contains an unknown settings section."] = "Пакет содержит неизвестный раздел настроек.",
 
-	-- Reborn minimap and world-marker localization.
-	["Guardian's lair: {1}"] = "Логово стража: {1}",
-	["A guardian holds this lair"] = "Страж занимает это логово",
-	["Empty lair"] = "Пустое логово",
-
 	-- Reborn Loot Log currency tooltips.
 	["Gold earned during this run"] = "Золото, заработанное за этот забег",
 	["Event currency"] = "Валюта события",
@@ -1430,5 +1447,4 @@ SurvivorUI_WORDS.ru = {
 	["AzerothSurvivorsUI has been disabled because it conflicts with SurvivorUI. Reload the UI now to apply the change?"] = "AzerothSurvivorsUI отключён из-за конфликта с SurvivorUI. Перезагрузить интерфейс сейчас, чтобы применить изменение?",
 	["AzerothSurvivorsUI has been disabled. Type /reload to apply the change."] = "AzerothSurvivorsUI отключён. Введите /reload, чтобы применить изменение.",
 	["Reload"] = "Перезагрузить",
-
 }

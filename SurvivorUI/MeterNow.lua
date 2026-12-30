@@ -182,7 +182,10 @@ function SurvivorUI_MeterNowNote(ability, amount, crit)
 	Count(N.reset, ability, amount, crit, at)
 	-- The boss fight's: only a blow on the boss, by its line's target.
 	if N.fighting and N.boss and SurvivorUI_BlowLine then
-		local _, _, target = string.find(SurvivorUI_BlowLine, " [hc]r?its? (.-) for %d")
+		local _, _, target = string.find(SurvivorUI_BlowLine, "^(.+) suffers %d+ ")
+		if not target then
+			_, _, target = string.find(SurvivorUI_BlowLine, " [hc]r?its? (.-) for %d")
+		end
 		if target and N.boss.names[target] then
 			Count(N.fight, ability, amount, crit, at)
 		end

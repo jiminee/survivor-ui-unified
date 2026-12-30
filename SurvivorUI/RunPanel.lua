@@ -1875,6 +1875,33 @@ local function Dealt(message)
 	end
 end
 
+-- Periodic damage is a separate combat-chat event in Reborn. The game feed
+-- supplies its critical flag, spell ID and meter source; route it through the
+-- same per-ability ledgers as direct hits so live cards and run snapshots agree.
+local function Periodic(message)
+	local _, _, target, amount, school, ability = string.find(message or "", "^(.+) suffers (%d+) (.-) damage from your (.-)%.?$")
+	if not (target and amount and ability) then
+		return
+	end
+	local spellId, crit
+	if SurvivorUI_HitLine then
+		local _, id, critical = SurvivorUI_HitLine(ability, message, true)
+		spellId, crit = id, critical
+	end
+	local name = SurvivorUI_SourceOf and SurvivorUI_SourceOf(ability, message) or ability
+	if crit and SurvivorUI_NoteCrit then
+		SurvivorUI_NoteCrit(amount, message)
+	end
+	if not Nameless(name, message, amount, crit == true, spellId) and not Hold(name, amount, crit == true, spellId) then
+		NotePart(name, ability, amount, crit == true)
+		if crit then
+			RecordCrit(name, amount, spellId)
+		else
+			RecordHit(name, amount)
+		end
+	end
+end
+
 -- The damage the game counts as from the ground ("area" in AZS_TAKEN), so far.
 local function AreaTaken()
 	for _, entry in pairs(AZS_TAKEN or {}) do
@@ -1933,6 +1960,72 @@ end
 -- area...). The killing blow is the last hit the combat log wrote, unless the
 -- ground's damage grew after it: then a ground effect (the log writes none).
 function SurvivorUI_DeathRecap()
+	-- Reborn supplies its authoritative death recap before AZSEND. Use the
+	-- game's hit and source records rather than reconstructing them from chat.
+	-- Empty source names are intentional in the game protocol (the enemy has
+	-- already disappeared); keep the game's own Unknown label for those rows.
+	if type(AZS_DEATH) == "table" and type(AZS_DEATH.hits) == "table"
+		and type(AZS_DEATH.sources) == "table" then
+		local gameHits = AZS_DEATH.hits
+		local count = table.getn(gameHits)
+		local recap = { hits = {}, kinds = {} }
+		local unknown = (AZS_L and AZS_L["Unknown"]) or "Unknown"
+		local newestAt = count > 0 and (tonumber(gameHits[count].at) or 0) or 0
+		local function FromGameHit(hit)
+			local spell = tonumber(hit.spell) or 0
+			local amount = tonumber(hit.amount) or 0
+			local over = tonumber(hit.over) or 0
+			local who = hit.from
+			if not who or who == "" then who = unknown end
+			local what
+			if spell > 0 then
+				local spellName = GetSpellInfo and GetSpellInfo(spell)
+				what = spellName or ((AZS_L and AZS_L["Spell"]) or "Spell")
+			end
+			return {
+				who = who, what = what, crit = false,
+				amount = amount + over, baseAmount = amount, over = over,
+				absorbed = tonumber(hit.absorbed) or 0,
+				health = tonumber(hit.health) or 0, max = tonumber(hit.max) or 0,
+				spellId = spell, at = tonumber(hit.at) or 0,
+			}
+		end
+		-- The server sends hits oldest first. Its final zero-health hit is
+		-- the same killing blow the game's Death Log card displays.
+		if count > 0 and tonumber(gameHits[count].health) == 0 then
+			recap.killer = FromGameHit(gameHits[count])
+		end
+		-- Keep the historical panel's existing newest-first, last-ten-seconds
+		-- presentation while retaining the full hit metadata in each snapshot.
+		for index = count, 1, -1 do
+			local hit = gameHits[index]
+			local at = tonumber(hit.at) or newestAt
+			local ago = math.max(0, newestAt - at)
+			if ago <= 10 then
+				local saved = FromGameHit(hit)
+				saved.ago = math.floor(ago * 10 + 0.5) / 10
+				table.insert(recap.hits, saved)
+			end
+		end
+		-- Preserve the server's descending-damage order and all source metrics.
+		for index = 1, table.getn(AZS_DEATH.sources) do
+			local entry = AZS_DEATH.sources[index]
+			local dmg = tonumber(entry.damage) or 0
+			if dmg > 0 then
+				local source = entry.from
+				if not source or source == "" then source = unknown end
+				table.insert(recap.kinds, {
+					source = source, dmg = dmg,
+					hits = tonumber(entry.hits) or 0,
+					biggest = tonumber(entry.biggest) or 0,
+				})
+			end
+		end
+		return recap
+	end
+
+	-- Original clients do not expose AZS_DEATH. Keep their established
+	-- combat-log reconstruction and AZS_TAKEN handling unchanged.
 	local now = GetTime()
 	local hits = run.hits or {}
 	local last = hits[table.getn(hits)]
@@ -2032,6 +2125,11 @@ events:SetScript("OnEvent", function()
 		-- The periodic event also carries other units' damage; only "your" counts.
 		if event ~= "CHAT_MSG_SPELL_PERIODIC_CREATURE_DAMAGE" or string.find(message, "from your", 1, true) then
 			Dealt(message)
+			if event == "CHAT_MSG_SPELL_PERIODIC_CREATURE_DAMAGE" and SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
+				SurvivorUI_BlowLine = message
+				Periodic(message)
+				SurvivorUI_BlowLine = nil
+			end
 		end
 	elseif TAKEN_EVENTS[event] then
 		Taken(message)

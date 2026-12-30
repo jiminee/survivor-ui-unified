@@ -26,13 +26,25 @@
 
 if SurvivorUI_Standby then return end
 
-local FLAT = "Interface\\ChatFrame\\ChatFrameBackground"
-local FONT_BUMP = SurvivorUI_FONT_BUMP or 0
-local OWN_ICON = "Interface\\AddOns\\SurvivorUI\\Art\\SurvivorIcon"
-local LONGEST = 10                -- the longest runs, kept however old when chosen
-local GOLD = { 1, 0.82, 0 }
-local MUTED = { 0.6, 0.6, 0.65 }
-local WHITE = { 1, 1, 1 }
+local BASE = { FLAT = "Interface\\ChatFrame\\ChatFrameBackground" }
+BASE.FONT_BUMP = SurvivorUI_FONT_BUMP or 0
+BASE.OWN_ICON = "Interface\\AddOns\\SurvivorUI\\Art\\SurvivorIcon"
+BASE.LONGEST = 10                -- the longest runs, kept however old when chosen
+BASE.GOLD = { 1, 0.82, 0 }
+BASE.MUTED = { 0.6, 0.6, 0.65 }
+BASE.WHITE = { 1, 1, 1 }
+
+-- Reborn gear records carry icon names; normalize both new snapshots and
+-- older saved snapshots when they are drawn. A missing icon uses SurvivorUI's S.
+local function RebornGearIcon(icon)
+	if type(icon) ~= "string" or icon == "" then
+		return BASE.OWN_ICON
+	end
+	if string.find(icon, "\\", 1, true) or string.find(icon, "/", 1, true) then
+		return icon
+	end
+	return "Interface\\Icons\\" .. icon
+end
 
 local function Settings()
 	SurvivorUIDB = SurvivorUIDB or {}
@@ -149,7 +161,7 @@ end
 -- "ffa335ee" as a color; white when unknown.
 local function HexColor(hex)
 	if not hex or string.len(hex) ~= 8 then
-		return WHITE
+		return BASE.WHITE
 	end
 	local function Part(from)
 		return (tonumber(string.sub(hex, from, from + 1), 16) or 255) / 255
@@ -180,13 +192,59 @@ local function ItemTip(link)
 	return lines
 end
 
--- The hero's talents as the game has them (its 0.132: the client's own talent
--- calls know nothing of them), in a line kept with the run, the tree first:
--- "0:Concussion:5|1:Flurry:3". Read every 15 sec in a run too: the run over, the
--- game may no longer give them.
+-- The hero's talents as the game has them, kept with the run. Reborn's
+-- meter API currently reads only the legacy positional CVar; the game's own
+-- codec also supports keyed v1 builds. Use the game's parsed ranks instead.
 local picksHeld
 
 function SurvivorUI_RunPicks()
+	-- Reborn's own parser handles both legacy positional and keyed v1 builds,
+	-- and reads the exact build the run took at its start (including PG builds).
+	local _, class = UnitClass("player")
+	if class and AZS_TALENT_BUILD and type(AZS_TALENT_BUILD.parse) == "function"
+		and AZS_TALENT_TREES and AZS_TALENT_TREES[class] then
+		local ranks
+		if AZS and type(AZS.OwnTalents) == "function" then
+			local ok, value = pcall(AZS.OwnTalents, class)
+			if ok and type(value) == "table" then
+				ranks = value
+			end
+		end
+		if not ranks and type(GetCVar) == "function" then
+			local ok, build = pcall(GetCVar, "azsTalents" .. class)
+			if ok then
+				local parsed, value = pcall(AZS_TALENT_BUILD.parse, class, build or "")
+				if parsed and type(value) == "table" then
+					ranks = value
+				end
+			end
+		end
+		if not ranks then
+			return nil
+		end
+		-- B marks the parsed Reborn format; H records each opened tree, including
+		-- a hub-only investment. R entries retain the official stable talent keys.
+		local list = { "B" }
+		local trees = AZS_TALENT_TREES[class]
+		for treeIndex = 1, table.getn(trees) do
+			local tree = trees[treeIndex]
+			local spent = ranks[treeIndex] or {}
+			if spent.hub then
+				table.insert(list, "H"..(treeIndex - 1))
+			end
+			for talentIndex = 1, table.getn(tree) do
+				local talent = tree[talentIndex]
+				local rank = tonumber(spent[talentIndex]) or 0
+				if talent and talent.key and rank > 0 then
+					table.insert(list, "R"..(treeIndex - 1)..":"..talent.key..":"..rank)
+				end
+			end
+		end
+		table.sort(list)
+		return table.concat(list, "|")
+	end
+
+	-- Original keeps its established name-based format and meter-loadout source.
 	if not (AZS_GetMeterLoadout and AZS_GetMeterContext) then
 		return nil
 	end
@@ -201,27 +259,24 @@ function SurvivorUI_RunPicks()
 		local source = loadout.sources and loadout.sources[talent.sourceKey]
 		local _, _, tree = string.find(talent.treeKey or "", "(%d+)$")
 		if source and tree then
-			-- Reborn meter sources have stable talent:<key> IDs; avoid translated names.
-			local _, _, key = string.find(talent.sourceKey or "", "^talent:(.+)$")
-			if key then
-				table.insert(list, "R"..tree..":"..key..":"..Num(talent.rank))
-			else
-				-- Original-game runs keep their established name-based format.
-				table.insert(list, tree..":"..(source.localizationKey or source.name)..":"..Num(talent.rank))
-			end
+			table.insert(list, tree..":"..(source.localizationKey or source.name)..":"..Num(talent.rank))
 		end
 	end
 	table.sort(list)
 	return table.getn(list) > 0 and table.concat(list, "|") or nil
 end
-
 local picksWatch = CreateFrame("Frame")
 picksWatch.wait = 0
 picksWatch:SetScript("OnUpdate", function()
+	local phase = AZS_GetPhase and AZS_GetPhase() or nil
+	if phase == "playing" and this.phase ~= "playing" then
+		picksHeld = nil
+	end
+	this.phase = phase
 	this.wait = this.wait + arg1
 	if this.wait >= 15 then
 		this.wait = 0
-		if AZS_GetPhase and AZS_GetPhase() == "playing" then
+		if phase == "playing" then
 			picksHeld = SurvivorUI_RunPicks() or picksHeld
 		end
 	end
@@ -235,6 +290,25 @@ local RunReborn = {}
 function RunReborn.BuildSnapshot()
 	local saved = SurvivorUI_BuildSnapshot and SurvivorUI_BuildSnapshot() or {}
 	if not (type(AZS_RequestAbilities) == "function" and type(AZS_ABILITIES) == "table") then
+		-- Original's passive racial traits come from the same resolver as the
+		-- live Build List. Keep them with new run snapshots; older runs still
+		-- receive the fixed passive rows as empty slots when drawn.
+		local passives
+		if SurvivorUI_BuildRacialAbilities then
+			local _
+			_, passives = SurvivorUI_BuildRacialAbilities()
+		end
+		for index = 1, table.getn(passives or {}) do
+			local ability = passives[index]
+			if type(ability) == "table" and ability.name then
+				local color = SurvivorUI_MeterColor and SurvivorUI_MeterColor(ability.name) or { 0.8, 0.8, 0.8 }
+				table.insert(saved, {
+					name = ability.name, icon = BASE.OWN_ICON,
+					color = { color[1], color[2], color[3] },
+					passive = true, text = ability.text,
+				})
+			end
+		end
 		return saved
 	end
 
@@ -272,7 +346,7 @@ function RunReborn.BuildSnapshot()
 				return icon
 			end
 		end
-		return OWN_ICON
+		return "Interface\\Icons\\INV_Misc_QuestionMark"
 	end
 
 	local abilities = AZS_ABILITIES
@@ -365,6 +439,48 @@ end
 -- Reborn stores jewelry as AZS_GEAR records. Keep the same five-slot order,
 -- short bonus tags, and rarity colors as the live Jewelry worn panel.
 function RunReborn.GearSnapshot()
+	-- Copy the live Reborn collection's observations into this run. The
+	-- collection is account-wide and may learn more later; history must not.
+	local book = SurvivorUIJewelryBook
+	local observedItems = book and book.reborn and book.reborn.items or {}
+	local function Observation(piece)
+		local name = piece.name or ""
+		local english = SurvivorUI_English and SurvivorUI_English(name) or name
+		local item = observedItems[english] or observedItems[name]
+		if type(item) ~= "table" then
+			return nil
+		end
+		local saved = { found = tonumber(item.found) or 1, slot = item.slot, stats = {} }
+		for index = 1, table.getn(item.stats or {}) do
+			local stat = item.stats[index]
+			if type(stat) == "table" then
+				local copy = {
+					pattern = stat.pattern, unit = stat.unit, min = stat.min, max = stat.max,
+					tag = stat.tag, values = {}, ranks = {},
+				}
+				for valueIndex = 1, table.getn(stat.values or {}) do
+					local value = stat.values[valueIndex]
+					if type(value) == "table" then
+						copy.values[valueIndex] = { min = value.min, max = value.max }
+					end
+				end
+				for rarity, rank in pairs(stat.ranks or {}) do
+					if type(rank) == "table" then
+						local rankCopy = { min = rank.min, max = rank.max, values = {} }
+						for valueIndex = 1, table.getn(rank.values or {}) do
+							local value = rank.values[valueIndex]
+							if type(value) == "table" then
+								rankCopy.values[valueIndex] = { min = value.min, max = value.max }
+							end
+						end
+						copy.ranks[rarity] = rankCopy
+					end
+				end
+				table.insert(saved.stats, copy)
+			end
+		end
+		return saved
+	end
 	local rows, rings, trinkets = {}, {}, {}
 	for index = 1, table.getn(AZS_GEAR) do
 		local piece = AZS_GEAR[index]
@@ -445,9 +561,10 @@ function RunReborn.GearSnapshot()
 				tags = TagsOf(piece)
 			end
 			local color = rarityColors[tonumber(piece.rarity) or 0] or rarityColors[0]
+			local icon = RebornGearIcon(piece.icon)
 			table.insert(gear, {
 				label = shownLabel, tags = tags ~= "" and tags or "-", name = piece.name,
-				text = piece.text, icon = piece.icon,
+				text = piece.text, icon = icon, observed = Observation(piece),
 				color = { color[1], color[2], color[3] }, reborn = true,
 			})
 		else
@@ -475,9 +592,10 @@ local function Snapshot(phase)
 		classKey = classKey,
 		zone = zone.zname or GetZoneText(),
 		mods = SurvivorUI_ModsLabel and SurvivorUI_ModsLabel(zone.mods) or nil,
-		-- From the game's 0.121, the run's Heroic level (0 the normal one), and
-		-- its affixes by name (Affixes.lua).
+		-- Keep both fields: Reborn's named difficulty is zone.diff; Original
+		-- continues to use the numeric Heroic level.
 		heroic = tonumber(zone.heroic),
+		diff = zone.diff,
 		-- From the game's 0.143, Hyper Mode (true; nil without it).
 		hyper = SurvivorUI_IsHyper and SurvivorUI_IsHyper() or nil,
 		affixes = SurvivorUI_RunAffixNames and SurvivorUI_RunAffixNames() or nil,
@@ -498,14 +616,46 @@ local function Snapshot(phase)
 		local lines, total, dps = (SurvivorUI_MeterGame or AZS_GetMeter)()
 		lines = lines or {}
 		record.meterTotal, record.meterDps = Num(total), Num(dps)
+		local dpsScale = Num(total) > 0 and Num(dps) / Num(total) or 0
 		for index = 1, math.min(8, table.getn(lines)) do
 			local line = lines[index]
 			local color = SurvivorUI_MeterColor and SurvivorUI_MeterColor(line.name) or { 0.8, 0.8, 0.8 }
+			-- Match the live Meter's icon precedence: explicit line art first,
+			-- then the Reborn feed's spell ID, then the established name resolver.
+			local icon = SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(line.name, line.iconSpell) or nil
+			if SurvivorUI_IsReborn and SurvivorUI_IsReborn() and line.art then
+				icon = line.art
+			end
 			table.insert(record.sources, {
-				name = line.name, dmg = Num(line.dmg), share = Num(line.share), proc = Num(line.proc) == 1,
+				name = line.name, dmg = Num(line.dmg), dps = Num(line.dmg) * dpsScale,
+					share = Num(line.share), proc = Num(line.proc) == 1,
 				color = { color[1], color[2], color[3] },
-				icon = SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(line.name) or nil,
+				iconSpell = line.iconSpell, icon = icon,
 				rank = SurvivorUI_MeterRank and SurvivorUI_MeterRank(line.name) or nil,
+			})
+		end
+	end
+	-- Healing is a separate live Meter view. Keep its rows, total and HPS with
+	-- this run so the historical panel never reads the current meter.
+	record.healing = {}
+	if type(AZS_GetHealing) == "function" then
+		local lines, total, hps = AZS_GetHealing()
+		lines = lines or {}
+		record.healingTotal, record.healingHps = Num(total), Num(hps)
+		for index = 1, math.min(8, table.getn(lines)) do
+			local line = lines[index]
+			local color = SurvivorUI_MeterColor and SurvivorUI_MeterColor(line.name) or { 0.8, 0.8, 0.8 }
+			local reborn = SurvivorUI_IsReborn and SurvivorUI_IsReborn()
+			local englishName = SurvivorUI_English and SurvivorUI_English(line.name) or line.name
+			local lifestealIcon = reborn and englishName == "Lifesteal"
+				and "Interface\\Icons\\Spell_Shadow_LifeDrain02" or nil
+			local icon = SurvivorUI_MeterIcon and SurvivorUI_MeterIcon(line.name, line.iconSpell) or nil
+			if reborn then
+				icon = line.art or lifestealIcon or icon
+			end
+			table.insert(record.healing, {
+				name = line.name, dmg = Num(line.dmg), share = Num(line.share), proc = Num(line.proc) == 1,
+				color = { color[1], color[2], color[3] }, iconSpell = line.iconSpell, art = line.art, icon = icon,
 			})
 		end
 	end
@@ -522,7 +672,7 @@ local function Snapshot(phase)
 	if SurvivorUI_ArmorSnapshot then
 		record.armor, record.armorSet = SurvivorUI_ArmorSnapshot()
 	end
-	record.loot = SurvivorUI_LootList and SurvivorUI_LootList(12) or {}
+	record.loot = SurvivorUI_LootList and SurvivorUI_LootList(30) or {}
 	-- Its marks and each boss's, as the loot list's title has them (LootLog.lua).
 	record.marks = SurvivorUI_RunMarks and SurvivorUI_RunMarks() or nil
 	-- The hero's numbers (the Stats panel's), every one, as they stand.
@@ -535,6 +685,36 @@ local function Snapshot(phase)
 		end
 	end
 	record.tracker = SurvivorUI_TrackerSnapshot and SurvivorUI_TrackerSnapshot() or nil
+	-- Reborn's live Loot Log keeps trophies only for the active run. Copy that
+	-- run-scoped collection into the historical snapshot; never retain a
+	-- reference to the mutable SavedVariables table.
+	if record.tracker and record.tracker.reborn then
+		record.trophies = {}
+		local runId = type(AZS_API_RunId) == "function" and AZS_API_RunId() or nil
+		local trophyData = SurvivorUIDB and SurvivorUIDB.lootTrophies
+		if runId ~= nil and type(trophyData) == "table" and tostring(trophyData.runId) == tostring(runId)
+			and type(trophyData.order) == "table" and type(trophyData.items) == "table" then
+			for index = 1, table.getn(trophyData.order) do
+				local key = trophyData.order[index]
+				local item = trophyData.items[key]
+				if type(item) == "table" then
+					table.insert(record.trophies, {
+						key = key, name = item.name, icon = item.icon, count = Num(item.count),
+					})
+				end
+			end
+		end
+		-- This is the same event snapshot LootLogReborn.lua reads for its
+		-- compact currency header. Keep the event key and amount with this run.
+		local event = AZS_EVENT
+		if type(event) == "table" and event.key == "winter_veil" and tonumber(event.n) ~= nil then
+			record.eventCurrency = {
+				key = event.key, count = Num(event.n),
+				name = "Snowballs",
+				icon = "Interface\\Icons\\INV_Ammo_Snowball",
+			}
+		end
+	end
 	-- Reborn reports the elite count on AZS_RUN, not as individual AZS_UNITS bars.
 	if record.tracker and record.tracker.reborn then
 		local eliteCount = math.max(0, Num(AZS_RUN and AZS_RUN.el))
@@ -543,21 +723,23 @@ local function Snapshot(phase)
 			record.tracker.elites = record.tracker.elites or { hurt = 0, slots = 0, shares = {} }
 			record.tracker.elites.total = eliteCount
 		end
-		-- Reborn's unit feed may still expose the Rift boss at the end moment.
-		-- Save its health ratio here; the live tracker retains its own encounter state.
-		local units = SurvivorUI_Units and SurvivorUI_Units() or {}
-		for index = 1, table.getn(units) do
-			local unit = units[index]
-			local kind = unit.kind or unit[1]
-			if kind == "rift" then
-				local hp = tonumber(unit.hp or unit[4]) or 0
-				local hpm = tonumber(unit.hpm or unit[5]) or 0
-				record.tracker.riftBoss = {
-					name = unit.name or unit[3] or SurvivorUI_T("Rift boss"),
-					hp = hpm > 0 and math.max(0, math.min(1, hp / hpm)) or 1,
-					defeated = hp <= 0 or nil,
-				}
-				break
+		-- Tracker.lua keeps the Rift boss's name and defeated state after its
+		-- unit disappears. Older snapshots may lack that field; retain a fallback.
+		if not record.tracker.riftBoss then
+			local units = SurvivorUI_Units and SurvivorUI_Units() or {}
+			for index = 1, table.getn(units) do
+				local unit = units[index]
+				local kind = unit.kind or unit[1]
+				if kind == "rift" then
+					local hp = tonumber(unit.hp or unit[4]) or 0
+					local hpm = tonumber(unit.hpm or unit[5]) or 0
+					record.tracker.riftBoss = {
+						name = unit.name or unit[3] or SurvivorUI_T("Rift boss"),
+						hp = hpm > 0 and math.max(0, math.min(1, hp / hpm)) or 1,
+						defeated = hp <= 0 or nil,
+					}
+					break
+				end
 			end
 		end
 	end
@@ -599,7 +781,12 @@ local function Snapshot(phase)
 		end
 	end
 	for _, item in pairs(record.loot) do
-		item.tip = ItemTip(item.item)
+		-- Reborn's Loot Log has its own richer AZS item tooltip. Its saved
+		-- item fields are kept in the loot row; do not photograph an Original
+		-- item-link tooltip for those rows.
+		if not (record.tracker and record.tracker.reborn) then
+			item.tip = ItemTip(item.item)
+		end
 	end
 	if phase ~= "going" then
 		record.rowTips = SurvivorUI_RunRowTips and SurvivorUI_RunRowTips() or nil
@@ -673,7 +860,7 @@ local function Trim()
 			table.insert(sorted, run)
 		end
 		table.sort(sorted, function(a, b) return Length(a) > Length(b) end)
-		for index = 1, math.min(LONGEST, table.getn(sorted)) do
+		for index = 1, math.min(BASE.LONGEST, table.getn(sorted)) do
 			protected[sorted[index]] = true
 		end
 	end
@@ -766,8 +953,8 @@ local summaryAt                 -- the game's last end settled (its AZS_END_UPDA
 local heldEnd
 local settledAt                 -- when (GetTime) it was
 
-local END_RESULTS = { defeat = "dead", victory = "victory", left = "left" }
-local SUMMARY_FIELDS = {
+local RUN_DATA = { END_RESULTS = { defeat = "dead", victory = "victory", left = "left" } }
+RUN_DATA.SUMMARY_FIELDS = {
 	time = "t", level = "lvl", kills = "kills", elites = "elites", guardians = "guardians", bosses = "bosses",
 	dealt = "dmg", taken = "taken", gold = "gold", caches = "chests", magnets = "magnets",
 }
@@ -777,7 +964,7 @@ local SUMMARY_FIELDS = {
 -- moment taken while it lasted, brought to its end; else, a run the watcher
 -- did not see end (left from the menu), kept now.
 local function Settle(summary)
-	local result = END_RESULTS[summary.result] or "dead"
+	local result = RUN_DATA.END_RESULTS[summary.result] or "dead"
 	local moment = lastKept
 	lastKept = nil
 	if not (moment and math.abs(time() - Num(moment.at)) < 60) then
@@ -796,7 +983,7 @@ local function Settle(summary)
 	if not moment then
 		return
 	end
-	for field, key in pairs(SUMMARY_FIELDS) do
+	for field, key in pairs(RUN_DATA.SUMMARY_FIELDS) do
 		if summary[key] ~= nil then
 			moment[field] = Num(summary[key])
 		end
@@ -909,25 +1096,25 @@ end)
 -- damage (Damage Done, Biggest Crits, what felled the hero); the hero's
 -- numbers (Stats).
 
-local PAD, GAP = 10, 8            -- the window's margin, and between two panels
-local INNER = 220                 -- a panel's rows, as This Run's
-local BOX = INNER + 12            -- a panel: its rows 6 in from each side
-local WIDTH = PAD * 2 + BOX * 4 + GAP * 3
-local HEADER = 72                 -- the result, the hero and the map, over the panels
-local ROW = 18
-local TOP = 24                    -- a panel's first row, under its title
-local SLOTS = 6                   -- the build's spell slots
+local WINDOW = { PAD = 10, GAP = 8 }            -- the window's margin, and between two panels
+WINDOW.INNER = 220                 -- a panel's rows, as This Run's
+WINDOW.BOX = WINDOW.INNER + 12            -- a panel: its rows 6 in from each side
+WINDOW.WIDTH = WINDOW.PAD * 2 + WINDOW.BOX * 4 + WINDOW.GAP * 3
+WINDOW.HEADER = 72                 -- the result, the hero and the map, over the panels
+WINDOW.ROW = 18
+WINDOW.TOP = 24                    -- a panel's first row, under its title
+WINDOW.SLOTS = 6                   -- the build's spell slots
 
 -- Held by its top: a taller or a shorter run grows or shrinks it downward,
 -- the title bar (the arrows, the run's number) staying where it is. At first
 -- a little under the screen's top; dragged, held by its top where it is let go.
 local window = CreateFrame("Frame", "SurvivorUILastRuns", UIParent)
-window:SetWidth(WIDTH)
+window:SetWidth(WINDOW.WIDTH)
 window:SetHeight(200)
 window:SetPoint("TOP", UIParent, "TOP", 0, -60)
 -- Sit above the game menu (DIALOG), but below Options (FULLSCREEN_DIALOG).
 window:SetFrameStrata("FULLSCREEN")
-window:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
+window:SetBackdrop({ bgFile = BASE.FLAT, edgeFile = BASE.FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
 window:SetBackdropColor(0.04, 0.04, 0.07, 0.97)
 window:SetBackdropBorderColor(0.42, 0.36, 0.16, 1)
 window:EnableMouse(true)
@@ -952,8 +1139,8 @@ end
 
 local function Font(parent, size, color, flags, justify)
 	local text = parent:CreateFontString(nil, "OVERLAY")
-	text:SetFont(SurvivorUI_FONT, size + FONT_BUMP, flags or "OUTLINE")
-	color = color or WHITE
+	text:SetFont(SurvivorUI_FONT, size + BASE.FONT_BUMP, flags or "OUTLINE")
+	color = color or BASE.WHITE
 	text:SetTextColor(color[1], color[2], color[3])
 	text:SetJustifyH(justify or "LEFT")
 	return text
@@ -961,8 +1148,8 @@ end
 
 local function Flat(parent, layer, color, alpha)
 	local texture = parent:CreateTexture(nil, layer)
-	texture:SetTexture(FLAT)
-	color = color or WHITE
+	texture:SetTexture(BASE.FLAT)
+	color = color or BASE.WHITE
 	texture:SetVertexColor(color[1], color[2], color[3], alpha or 1)
 	return texture
 end
@@ -972,7 +1159,7 @@ local function Edges(frame, layer)
 	local edges = {}
 	for _, side in pairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
 		local line = frame:CreateTexture(nil, layer or "OVERLAY")
-		line:SetTexture(FLAT)
+		line:SetTexture(BASE.FLAT)
 		if side == "TOP" or side == "BOTTOM" then
 			line:SetHeight(1)
 			line:SetPoint(side.."LEFT", frame, side.."LEFT", 0, 0)
@@ -1003,7 +1190,7 @@ end
 -- The window in the hero's class color: its edge, the line under the header,
 -- the panels' edges and titles, the tab shown. A dark class a little lighter
 -- for its words.
-local THEMED = {}               -- { kind, region }
+local HISTORY_UI = { THEMED = {}               } -- { kind, region }
 local theme = { 1, 0.82, 0 }
 
 local function Light(color)
@@ -1011,7 +1198,7 @@ local function Light(color)
 end
 
 local function Themed(kind, region)
-	table.insert(THEMED, { kind, region })
+	table.insert(HISTORY_UI.THEMED, { kind, region })
 	return region
 end
 
@@ -1019,7 +1206,7 @@ local function Theme(color)
 	theme = color
 	local light = Light(color)
 	window:SetBackdropBorderColor(color[1], color[2], color[3], 0.8)
-	for _, entry in pairs(THEMED) do
+	for _, entry in pairs(HISTORY_UI.THEMED) do
 		local kind, region = entry[1], entry[2]
 		if kind == "text" then
 			region:SetTextColor(light[1], light[2], light[3])
@@ -1084,11 +1271,11 @@ local function TextButton(label, width, onClick)
 	local button = CreateFrame("Button", nil, window)
 	button:SetWidth(width)
 	button:SetHeight(18)
-	button.text = Font(button, 12, MUTED, nil, "CENTER")
+	button.text = Font(button, 12, BASE.MUTED, nil, "CENTER")
 	button.text:SetPoint("CENTER", button, "CENTER", 0, 0)
 	button.text:SetText(label)
 	button:SetScript("OnEnter", function() if this:IsEnabled() == 1 then this.text:SetTextColor(1, 1, 1) end end)
-	button:SetScript("OnLeave", function() this.text:SetTextColor(MUTED[1], MUTED[2], MUTED[3]) end)
+	button:SetScript("OnLeave", function() this.text:SetTextColor(BASE.MUTED[1], BASE.MUTED[2], BASE.MUTED[3]) end)
 	button:SetScript("OnClick", onClick)
 	return button
 end
@@ -1122,7 +1309,7 @@ local function Go(number)
 	window.again = true
 end
 
-local close = TextButton(SurvivorUI_T("x"), 18, function() window:Hide() end)
+local close = TextButton("×", 18, function() window:Hide() end)
 close:SetPoint("TOPRIGHT", window, "TOPRIGHT", -6, -7)
 local after = TextButton(">", 18, function() Go(shown + 1) end)
 after:SetPoint("RIGHT", close, "LEFT", -10, 0)
@@ -1133,10 +1320,10 @@ local pageButton = CreateFrame("Button", nil, window)
 pageButton:SetWidth(72)
 pageButton:SetHeight(20)
 pageButton:SetPoint("RIGHT", after, "LEFT", -6, 0)
-pageButton:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
+pageButton:SetBackdrop({ bgFile = BASE.FLAT, edgeFile = BASE.FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
 pageButton:SetBackdropColor(0, 0, 0, 0.55)
 pageButton:SetBackdropBorderColor(1, 1, 1, 0.25)
-pageButton.text = Font(pageButton, 11, WHITE, nil, "CENTER")
+pageButton.text = Font(pageButton, 11, BASE.WHITE, nil, "CENTER")
 pageButton.text:SetPoint("CENTER", pageButton, "CENTER", 0, 0)
 
 local pageBox = CreateFrame("EditBox", nil, pageButton)
@@ -1145,7 +1332,7 @@ pageBox:SetPoint("BOTTOMRIGHT", pageButton, "BOTTOMRIGHT", -6, 0)
 pageBox:SetAutoFocus(false)
 pageBox:SetNumeric(true)
 pageBox:SetMaxLetters(3)
-pageBox:SetFont(SurvivorUI_FONT, 11 + FONT_BUMP, "OUTLINE")
+pageBox:SetFont(SurvivorUI_FONT, 11 + BASE.FONT_BUMP, "OUTLINE")
 pageBox:SetJustifyH("CENTER")
 pageBox:SetTextColor(1, 1, 1)
 pageBox:Hide()
@@ -1205,14 +1392,14 @@ before:SetPoint("RIGHT", pageButton, "LEFT", -6, 0)
 -- was. The game's own words over the world ("Move to begin." as a run waits)
 -- are drawn over any addon still.
 
-local HUD_PARTS = { "clock", "bosses", "tally", "build", "banners", "loot", "meter", "levels", "flag", "localClock" }
+HISTORY_UI.HUD_PARTS = { "clock", "bosses", "tally", "build", "banners", "loot", "meter", "levels", "flag", "localClock" }
 
 -- The page's backing out to the screen's edges, and its edge round them.
 local shade = CreateFrame("Frame", nil, WorldFrame)
 shade:SetAllPoints(WorldFrame)
 shade:SetFrameStrata("BACKGROUND")
 shade.fill = shade:CreateTexture(nil, "BACKGROUND")
-shade.fill:SetTexture(FLAT)
+shade.fill:SetTexture(BASE.FLAT)
 shade.fill:SetAllPoints(shade)
 shade.edges = Edges(shade, "BORDER")      -- top, bottom, left, right
 shade:Hide()
@@ -1303,7 +1490,7 @@ local function TakePhoto()
 	shade:Show()
 	UIParent:Hide()
 	if AZS_IsHudShown and AZS_SetHudShown then
-		for _, part in pairs(HUD_PARTS) do
+		for _, part in pairs(HISTORY_UI.HUD_PARTS) do
 			if AZS_IsHudShown(part) then
 				AZS_SetHudShown(part, false)
 				table.insert(photo.hud, part)
@@ -1426,15 +1613,19 @@ pageButton:SetPoint("RIGHT", pick.arrow, "LEFT", -3, 0)
 
 pick.list = CreateFrame("Frame", nil, window)
 pick.list:SetFrameStrata("FULLSCREEN")
+-- The list is made before the history panels below. Give it a higher frame
+-- level than the window's ordinary children so later panels cannot draw over
+-- its backing or its rows.
+pick.list:SetFrameLevel(window:GetFrameLevel() + 20)
 pick.list:SetWidth(pick.WIDTH)
 pick.list:SetPoint("TOPRIGHT", pick.arrow, "BOTTOMRIGHT", 26, -4)
-pick.list:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
+pick.list:SetBackdrop({ bgFile = BASE.FLAT, edgeFile = BASE.FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
 pick.list:SetBackdropColor(0.04, 0.04, 0.07, 0.98)
 pick.list:SetBackdropBorderColor(1, 0.82, 0, 0.55)
 pick.list:EnableMouse(true)
 pick.list:EnableMouseWheel(true)
 pick.list:Hide()
-pick.more = Font(pick.list, 8, MUTED, nil, "CENTER")
+pick.more = Font(pick.list, 8, BASE.MUTED, nil, "CENTER")
 pick.more:SetPoint("BOTTOM", pick.list, "BOTTOM", 0, 4)
 
 function pick.Row(index)
@@ -1447,9 +1638,9 @@ function pick.Row(index)
 	row:SetHeight(pick.ROW)
 	row.wash = Flat(row, "BACKGROUND")
 	row.wash:SetAllPoints(row)
-	row.text = Font(row, 9, WHITE)
+	row.text = Font(row, 9, BASE.WHITE)
 	row.text:SetPoint("LEFT", row, "LEFT", 4, 0)
-	row.when = Font(row, 8, MUTED, nil, "RIGHT")
+	row.when = Font(row, 8, BASE.MUTED, nil, "RIGHT")
 	row.when:SetPoint("RIGHT", row, "RIGHT", -4, 0)
 	row:SetScript("OnEnter", function() this.wash:SetVertexColor(1, 1, 1, 0.10) end)
 	row:SetScript("OnLeave", function() pick.Paint(this) end)
@@ -1519,22 +1710,22 @@ pick.arrow:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
 -- At the bottom: Pin on the left, the history's name in the middle, Delete
 -- on the right.
-local FOOTER = 28
+HISTORY_UI.FOOTER = 28
 
 -- Survivor UI's small gold button: an icon and a word on a dark gold body in
 -- a gold edge, lit under the mouse with a soft glow; kept lit while .lit is
 -- set (a pinned run's Pin). Run History's Pin and Career, Career's Runs; in
 -- red (tone), Delete. .tipTitle and .tipText: its tooltip.
-local TONES = {
-	gold = { edge = GOLD, body = { 0.32, 0.25, 0.04 }, text = { 1, 0.88, 0.5 } },
+HISTORY_UI.TONES = {
+	gold = { edge = BASE.GOLD, body = { 0.32, 0.25, 0.04 }, text = { 1, 0.88, 0.5 } },
 	red = { edge = { 1, 0.40, 0.34 }, body = { 0.34, 0.08, 0.07 }, text = { 1, 0.74, 0.70 } },
 }
 function SurvivorUI_GoldButton(parent, width, texture, coords, label, tone)
-	tone = tone or TONES.gold
+	tone = tone or HISTORY_UI.TONES.gold
 	local button = CreateFrame("Button", nil, parent)
 	button:SetWidth(width)
 	button:SetHeight(17)
-	button:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
+	button:SetBackdrop({ bgFile = BASE.FLAT, edgeFile = BASE.FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
 	button.glow = button:CreateTexture(nil, "BACKGROUND")
 	button.glow:SetTexture("Interface\\AddOns\\SurvivorUI\\Art\\PaceGlow")
 	button.glow:SetBlendMode("ADD")
@@ -1550,7 +1741,7 @@ function SurvivorUI_GoldButton(parent, width, texture, coords, label, tone)
 	button.icon:SetWidth(14)
 	button.icon:SetHeight(14)
 	button.icon:SetPoint("LEFT", button, "LEFT", 2, 0)
-	button.text = Font(button, 9, WHITE)
+	button.text = Font(button, 9, BASE.WHITE)
 	button.text:SetPoint("LEFT", button.icon, "RIGHT", 4, 0)
 	button.text:SetText(label)
 	function button:Light(hot)
@@ -1587,7 +1778,7 @@ end
 -- Pin: the run shown kept however many come after it, its tooltips too;
 -- Delete still takes it. A push pin, lit while the run is pinned.
 local pinButton = SurvivorUI_GoldButton(window, 64, "Interface\\AddOns\\SurvivorUI\\Art\\Pin", nil, "Pin")
-pinButton:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", PAD, 9)
+pinButton:SetPoint("BOTTOMLEFT", window, "BOTTOMLEFT", WINDOW.PAD, 9)
 pinButton.tipText = SurvivorUI_T("A pinned run stays however many runs come after it, its tooltips too. Delete still takes it.")
 pinButton:SetScript("OnClick", function()
 	local run = History()[shown]
@@ -1609,7 +1800,7 @@ careerButton:SetScript("OnClick", function()
 	end
 end)
 
-local footer = Font(window, 9, MUTED, "", "CENTER")
+local footer = Font(window, 9, BASE.MUTED, "", "CENTER")
 footer:SetPoint("BOTTOM", window, "BOTTOM", 0, 12)
 
 -- Delete, red (a trash can, our arrow): a list over it, "Delete this run"
@@ -1617,8 +1808,8 @@ footer:SetPoint("BOTTOM", window, "BOTTOM", 0, 12)
 -- the addon's one box (Confirm.lua). One table for it all: the file is near
 -- Lua 5.0's 200 locals.
 local del = {}
-local deleteButton = SurvivorUI_GoldButton(window, 84, "Interface\\AddOns\\SurvivorUI\\Art\\Trash", nil, "Delete", TONES.red)
-deleteButton:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -PAD, 9)
+local deleteButton = SurvivorUI_GoldButton(window, 84, "Interface\\AddOns\\SurvivorUI\\Art\\Trash", nil, "Delete", HISTORY_UI.TONES.red)
+deleteButton:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -WINDOW.PAD, 9)
 deleteButton.icon:SetVertexColor(1, 0.66, 0.62)
 deleteButton.drop = deleteButton:CreateTexture(nil, "ARTWORK")
 deleteButton.drop:SetTexture("Interface\\AddOns\\SurvivorUI\\Art\\DropArrow")
@@ -1636,14 +1827,14 @@ deleteButton:SetScript("OnClick", function() del.Toggle() end)
 del.wins = CreateFrame("Button", nil, window)
 del.wins:SetHeight(17)
 del.wins:SetPoint("RIGHT", deleteButton, "LEFT", -12, 0)
-del.wins.edge = Flat(del.wins, "BORDER", GOLD, 0.7)
+del.wins.edge = Flat(del.wins, "BORDER", BASE.GOLD, 0.7)
 del.wins.edge:SetWidth(11)
 del.wins.edge:SetHeight(11)
 del.wins.edge:SetPoint("LEFT", del.wins, "LEFT", 0, 0)
 del.wins.box = Flat(del.wins, "ARTWORK", { 0, 0, 0 }, 1)
 del.wins.box:SetPoint("TOPLEFT", del.wins.edge, "TOPLEFT", 1, -1)
 del.wins.box:SetPoint("BOTTOMRIGHT", del.wins.edge, "BOTTOMRIGHT", -1, 1)
-del.wins.tick = Flat(del.wins, "OVERLAY", GOLD, 1)
+del.wins.tick = Flat(del.wins, "OVERLAY", BASE.GOLD, 1)
 del.wins.tick:SetPoint("TOPLEFT", del.wins.edge, "TOPLEFT", 3, -3)
 del.wins.tick:SetPoint("BOTTOMRIGHT", del.wins.edge, "BOTTOMRIGHT", -3, 3)
 del.wins.text = Font(del.wins, 9, { 1, 0.88, 0.5 })
@@ -1686,7 +1877,7 @@ del.menu:SetFrameStrata("FULLSCREEN")
 del.menu:SetWidth(200)
 del.menu:SetHeight(48)
 del.menu:SetPoint("BOTTOMRIGHT", deleteButton, "TOPRIGHT", 0, 4)
-del.menu:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
+del.menu:SetBackdrop({ bgFile = BASE.FLAT, edgeFile = BASE.FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
 del.menu:SetBackdropColor(0.05, 0.03, 0.04, 0.98)
 del.menu:SetBackdropBorderColor(1, 0.40, 0.34, 0.6)
 del.menu:EnableMouse(true)
@@ -1697,7 +1888,7 @@ function del.Item(index, label, kind)
 	row:SetWidth(192)
 	row:SetHeight(20)
 	row:SetPoint("TOPLEFT", del.menu, "TOPLEFT", 4, -4 - (index - 1) * 20)
-	row.wash = Flat(row, "BACKGROUND", WHITE, 0)
+	row.wash = Flat(row, "BACKGROUND", BASE.WHITE, 0)
 	row.wash:SetAllPoints(row)
 	row.icon = row:CreateTexture(nil, "ARTWORK")
 	row.icon:SetTexture("Interface\\AddOns\\SurvivorUI\\Art\\Trash")
@@ -1705,10 +1896,10 @@ function del.Item(index, label, kind)
 	row.icon:SetWidth(12)
 	row.icon:SetHeight(12)
 	row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
-	row.text = Font(row, 10, WHITE)
+	row.text = Font(row, 10, BASE.WHITE)
 	row.text:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
 	row.text:SetText(label)
-	row.note = Font(row, 8, MUTED, nil, "RIGHT")
+	row.note = Font(row, 8, BASE.MUTED, nil, "RIGHT")
 	row.note:SetPoint("RIGHT", row, "RIGHT", -4, 0)
 	row.kind = kind
 	row:SetScript("OnEnter", function() this.wash:SetVertexColor(1, 0.40, 0.34, 0.18) end)
@@ -1771,17 +1962,17 @@ end
 -- above (lighter top and left, darker bottom and right) between a black
 -- outline and a dark line; a glass shine over its top half; a soft glow of the
 -- class's color behind it.
-local ICON = 46
-local CROP = 0.1                  -- of the icon cut away on each side
+local BADGE = { ICON = 46 }
+BADGE.CROP = 0.1                  -- of the icon cut away on each side
 local classIcon = CreateFrame("Frame", nil, window)
-classIcon:SetWidth(ICON)
-classIcon:SetHeight(ICON)
-classIcon:SetPoint("TOPLEFT", window, "TOPLEFT", PAD + 2, -9)
+classIcon:SetWidth(BADGE.ICON)
+classIcon:SetHeight(BADGE.ICON)
+classIcon:SetPoint("TOPLEFT", window, "TOPLEFT", WINDOW.PAD + 2, -9)
 classIcon.glow = classIcon:CreateTexture(nil, "BACKGROUND")
 classIcon.glow:SetTexture("Interface\\AddOns\\SurvivorUI\\Art\\PaceGlow")
 classIcon.glow:SetBlendMode("ADD")
-classIcon.glow:SetWidth(ICON * 2.3)
-classIcon.glow:SetHeight(ICON * 2.3)
+classIcon.glow:SetWidth(BADGE.ICON * 2.3)
+classIcon.glow:SetHeight(BADGE.ICON * 2.3)
 classIcon.glow:SetPoint("CENTER", classIcon, "CENTER", 0, 0)
 classIcon.glow:SetAlpha(0.3)
 classIcon.outline = Flat(classIcon, "BORDER", { 0, 0, 0 }, 1)
@@ -1816,11 +2007,11 @@ classIcon.texture = classIcon.inner:CreateTexture(nil, "ARTWORK")
 classIcon.texture:SetPoint("TOPLEFT", classIcon.inner, "TOPLEFT", 1, -1)
 classIcon.texture:SetPoint("BOTTOMRIGHT", classIcon.inner, "BOTTOMRIGHT", -1, 1)
 classIcon.shine = classIcon.inner:CreateTexture(nil, "OVERLAY")
-classIcon.shine:SetTexture(FLAT)
+classIcon.shine:SetTexture(BASE.FLAT)
 classIcon.shine:SetBlendMode("ADD")
 classIcon.shine:SetPoint("TOPLEFT", classIcon.inner, "TOPLEFT", 1, -1)
 classIcon.shine:SetPoint("TOPRIGHT", classIcon.inner, "TOPRIGHT", -1, -1)
-classIcon.shine:SetHeight(math.floor((ICON - 8) / 2))
+classIcon.shine:SetHeight(math.floor((BADGE.ICON - 8) / 2))
 classIcon.shine:SetGradientAlpha("VERTICAL", 1, 1, 1, 0, 1, 1, 1, 0.16)
 
 -- The class's colors on the frame and the glow.
@@ -1840,15 +2031,15 @@ end
 -- Warrior" under it, lighter; the map last, by its own icon (Art\MapIcon: a
 -- parchment map folded in three, a dotted trail to an X), its name in green
 -- as the game writes a zone's name over the minimap.
-local nameText = Font(window, 17, WHITE)
+local nameText = Font(window, 17, BASE.WHITE)
 nameText:SetPoint("TOPLEFT", classIcon, "TOPRIGHT", 10, 1)
-local heroText = Font(window, 11, WHITE)
+local heroText = Font(window, 11, BASE.WHITE)
 heroText:SetPoint("TOPLEFT", classIcon, "TOPRIGHT", 10, -20)
 
 -- A co-op run's party (the game's 0.113, Party.lua): after the hero's line,
 -- "Party of 3: Bleedin, Faye", each in the class's color; hover for each
 -- hero's damage as the run ended. Nothing for a run alone.
-local party = { text = Font(window, 11, MUTED) }
+local party = { text = Font(window, 11, BASE.MUTED) }
 party.text:SetPoint("LEFT", heroText, "RIGHT", 0, 0)
 party.tip = CreateFrame("Frame", nil, window)
 party.tip:SetAllPoints(party.text)
@@ -1906,8 +2097,8 @@ zoneIcon:SetHeight(16)
 zoneIcon:SetPoint("BOTTOMLEFT", classIcon, "BOTTOMRIGHT", 8, -1)
 local zoneText = Font(window, 10, { 0.40, 1.00, 0.42 })
 zoneText:SetPoint("LEFT", zoneIcon, "RIGHT", 3, 0)
-local whenText = Font(window, 9, MUTED, "")
-whenText:SetPoint("TOPRIGHT", window, "TOPRIGHT", -PAD - 2, -34)
+local whenText = Font(window, 9, BASE.MUTED, "")
+whenText:SetPoint("TOPRIGHT", window, "TOPRIGHT", -WINDOW.PAD - 2, -34)
 
 -- The date's zone, under the mouse: where to set it.
 local whenTip = CreateFrame("Frame", nil, window)
@@ -1939,9 +2130,9 @@ whenTip:SetScript("OnLeave", function() GameTooltip:Hide() end)
 -- ended. Each holds its time. An endless run's two are its switch: the moment
 -- shown, its badge lit with a line under it; the other dimmed, lit under the
 -- mouse, a click showing its moment.
-local ART = "Interface\\AddOns\\SurvivorUI\\Art\\"
-local SPARKS, STARS = 14, 5
-local RESULTS = {
+BADGE.ART = "Interface\\AddOns\\SurvivorUI\\Art\\"
+BADGE.SPARKS, BADGE.STARS = 14, 5
+BADGE.RESULTS = {
 	victory = { word = "VICTORY", fill = { 0.12, 0.60, 0.24 }, edge = { 0.62, 1.00, 0.66 }, glow = { 0.35, 1.00, 0.45 },
 		sparks = { { 0.45, 1.00, 0.50 }, { 1.00, 0.85, 0.30 } }, breath = 1.6, motion = "rise", every = 0.16, stars = 0.45, shine = 2.6 },
 	dead    = { word = "FALLEN", fill = { 0.70, 0.10, 0.10 }, edge = { 1.00, 0.55, 0.48 }, glow = { 1.00, 0.22, 0.16 },
@@ -1968,7 +2159,7 @@ local RESULTS = {
 
 local function Glowing(badge, art, layer)
 	local texture = badge:CreateTexture(nil, layer)
-	texture:SetTexture(ART..art)
+	texture:SetTexture(BADGE.ART..art)
 	texture:SetBlendMode("ADD")
 	texture:Hide()
 	return texture
@@ -2145,41 +2336,41 @@ end
 local function Badge(parent)
 	local badge = CreateFrame("Frame", nil, parent or window)
 	badge:SetHeight(24)
-	badge:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
+	badge:SetBackdrop({ bgFile = BASE.FLAT, edgeFile = BASE.FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
 	badge.glow = Glowing(badge, "PaceGlow", "BACKGROUND")
 	badge.glow:SetPoint("CENTER", badge, "CENTER", 0, 0)
 	badge.glow:Show()
 	-- The shine: two halves of a band, fading out to each side.
 	badge.shineLeft = badge:CreateTexture(nil, "ARTWORK")
-	badge.shineLeft:SetTexture(FLAT)
+	badge.shineLeft:SetTexture(BASE.FLAT)
 	badge.shineLeft:SetBlendMode("ADD")
 	badge.shineLeft:SetWidth(7)
 	badge.shineLeft:SetHeight(20)
 	badge.shineLeft:SetGradientAlpha("HORIZONTAL", 1, 1, 1, 0, 1, 1, 1, 0.55)
 	badge.shineLeft:Hide()
 	badge.shineRight = badge:CreateTexture(nil, "ARTWORK")
-	badge.shineRight:SetTexture(FLAT)
+	badge.shineRight:SetTexture(BASE.FLAT)
 	badge.shineRight:SetBlendMode("ADD")
 	badge.shineRight:SetWidth(7)
 	badge.shineRight:SetHeight(20)
 	badge.shineRight:SetGradientAlpha("HORIZONTAL", 1, 1, 1, 0.55, 1, 1, 1, 0)
 	badge.shineRight:Hide()
 	-- The word and the time beside it, smaller and lighter, as one in the middle.
-	badge.text = Font(badge, 13, WHITE)
+	badge.text = Font(badge, 13, BASE.WHITE)
 	badge.text:SetPoint("LEFT", badge, "LEFT", 15, 0)
 	badge.time = Font(badge, 10, { 0.92, 0.92, 0.92 })
 	badge.time:SetPoint("LEFT", badge.text, "RIGHT", 7, 0)
 	-- Under the moment shown: a line of its color.
-	badge.mark = Flat(badge, "OVERLAY", WHITE, 1)
+	badge.mark = Flat(badge, "OVERLAY", BASE.WHITE, 1)
 	badge.mark:SetHeight(2)
 	badge.mark:SetPoint("TOPLEFT", badge, "BOTTOMLEFT", 8, -3)
 	badge.mark:SetPoint("TOPRIGHT", badge, "BOTTOMRIGHT", -8, -3)
 	badge.mark:Hide()
 	badge.sparks, badge.stars = {}, {}
-	for index = 1, SPARKS do
+	for index = 1, BADGE.SPARKS do
 		badge.sparks[index] = Glowing(badge, "PaceDot", "OVERLAY")
 	end
-	for index = 1, STARS do
+	for index = 1, BADGE.STARS do
 		badge.stars[index] = Glowing(badge, "PaceSpark", "OVERLAY")
 	end
 	badge.clock, badge.sparkWait, badge.starWait, badge.shineWait = 0, 0, 0.3, 0.8
@@ -2189,7 +2380,7 @@ local function Badge(parent)
 		this.hot = true
 		if this.tipTitle then
 			GameTooltip:SetOwner(this, "ANCHOR_BOTTOM")
-			local edge = this.look and this.look.edge or WHITE
+			local edge = this.look and this.look.edge or BASE.WHITE
 			GameTooltip:SetText(this.tipTitle, edge[1], edge[2], edge[3])
 			if this.tipLine then
 				GameTooltip:AddLine(this.tipLine, 1, 1, 1, 1)
@@ -2232,7 +2423,7 @@ end
 -- its burst and a handful of sparks at once.
 -- Of an endless run's two, moment is the one it shows ("victory" or "end").
 local function SetBadge(badge, key, tipTitle, tipLine, time, moment)
-	local look = RESULTS[key]
+	local look = BADGE.RESULTS[key]
 	if not look then
 		badge:Hide()
 		badge.look, badge.shown, badge.view, badge.dim = nil, nil, nil, nil
@@ -2281,7 +2472,7 @@ end
 -- LevelUp.lua): an overlay of the frame's size, blind to the mouse, alive on
 -- its own; shown and hidden with its frame. nil for a look not known.
 function SurvivorUI_Sparkle(frame, key)
-	local look = RESULTS[key]
+	local look = BADGE.RESULTS[key]
 	if not look then
 		return nil
 	end
@@ -2291,24 +2482,24 @@ function SurvivorUI_Sparkle(frame, key)
 	over:EnableMouse(false)
 	local band = math.max(8, (frame:GetHeight() or 24) - 10)
 	over.shineLeft = over:CreateTexture(nil, "ARTWORK")
-	over.shineLeft:SetTexture(FLAT)
+	over.shineLeft:SetTexture(BASE.FLAT)
 	over.shineLeft:SetBlendMode("ADD")
 	over.shineLeft:SetWidth(7)
 	over.shineLeft:SetHeight(band)
 	over.shineLeft:SetGradientAlpha("HORIZONTAL", 1, 1, 1, 0, 1, 1, 1, 0.55)
 	over.shineLeft:Hide()
 	over.shineRight = over:CreateTexture(nil, "ARTWORK")
-	over.shineRight:SetTexture(FLAT)
+	over.shineRight:SetTexture(BASE.FLAT)
 	over.shineRight:SetBlendMode("ADD")
 	over.shineRight:SetWidth(7)
 	over.shineRight:SetHeight(band)
 	over.shineRight:SetGradientAlpha("HORIZONTAL", 1, 1, 1, 0.55, 1, 1, 1, 0)
 	over.shineRight:Hide()
 	over.sparks, over.stars = {}, {}
-	for index = 1, SPARKS do
+	for index = 1, BADGE.SPARKS do
 		over.sparks[index] = Glowing(over, "PaceDot", "OVERLAY")
 	end
-	for index = 1, STARS do
+	for index = 1, BADGE.STARS do
 		over.stars[index] = Glowing(over, "PaceSpark", "OVERLAY")
 	end
 	over.look, over.base = look, look
@@ -2334,25 +2525,25 @@ function SurvivorUI_SparkleTint(over, r, g, b)
 end
 
 -- A line of the class's color between the header and the panels.
-local rule = Themed("rule", Flat(window, "ARTWORK", GOLD, 0.3))
+local rule = Themed("rule", Flat(window, "ARTWORK", BASE.GOLD, 0.3))
 rule:SetHeight(1)
-rule:SetPoint("TOPLEFT", window, "TOPLEFT", PAD, -62)
-rule:SetPoint("TOPRIGHT", window, "TOPRIGHT", -PAD, -62)
+rule:SetPoint("TOPLEFT", window, "TOPLEFT", WINDOW.PAD, -62)
+rule:SetPoint("TOPRIGHT", window, "TOPRIGHT", -WINDOW.PAD, -62)
 
 -- The modifiers under the badges: a chip each, its name and its share,
 -- harder than normal in orange, easier in green, normal in grey (as the kill
 -- pace orb's tooltip has them). Kept as words ("density 175%, health 1%", or
 -- "normal"), read back here.
-local MODS = { { "density", "Density" }, { "health", "Health" }, { "damage", "Damage" }, { "speed", "Speed" } }
+local TRACKER_STYLE = { MODS = { { "density", "Density" }, { "health", "Health" }, { "damage", "Damage" }, { "speed", "Speed" } } }
 local modChips = {}
-local AFFIX_COLOR = { 1.00, 0.35, 0.29 }
+TRACKER_STYLE.AFFIX_COLOR = { 1.00, 0.35, 0.29 }
 for index = 1, 4 do
 	local chip = CreateFrame("Frame", nil, window)
 	chip:SetHeight(16)
-	chip:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
-	chip.name = Font(chip, 8, MUTED)
+	chip:SetBackdrop({ bgFile = BASE.FLAT, edgeFile = BASE.FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
+	chip.name = Font(chip, 8, BASE.MUTED)
 	chip.name:SetPoint("LEFT", chip, "LEFT", 6, 0)
-	chip.value = Font(chip, 9, WHITE)
+	chip.value = Font(chip, 9, BASE.WHITE)
 	chip.value:SetPoint("LEFT", chip.name, "RIGHT", 4, 0)
 	chip:EnableMouse(true)
 	chip:SetScript("OnEnter", function()
@@ -2360,7 +2551,7 @@ for index = 1, 4 do
 		-- An affix's chip: its name and what it does.
 		if this.affix then
 			local info = SurvivorUI_AffixInfo and SurvivorUI_AffixInfo(this.affix)
-			GameTooltip:SetText(SurvivorUI_T(this.affix), AFFIX_COLOR[1], AFFIX_COLOR[2], AFFIX_COLOR[3])
+			GameTooltip:SetText(SurvivorUI_T(this.affix), TRACKER_STYLE.AFFIX_COLOR[1], TRACKER_STYLE.AFFIX_COLOR[2], TRACKER_STYLE.AFFIX_COLOR[3])
 			if info then
 				GameTooltip:AddLine(SurvivorUI_T(info.text), 1, 1, 1, 1)
 			end
@@ -2376,7 +2567,11 @@ for index = 1, 4 do
 		end
 		if this.heroic then
 			GameTooltip:SetText(SurvivorUI_T("Difficulty"), 1, 0.82, 0)
-			GameTooltip:AddLine(SurvivorUI_T("The run's Heroic level, I to V, or Normal."), 1, 1, 1, 1)
+			if this.difficulty then
+				GameTooltip:AddLine(this.difficulty, 1, 1, 1, 1)
+			else
+				GameTooltip:AddLine(SurvivorUI_T("The run's Heroic level, I to V, or Normal."), 1, 1, 1, 1)
+			end
 			GameTooltip:Show()
 			return
 		end
@@ -2402,36 +2597,59 @@ local function PaintChip(chip, name, value, color)
 	return width
 end
 
-local function DrawMods(label, heroic, affixes, hyper)
+local function DrawMods(label, heroic, affixes, hyper, diff)
 	for _, chip in pairs(modChips) do
 		chip:Hide()
-		chip.heroic, chip.affix, chip.hyper = nil, nil, nil
+		chip.heroic, chip.affix, chip.hyper, chip.difficulty = nil, nil, nil, nil
 	end
-	-- A run from the game's 0.121 on: its Heroic level, a chip in orange for
-	-- a Heroic one, grey for the normal one; Hyper Mode's in blue after it
-	-- (the game's 0.143); then its affixes, a red chip each, all in the
-	-- middle under the badges.
-	if heroic then
-		local color = heroic > 0 and { 1.00, 0.58, 0.25 } or { 0.62, 0.62, 0.66 }
-		modChips[1].heroic = true
-		local widths = { PaintChip(modChips[1], SurvivorUI_T("Difficulty"), SurvivorUI_HeroicName(heroic), color) }
-		local total = widths[1]
-		if hyper then
-			modChips[2].hyper = true
-			widths[2] = PaintChip(modChips[2], "", SurvivorUI_T("Hyper"), { 0.36, 0.84, 1.00 })
-			total = total + widths[2] + 4
+	-- Match Tracker.lua: TagList(). Reborn's named difficulty comes from
+	-- zone.diff; Original continues to use the Heroic level.
+	local difficultyName
+	if SurvivorUI_IsReborn() then
+		difficultyName = SurvivorUI_RebornDifficulty(diff)
+		-- Older saved runs predate the captured diff field. Mythic was
+		-- recorded as Heroic 6; preserve the intended named difficulty.
+		if not difficultyName and tonumber(heroic) == 6 then
+			difficultyName = "Mythic"
+		elseif not difficultyName and heroic ~= nil then
+			difficultyName = SurvivorUI_HeroicName(heroic)
 		end
-		local first = table.getn(widths)
-		affixes = affixes or {}
-		for each = 1, math.min(table.getn(affixes), table.getn(modChips) - first) do
-			local chip = modChips[first + each]
-			chip.affix = affixes[each]
-			widths[first + each] = PaintChip(chip, "", SurvivorUI_T(affixes[each]), AFFIX_COLOR)
-			total = total + widths[first + each] + 4
-		end
+	elseif heroic ~= nil then
+		difficultyName = SurvivorUI_HeroicName(heroic)
+	end
+
+	-- Build the historical tag row independently: missing difficulty data
+	-- must not suppress Hyper Mode or the affixes.
+	local widths, total = {}, 0
+	local nextChip = 1
+	if difficultyName then
+		local color = heroic and heroic > 0 and { 1.00, 0.58, 0.25 } or { 0.62, 0.62, 0.66 }
+		local chip = modChips[nextChip]
+		chip.heroic = true
+		chip.difficulty = SurvivorUI_IsReborn() and difficultyName or nil
+		widths[nextChip] = PaintChip(chip, SurvivorUI_T("Difficulty"), difficultyName, color)
+		total = widths[nextChip]
+		nextChip = nextChip + 1
+	end
+	if hyper and nextChip <= table.getn(modChips) then
+		local chip = modChips[nextChip]
+		chip.hyper = true
+		widths[nextChip] = PaintChip(chip, "", SurvivorUI_T("Hyper"), { 0.36, 0.84, 1.00 })
+		total = total + widths[nextChip] + (total > 0 and 4 or 0)
+		nextChip = nextChip + 1
+	end
+	affixes = affixes or {}
+	for each = 1, math.min(table.getn(affixes), table.getn(modChips) - nextChip + 1) do
+		local chip = modChips[nextChip]
+		chip.affix = affixes[each]
+		widths[nextChip] = PaintChip(chip, "", SurvivorUI_T(affixes[each]), TRACKER_STYLE.AFFIX_COLOR)
+		total = total + widths[nextChip] + (total > 0 and 4 or 0)
+		nextChip = nextChip + 1
+	end
+	if nextChip > 1 then
 		local x = -math.floor(total / 2 + 0.5)
-		for each = 1, table.getn(widths) do
-			local chip = modChips[each]
+		for index = 1, nextChip - 1 do
+			local chip = modChips[index]
 			chip.name:ClearAllPoints()
 			if chip.affix or chip.hyper then
 				chip.value:ClearAllPoints()
@@ -2444,60 +2662,15 @@ local function DrawMods(label, heroic, affixes, hyper)
 			chip:ClearAllPoints()
 			chip:SetPoint("TOPLEFT", window, "TOP", x, -40)
 			chip:Show()
-			x = x + widths[each] + 4
+			x = x + widths[index] + 4
 		end
 		return
 	end
-	-- Before the game's 0.121 its Run Options: the chips' words in their places.
-	for _, chip in pairs(modChips) do
-		chip.name:ClearAllPoints()
-		chip.name:SetPoint("LEFT", chip, "LEFT", 6, 0)
-		chip.value:ClearAllPoints()
-		chip.value:SetPoint("LEFT", chip.name, "RIGHT", 4, 0)
-	end
-	if not label then
-		return
-	end
-	local values = {}
-	for name, value in string.gfind(label, "(%a+) (%d+)%%") do
-		values[name] = tonumber(value)
-	end
-	local width, count = 0, label == "normal" and 1 or 4
-	for index = 1, count do
-		local chip, value = modChips[index], values[MODS[index][1]] or 100
-		local color = { 0.62, 0.62, 0.66 }
-		if value > 100 then
-			color = { 1.00, 0.58, 0.25 }
-		elseif value < 100 then
-			color = { 0.40, 0.95, 0.45 }
-		end
-		if count == 1 then
-			chip.name:SetText(SurvivorUI_T("Modifiers"))
-			chip.value:SetText(SurvivorUI_T("normal"))
-		else
-			chip.name:SetText(MODS[index][2])
-			chip.value:SetText(value.."%")
-		end
-		chip.value:SetTextColor(color[1], color[2], color[3])
-		chip:SetBackdropColor(color[1] * 0.14, color[2] * 0.14, color[3] * 0.14, 0.85)
-		chip:SetBackdropBorderColor(color[1] * 0.6, color[2] * 0.6, color[3] * 0.6, 1)
-		chip:SetWidth(chip.name:GetStringWidth() + chip.value:GetStringWidth() + 16)
-		width = width + chip:GetWidth() + (index > 1 and 4 or 0)
-	end
-	-- In the middle, under the badges (and the line under the one shown).
-	local x = -math.floor(width / 2 + 0.5)
-	for index = 1, count do
-		local chip = modChips[index]
-		chip:ClearAllPoints()
-		chip:SetPoint("TOPLEFT", window, "TOP", x, -40)
-		chip:Show()
-		x = x + chip:GetWidth() + 4
-	end
-end
+end -- DrawMods
 
-local empty = Font(window, 11, MUTED, "", "CENTER")
+local empty = Font(window, 11, BASE.MUTED, "", "CENTER")
 empty:SetPoint("TOP", window, "TOP", 0, -100)
-empty:SetWidth(WIDTH - 120)
+empty:SetWidth(WINDOW.WIDTH - 120)
 empty:SetText(SurvivorUI_T("No run kept yet. Finish one, fallen or won, and it shows here: the run tracker as it ended, its numbers, build, damage, crits and loot."))
 
 ------------------------------------------------------------------------------
@@ -2506,22 +2679,22 @@ empty:SetText(SurvivorUI_T("No run kept yet. Finish one, fallen or won, and it s
 
 local function Box(name)
 	local box = CreateFrame("Frame", nil, window)
-	box:SetWidth(BOX)
-	box:SetHeight(TOP)
-	box:SetBackdrop({ bgFile = FLAT, edgeFile = FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
+	box:SetWidth(WINDOW.BOX)
+	box:SetHeight(WINDOW.TOP)
+	box:SetBackdrop({ bgFile = BASE.FLAT, edgeFile = BASE.FLAT, edgeSize = 1, insets = { left = 1, right = 1, top = 1, bottom = 1 } })
 	box:SetBackdropColor(1, 1, 1, 0.03)
 	box:SetBackdropBorderColor(1, 1, 1, 0.1)
 	Themed("box", box)
 	if name then
-		box.title = Themed("text", Font(box, 11, GOLD))
+		box.title = Themed("text", Font(box, 11, BASE.GOLD))
 		box.title:SetPoint("TOPLEFT", box, "TOPLEFT", 7, -6)
 		box.title:SetText(name)
 	end
-	box.note = Font(box, 10, WHITE, nil, "RIGHT")
+	box.note = Font(box, 10, BASE.WHITE, nil, "RIGHT")
 	box.note:SetPoint("TOPRIGHT", box, "TOPRIGHT", -7, -7)
 	-- A line for a panel with nothing to show.
-	box.none = Font(box, 9, MUTED)
-	box.none:SetPoint("TOPLEFT", box, "TOPLEFT", 8, -TOP - 2)
+	box.none = Font(box, 9, BASE.MUTED)
+	box.none:SetPoint("TOPLEFT", box, "TOPLEFT", 8, -WINDOW.TOP - 2)
 	box.none:Hide()
 	box.rows = {}
 	box:Hide()
@@ -2542,7 +2715,7 @@ local function Nothing(box, text)
 	if text then
 		box.none:SetText(text)
 		box.none:Show()
-		return TOP + 18
+		return WINDOW.TOP + 18
 	end
 	box.none:Hide()
 	return 0
@@ -2554,68 +2727,68 @@ end
 -- timeline with a pip for every boss, each boss colored by where it stood
 -- and the second it fell, the guardians and the elites, the level.
 
-local STATE_COLORS = {
+TRACKER_STYLE.STATE_COLORS = {
 	due  = { 0.55, 0.55, 0.55 },
 	next = { 1.00, 1.00, 1.00 },
 	up   = { 1.00, 0.55, 0.25 },
 	dead = { 0.30, 0.85, 0.35 },
 }
-local DIM = { 0.55, 0.55, 0.58 }
-local ELITE_COLOR = { 0.35, 1.00, 0.20 }
-local BACKING = { 0.12, 0.12, 0.15 }
-local SPAWNED = { 0.30, 1.00, 0.40 }
-local AWAKE = { 1.00, 0.55, 0.15 }
+TRACKER_STYLE.DIM = { 0.55, 0.55, 0.58 }
+TRACKER_STYLE.ELITE_COLOR = { 0.35, 1.00, 0.20 }
+TRACKER_STYLE.BACKING = { 0.12, 0.12, 0.15 }
+TRACKER_STYLE.SPAWNED = { 0.30, 1.00, 0.40 }
+TRACKER_STYLE.AWAKE = { 1.00, 0.55, 0.15 }
 
 local tracker = Box()
-tracker.zone = Font(tracker, 12, GOLD)
+tracker.zone = Font(tracker, 12, BASE.GOLD)
 tracker.zone:SetHeight(14)
-tracker.state = Font(tracker, 9, WHITE, nil, "RIGHT")
-tracker.clock = Font(tracker, 18, WHITE, "THICKOUTLINE", "CENTER")
+tracker.state = Font(tracker, 9, BASE.WHITE, nil, "RIGHT")
+tracker.clock = Font(tracker, 18, BASE.WHITE, "THICKOUTLINE", "CENTER")
 -- Reborn campaign uses Rift progress rather than an expected finish time.
-tracker.riftTitle = Font(tracker, 9, WHITE)
-tracker.riftTitle:SetWidth(INNER)
-tracker.riftValue = Font(tracker, 9, GOLD, nil, "RIGHT")
+tracker.riftTitle = Font(tracker, 9, BASE.WHITE)
+tracker.riftTitle:SetWidth(WINDOW.INNER)
+tracker.riftValue = Font(tracker, 9, BASE.GOLD, nil, "RIGHT")
 -- The optional Rift boss has a separate purple health row in Reborn.
 tracker.riftBossTitle = Font(tracker, 9, { 0.72, 0.55, 0.88 })
 tracker.riftBossTitle:SetText(SurvivorUI_T("Rift boss"))
 tracker.riftBoss = CreateFrame("Frame", nil, tracker)
-tracker.riftBoss:SetWidth(INNER)
+tracker.riftBoss:SetWidth(WINDOW.INNER)
 tracker.riftBoss:SetHeight(13)
-tracker.riftBoss.back = Flat(tracker.riftBoss, "BACKGROUND", BACKING, 0.9)
+tracker.riftBoss.back = Flat(tracker.riftBoss, "BACKGROUND", TRACKER_STYLE.BACKING, 0.9)
 tracker.riftBoss.back:SetAllPoints(tracker.riftBoss)
 tracker.riftBoss.fill = Flat(tracker.riftBoss, "BORDER", { 0.62, 0.38, 0.82 }, 1)
 tracker.riftBoss.fill:SetPoint("TOPLEFT", tracker.riftBoss, "TOPLEFT", 0, 0)
 tracker.riftBoss.fill:SetHeight(13)
-tracker.riftBoss.name = Font(tracker.riftBoss, 9, WHITE)
+tracker.riftBoss.name = Font(tracker.riftBoss, 9, BASE.WHITE)
 tracker.riftBoss.name:SetPoint("LEFT", tracker.riftBoss, "LEFT", 2, 0)
-tracker.riftBoss.health = Font(tracker.riftBoss, 9, WHITE, nil, "RIGHT")
+tracker.riftBoss.health = Font(tracker.riftBoss, 9, BASE.WHITE, nil, "RIGHT")
 tracker.riftBoss.health:SetPoint("RIGHT", tracker.riftBoss, "RIGHT", -2, 0)
 tracker.riftBossTitle:Hide()
 tracker.riftBoss:Hide()
-tracker.timeline = Flat(tracker, "BORDER", BACKING, 0.9)
-tracker.timeline:SetWidth(INNER)
+tracker.timeline = Flat(tracker, "BORDER", TRACKER_STYLE.BACKING, 0.9)
+tracker.timeline:SetWidth(WINDOW.INNER)
 tracker.timeline:SetHeight(6)
 tracker.gone = Flat(tracker, "ARTWORK")
 tracker.gone:SetHeight(6)
-tracker.now = Flat(tracker, "OVERLAY", WHITE, 0.95)
+tracker.now = Flat(tracker, "OVERLAY", BASE.WHITE, 0.95)
 tracker.now:SetWidth(2)
 tracker.now:SetHeight(10)
-tracker.guardTitle = Font(tracker, 9, DIM)
+tracker.guardTitle = Font(tracker, 9, TRACKER_STYLE.DIM)
 tracker.guardTitle:SetText(SurvivorUI_T("Guardians"))
-tracker.guardNote = Font(tracker, 9, WHITE, nil, "RIGHT")
-tracker.eliteTitle = Font(tracker, 9, DIM)
+tracker.guardNote = Font(tracker, 9, BASE.WHITE, nil, "RIGHT")
+tracker.eliteTitle = Font(tracker, 9, TRACKER_STYLE.DIM)
 tracker.eliteTitle:SetText(SurvivorUI_T("Elites"))
-tracker.eliteNote = Font(tracker, 9, WHITE, nil, "RIGHT")
-tracker.level = Font(tracker, 9, WHITE, nil, "CENTER")
-tracker.xpBack = Flat(tracker, "BORDER", BACKING, 0.9)
-tracker.xpBack:SetWidth(INNER)
+tracker.eliteNote = Font(tracker, 9, BASE.WHITE, nil, "RIGHT")
+tracker.level = Font(tracker, 9, BASE.WHITE, nil, "CENTER")
+tracker.xpBack = Flat(tracker, "BORDER", TRACKER_STYLE.BACKING, 0.9)
+tracker.xpBack:SetWidth(WINDOW.INNER)
 tracker.xpBack:SetHeight(5)
 tracker.xpFill = Flat(tracker, "ARTWORK", { 0.58, 0.30, 0.85 }, 1)
 tracker.xpFill:SetHeight(5)
 tracker.ticks, tracker.segments, tracker.slots = {}, {}, {}
 -- The guardians' cells, for a count with each lair's time (Guardians.lua).
 tracker.guardCells = CreateFrame("Frame", nil, tracker)
-tracker.guardCells:SetWidth(INNER)
+tracker.guardCells:SetWidth(WINDOW.INNER)
 tracker.guardCells:SetHeight(12)
 tracker.guardBox = SurvivorUI_NewLairBox and SurvivorUI_NewLairBox(tracker)
 -- The run's tags on the zone's line (Tracker.lua's).
@@ -2640,12 +2813,12 @@ local function BossLine(index)
 	local line = tracker.rows[index]
 	if not line then
 		line = CreateFrame("Frame", nil, tracker)
-		line:SetWidth(INNER)
+		line:SetWidth(WINDOW.INNER)
 		line:SetHeight(13)
-		line.name = Font(line, 9, WHITE)
+		line.name = Font(line, 9, BASE.WHITE)
 		line.name:SetPoint("LEFT", line, "LEFT", 0, 0)
 		line.name:SetHeight(13)
-		line.time = Font(line, 9, WHITE, nil, "RIGHT")
+		line.time = Font(line, 9, BASE.WHITE, nil, "RIGHT")
 		line.time:SetPoint("RIGHT", line, "RIGHT", 0, 0)
 		tracker.rows[index] = line
 	end
@@ -2657,12 +2830,12 @@ local function Stretch(list, index, height)
 	if not piece then
 		piece = CreateFrame("Frame", nil, tracker)
 		piece:SetHeight(height)
-		piece.back = Flat(piece, "BACKGROUND", BACKING, 0.9)
+		piece.back = Flat(piece, "BACKGROUND", TRACKER_STYLE.BACKING, 0.9)
 		piece.back:SetAllPoints(piece)
 		piece.fill = Flat(piece, "BORDER")
 		piece.fill:SetPoint("TOPLEFT", piece, "TOPLEFT", 0, 0)
 		piece.fill:SetHeight(height)
-		piece.text = Font(piece, 8, WHITE, nil, "CENTER")
+		piece.text = Font(piece, 8, BASE.WHITE, nil, "CENTER")
 		piece.text:SetPoint("CENTER", piece, "CENTER", 0, 0)
 		list[index] = piece
 	end
@@ -2683,7 +2856,7 @@ local function DrawTracker(shot, result)
 	if result == "left" then
 		-- Left from the menu: the game passes through its fall on the way out,
 		-- so the tracker was kept "dead"; the run's result says it.
-		local edge = RESULTS.left.edge
+		local edge = BADGE.RESULTS.left.edge
 		table.insert(parts, string.format("|cff%02x%02x%02x",
 			math.floor(edge[1] * 255), math.floor(edge[2] * 255), math.floor(edge[3] * 255))..SurvivorUI_T("Left").."|r")
 	elseif shot.phase == "victory" then
@@ -2702,18 +2875,66 @@ local function DrawTracker(shot, result)
 	tracker.zone:SetText(shot.zone or "")
 	tracker.zone:SetTextColor(0.45, 0.90, 0.45)
 	tracker.zone:SetJustifyH("CENTER")
-	tracker.zone:SetWidth(INNER)
+	tracker.zone:SetWidth(WINDOW.INNER)
 	At(tracker.zone, tracker, x, y)
 	y = y - 15
 	local after, any = x, false
 	if tracker.tags then
-		after, any = SurvivorUI_TagRow(tracker.tags, tracker, shot.heroic, shot.endless, shot.affixes, x, -6, y - 1, nil, nil,
-			shot.hyper)
+		-- Reborn's named difficulty is zone.diff, not Heroic 6. Older
+		-- saved tracker shots did not retain diff; recover Mythic where the
+		-- Reborn Heroic field records its Mythic tier.
+		local diff = shot.diff
+		if not diff and shot.reborn and tonumber(shot.heroic) == 6 then
+			diff = "Mythic"
+		end
+		after, any = SurvivorUI_TagRow(tracker.tags, tracker, shot.heroic, shot.endless, shot.affixes, x, -6, y - 1, true, nil,
+			shot.hyper, diff)
 	end
+	-- Center the difficulty, affixes and result/lives as one combined group.
+	-- The live Tracker can center tags on their own; history keeps its own
+	-- fixed presentation, so include the result text in the same measurement.
 	tracker.state:SetText(table.concat(parts, "  "))
 	tracker.state:SetJustifyH("LEFT")
 	tracker.state:ClearAllPoints()
-	tracker.state:SetPoint("TOPLEFT", tracker, "TOPLEFT", after > x and after + 1 or x, y - 3)
+	local group, width = {}, 0
+	if tracker.tags then
+		local tags = tracker.tags
+		if tags.difficulty and tags.difficulty:IsShown() then
+			table.insert(group, tags.difficulty)
+		end
+		if tags.hyper and tags.hyper:IsShown() then
+			table.insert(group, tags.hyper)
+		end
+		if tags.endless and tags.endless:IsShown() then
+			table.insert(group, tags.endless)
+		end
+		for index = 1, table.getn(tags.affixes or {}) do
+			local tag = tags.affixes[index]
+			if tag and tag:IsShown() then
+				table.insert(group, tag)
+			end
+		end
+	end
+	for index = 1, table.getn(group) do
+		width = width + group[index]:GetWidth()
+	end
+	if table.getn(group) > 1 then
+		width = width + (table.getn(group) - 1) * 3
+	end
+	local stateWidth = tracker.state:GetStringWidth()
+	if stateWidth > 0 then
+		width = width + (width > 0 and 4 or 0) + stateWidth
+	end
+	local groupX = x + math.floor((WINDOW.INNER - width) / 2 + 0.5)
+	for index = 1, table.getn(group) do
+		local tag = group[index]
+		tag:ClearAllPoints()
+		tag:SetPoint("TOPLEFT", tracker, "TOPLEFT", groupX, y - 1)
+		groupX = groupX + tag:GetWidth() + 3
+	end
+	if stateWidth > 0 then
+		tracker.state:SetPoint("TOPLEFT", tracker, "TOPLEFT", groupX + (table.getn(group) > 0 and 1 or 0), y - 3)
+	end
 	if any or table.getn(parts) > 0 then
 		y = y - 17
 	end
@@ -2742,8 +2963,15 @@ local function DrawTracker(shot, result)
 		tracker.riftTitle:Hide()
 		tracker.riftValue:Hide()
 	end
-	-- Room over the timeline for its pips/countdown area.
-	y = y - 12
+	-- The timeline's 6-pixel bar is followed by 7 pixels before the boss rows.
+	-- The Rift title is placed 2 pixels below its row origin and the row
+	-- advances 15 pixels; 6 more pixels here gives the same 7-pixel clear gap.
+	-- Keep this Reborn spacing whether or not the Next boss row is shown.
+	if shot.reborn then
+		y = y - 6
+	else
+		y = y - 12
+	end
 
 	-- The timeline: green up to the end (purple in endless mode), a white cap
 	-- where a fallen run stopped, a pip for every boss, as in the tracker;
@@ -2755,7 +2983,7 @@ local function DrawTracker(shot, result)
 	elseif shot.reborn and shot.endless then
 		gone = 1
 	end
-	tracker.gone:SetWidth(math.max(1, INNER * gone))
+	tracker.gone:SetWidth(math.max(1, WINDOW.INNER * gone))
 	if shot.endless then
 		tracker.gone:SetVertexColor(0.70, 0.40, 1.00, 1)
 	else
@@ -2766,7 +2994,7 @@ local function DrawTracker(shot, result)
 		tracker.now:Hide()
 	else
 		tracker.now:ClearAllPoints()
-		tracker.now:SetPoint("CENTER", tracker, "TOPLEFT", x + INNER * gone, y - 3)
+		tracker.now:SetPoint("CENTER", tracker, "TOPLEFT", x + WINDOW.INNER * gone, y - 3)
 		tracker.now:Show()
 	end
 	local bosses = shot.bosses or {}
@@ -2787,14 +3015,14 @@ local function DrawTracker(shot, result)
 		for index = 1, total do
 			local boss = bosses[index]
 			local at = Num(boss.at)
-			local spot = length > 0 and INNER * math.min(1, at / length) or INNER
+			local spot = length > 0 and WINDOW.INNER * math.min(1, at / length) or WINDOW.INNER
 			local tick = Tick(index)
 			local isNext = index == nextIndex
 			SurvivorUI_PaintPip(tick, isNext and "next" or State(boss), boss.final)
 			tick:ClearAllPoints()
 			tick:SetPoint("CENTER", tracker, "TOPLEFT", x + spot, y - 3)
 			tick:Show()
-			SurvivorUI_PipCountdown(tick, isNext and at > seconds and Clock(at - seconds) or nil, spot, INNER)
+			SurvivorUI_PipCountdown(tick, isNext and at > seconds and Clock(at - seconds) or nil, spot, WINDOW.INNER)
 		end
 		HideAll(tracker.ticks, total + 1)
 	else
@@ -2812,21 +3040,21 @@ local function DrawTracker(shot, result)
 		local color, timeColor, timeText
 		local state = State(boss)
 		if state == "dead" then
-			color = STATE_COLORS.dead
+			color = TRACKER_STYLE.STATE_COLORS.dead
 			timeColor = color
 			timeText = shot.reborn and SurvivorUI_T("Defeated")
 				or (boss.fell and ("|cff8a8a8a"..Clock(at).."  /|r  "..Clock(boss.fell)) or Clock(at))
 		elseif state == "up" then
-			color, timeColor = STATE_COLORS.up, WHITE
+			color, timeColor = TRACKER_STYLE.STATE_COLORS.up, BASE.WHITE
 			local health = boss.hp and ("|cffff8c40"..math.floor(boss.hp * 100 + 0.5).."%|r   ") or ""
 			timeText = health..(shot.reborn and SurvivorUI_T("Alive") or Clock(at))
 		elseif index == nextIndex then
-			color = STATE_COLORS.next
+			color = TRACKER_STYLE.STATE_COLORS.next
 			timeColor = color
 			timeText = shot.reborn and ("|cffffd24d"..SurvivorUI_T("Next").."|r")
 				or ((at > seconds and ("|cffffd24d"..SurvivorUI_TF("in {1}", Clock(at - seconds)).."|r   ") or "")..Clock(at))
 		else
-			color = STATE_COLORS.due
+			color = TRACKER_STYLE.STATE_COLORS.due
 			timeColor = color
 			timeText = shot.reborn and "" or Clock(at)
 		end
@@ -2834,7 +3062,7 @@ local function DrawTracker(shot, result)
 		line.name:SetTextColor(color[1], color[2], color[3])
 		line.time:SetText(timeText)
 		line.time:SetTextColor(timeColor[1], timeColor[2], timeColor[3])
-		line.name:SetWidth(INNER - line.time:GetStringWidth() - 8)
+		line.name:SetWidth(WINDOW.INNER - line.time:GetStringWidth() - 8)
 		At(line, tracker, x, y)
 		y = y - 13
 	end
@@ -2850,7 +3078,7 @@ local function DrawTracker(shot, result)
 		line.name:SetTextColor(1, 1, 1)
 		line.time:SetText("|cffffd24d"..SurvivorUI_TF("in {1}", Clock(shot.nextBoss.left)).."|r")
 		line.time:SetTextColor(1, 1, 1)
-		line.name:SetWidth(INNER - line.time:GetStringWidth() - 8)
+		line.name:SetWidth(WINDOW.INNER - line.time:GetStringWidth() - 8)
 		At(line, tracker, x, y)
 	end
 	y = y - 13
@@ -2861,7 +3089,7 @@ local function DrawTracker(shot, result)
 		line.name:SetTextColor(0.82, 0.50, 1.00)
 		line.time:SetText(shot.endlessSlain)
 		line.time:SetTextColor(1, 1, 1)
-		line.name:SetWidth(INNER - line.time:GetStringWidth() - 8)
+		line.name:SetWidth(WINDOW.INNER - line.time:GetStringWidth() - 8)
 		At(line, tracker, x, y)
 		y = y - 13
 	end
@@ -2875,12 +3103,12 @@ local function DrawTracker(shot, result)
 		tracker.riftBoss.name:SetText(riftBoss.name or SurvivorUI_T("Rift boss"))
 		if riftBoss.defeated then
 			tracker.riftBoss.fill:Hide()
-			tracker.riftBoss.name:SetTextColor(STATE_COLORS.dead[1], STATE_COLORS.dead[2], STATE_COLORS.dead[3])
+			tracker.riftBoss.name:SetTextColor(TRACKER_STYLE.STATE_COLORS.dead[1], TRACKER_STYLE.STATE_COLORS.dead[2], TRACKER_STYLE.STATE_COLORS.dead[3])
 			tracker.riftBoss.health:SetText(SurvivorUI_T("Defeated"))
-			tracker.riftBoss.health:SetTextColor(STATE_COLORS.dead[1], STATE_COLORS.dead[2], STATE_COLORS.dead[3])
+			tracker.riftBoss.health:SetTextColor(TRACKER_STYLE.STATE_COLORS.dead[1], TRACKER_STYLE.STATE_COLORS.dead[2], TRACKER_STYLE.STATE_COLORS.dead[3])
 		else
 			local share = math.max(0, math.min(1, Num(riftBoss.hp)))
-			tracker.riftBoss.fill:SetWidth(math.max(1, INNER * share))
+			tracker.riftBoss.fill:SetWidth(math.max(1, WINDOW.INNER * share))
 			tracker.riftBoss.fill:Show()
 			tracker.riftBoss.name:SetTextColor(1, 1, 1)
 			tracker.riftBoss.health:SetText(math.floor(share * 100 + 0.5).."%")
@@ -2906,7 +3134,7 @@ local function DrawTracker(shot, result)
 		tracker.guardNote:SetPoint("TOPRIGHT", tracker, "TOPRIGHT", -6, y - 6)
 		tracker.guardNote:Show()
 		if style then
-			local color = Num(guard.awake) > 0 and AWAKE or (Num(guard.alive) > 0 and SPAWNED or DIM)
+			local color = Num(guard.awake) > 0 and TRACKER_STYLE.AWAKE or (Num(guard.alive) > 0 and TRACKER_STYLE.SPAWNED or TRACKER_STYLE.DIM)
 			local next = style == "count" and guard.next
 				and "|cff8c8c94  · "..SurvivorUI_TF("next {1}", "|cffff4738"..guard.next.."|cff8c8c94").."|r" or ""
 			tracker.guardNote:SetText(SurvivorUI_TF("{1} / {2} alive", Num(guard.alive), table.getn(guard.lairs or {}))..next)
@@ -2920,7 +3148,7 @@ local function DrawTracker(shot, result)
 			-- With the row, a box round the count and it (Guardians.lua).
 			if tracker.guardBox then
 				if style == "row" then
-					SurvivorUI_PlaceLairBox(tracker.guardBox, tracker, x - 4, y - 6 + 3, INNER + 8, 12 + 12 + 6)
+					SurvivorUI_PlaceLairBox(tracker.guardBox, tracker, x - 4, y - 6 + 3, WINDOW.INNER + 8, 12 + 12 + 6)
 				else
 					SurvivorUI_PlaceLairBox(tracker.guardBox)
 				end
@@ -2928,7 +3156,7 @@ local function DrawTracker(shot, result)
 			At(tracker.guardCells, tracker, x, y - 6)
 			y = y - 6 - 12 - (style == "row" and 12 + 3 or 0)
 		else
-			local goal = guard.goalColor or DIM
+			local goal = guard.goalColor or TRACKER_STYLE.DIM
 			tracker.guardNote:SetText(SurvivorUI_T(guard.goal or ""))
 			tracker.guardNote:SetTextColor(goal[1], goal[2], goal[3])
 			y = y - 6 - 12
@@ -2936,7 +3164,7 @@ local function DrawTracker(shot, result)
 				SurvivorUI_PlaceLairBox(tracker.guardBox)
 			end
 			local lairCount = table.getn(lairs)
-			local each = (INNER - 3 * (lairCount - 1)) / math.max(lairCount, 1)
+			local each = (WINDOW.INNER - 3 * (lairCount - 1)) / math.max(lairCount, 1)
 			-- As thick as the tracker's bar was (9 before v3.0.37).
 			local thick = Num(guard.height) > 0 and Num(guard.height) or 9
 			for index = 1, lairCount do
@@ -2945,7 +3173,7 @@ local function DrawTracker(shot, result)
 				piece:SetWidth(each)
 				piece:SetHeight(thick)
 				piece.fill:SetHeight(thick)
-				local color = lair.color or SPAWNED
+				local color = lair.color or TRACKER_STYLE.SPAWNED
 				piece.fill:SetWidth(math.max(1, each * Num(lair.share)))
 				piece.fill:SetVertexColor(color[1], color[2], color[3], 0.9)
 				-- Its words in the middle (a run kept before v3.0.56 may hold
@@ -2965,9 +3193,9 @@ local function DrawTracker(shot, result)
 	HideAll(tracker.segments, table.getn(lairs) + 1)
 	if SurvivorUI_LairCells then
 		if style == "line" then
-			SurvivorUI_LairCells(tracker.guardCells, cells, "line", tracker.guardTitle:GetStringWidth() + 8, INNER, 0)
+			SurvivorUI_LairCells(tracker.guardCells, cells, "line", tracker.guardTitle:GetStringWidth() + 8, WINDOW.INNER, 0)
 		else
-			SurvivorUI_LairCells(tracker.guardCells, cells, "row", 0, INNER, -12)
+			SurvivorUI_LairCells(tracker.guardCells, cells, "row", 0, WINDOW.INNER, -12)
 		end
 	end
 
@@ -2997,14 +3225,14 @@ local function DrawTracker(shot, result)
 		y = y - 6 - 12
 		if not shot.reborn then
 			-- Original keeps its individual elite health bars unchanged.
-			local each = (INNER - 2 * (slots - 1)) / math.max(slots, 1)
+			local each = (WINDOW.INNER - 2 * (slots - 1)) / math.max(slots, 1)
 			for index = 1, slots do
 				local piece = Stretch(tracker.slots, index, 7)
 				piece:SetWidth(each)
 				local share = elites.shares and elites.shares[index]
 				if share then
 					piece.fill:SetWidth(math.max(1, each * share))
-					piece.fill:SetVertexColor(ELITE_COLOR[1], ELITE_COLOR[2], ELITE_COLOR[3], share < 1 and 0.9 or 0.35)
+					piece.fill:SetVertexColor(TRACKER_STYLE.ELITE_COLOR[1], TRACKER_STYLE.ELITE_COLOR[2], TRACKER_STYLE.ELITE_COLOR[3], share < 1 and 0.9 or 0.35)
 					piece.fill:Show()
 				else
 					piece.fill:Hide()
@@ -3031,7 +3259,7 @@ local function DrawTracker(shot, result)
 		tracker.level:Show()
 		y = y - 6 - 13
 		At(tracker.xpBack, tracker, x, y)
-		tracker.xpFill:SetWidth(math.max(1, INNER * math.min(1, Num(shot.xp))))
+		tracker.xpFill:SetWidth(math.max(1, WINDOW.INNER * math.min(1, Num(shot.xp))))
 		At(tracker.xpFill, tracker, x, y)
 		y = y - 6
 	else
@@ -3052,8 +3280,8 @@ local function RunRow(index)
 	local row = runBox.rows[index]
 	if not row then
 		row = CreateFrame("Frame", nil, runBox)
-		row:SetWidth(INNER)
-		row:SetHeight(ROW)
+		row:SetWidth(WINDOW.INNER)
+		row:SetHeight(WINDOW.ROW)
 		row.wash = Flat(row, "BACKGROUND")
 		row.wash:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
 		row.wash:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 1)
@@ -3061,17 +3289,17 @@ local function RunRow(index)
 		row.rule:SetHeight(1)
 		row.rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
 		row.rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
-		row.label = Font(row, 10, WHITE)
+		row.label = Font(row, 10, BASE.WHITE)
 		row.label:SetPoint("LEFT", row, "LEFT", 5, 0)
-		row.label:SetWidth(INNER - 66)
+		row.label:SetWidth(WINDOW.INNER - 66)
 		row.label:SetHeight(11)
-		row.value = Font(row, 11, WHITE, nil, "RIGHT")
+		row.value = Font(row, 11, BASE.WHITE, nil, "RIGHT")
 		row.value:SetPoint("RIGHT", row, "RIGHT", -5, 0)
 		-- In an endless run's end: what the endless part added.
 		row.more = Font(row, 8, { 0.62, 0.62, 0.66 }, nil, "RIGHT")
 		row.more:SetPoint("RIGHT", row.value, "LEFT", -6, -1)
 		-- A personal best: "NEW BEST" in gold after its name.
-		row.best = Font(row, 7, GOLD)
+		row.best = Font(row, 7, BASE.GOLD)
 		row.best:SetText(SurvivorUI_T("NEW BEST"))
 		row.best:Hide()
 		row:EnableMouse(true)
@@ -3102,7 +3330,7 @@ local function DrawRun(run, base)
 		local tip = { (dealtTip and dealtTip[1]) or { l = "Damage dealt", lc = { 1, 0.76, 0.08 } } }
 		table.insert(tip, { l = "Damage with overkill", r = Short(run.dealt), lc = red, rc = red })
 		table.insert(tip, { l = "As the game's end of the run shows it. "..Short(Num(run.dealt) - Dealt(run))
-			.." of it is overkill: blows past what each enemy had left.", lc = MUTED })
+			.." of it is overkill: blows past what each enemy had left.", lc = BASE.MUTED })
 		table.insert(tip, { l = " " })
 		for index = 2, table.getn(dealtTip or {}) do
 			table.insert(tip, dealtTip[index])
@@ -3193,18 +3421,18 @@ local function DrawRun(run, base)
 		row.value:SetTextColor(color[1], color[2], color[3])
 		row.wash:SetVertexColor(color[1], color[2], color[3], 0.07)
 		if line[5] and best[line[5]] then
-			row.rule:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.85)
+			row.rule:SetVertexColor(BASE.GOLD[1], BASE.GOLD[2], BASE.GOLD[3], 0.85)
 			row.best:ClearAllPoints()
-			row.best:SetPoint("LEFT", row.label, "LEFT", math.min(row.label:GetStringWidth(), INNER - 66) + 6, 0)
+			row.best:SetPoint("LEFT", row.label, "LEFT", math.min(row.label:GetStringWidth(), WINDOW.INNER - 66) + 6, 0)
 			row.best:Show()
 		else
 			row.rule:SetVertexColor(color[1], color[2], color[3], 0.28)
 			row.best:Hide()
 		end
-		At(row, runBox, 6, -TOP - (index - 1) * ROW)
+		At(row, runBox, 6, -WINDOW.TOP - (index - 1) * WINDOW.ROW)
 	end
 	HideRows(runBox, table.getn(lines) + 1)
-	return TOP + table.getn(lines) * ROW + 6
+	return WINDOW.TOP + table.getn(lines) * WINDOW.ROW + 6
 end
 
 ------------------------------------------------------------------------------
@@ -3215,18 +3443,22 @@ end
 -- it the jewelry, each slot filled with its piece's quality color and what
 -- the piece gives, in short.
 
-local HEAD = 13                   -- the columns' names, under the title
-local BUILD_TOP = 21 + HEAD       -- the first spell
-local GEAR_TOP = BUILD_TOP + (SLOTS + 1) * ROW + 6
-local GEAR_ROW = 17
-local COLUMN_WIDTH = { rank = 24, cd = 30, range = 34 }
-local EMPTY = { 0.45, 0.45, 0.45 }
+-- The embedded panel keeps the live Build List's fixed row count, even for
+-- older run snapshots that did not record passive traits.
+local BUILD_PASSIVE_ROWS = (SurvivorUI_IsReborn and SurvivorUI_IsReborn()) and 1 or 2
+
+local BUILD_LAYOUT = { HEAD = 13                   } -- the columns' names, under the title
+BUILD_LAYOUT.BUILD_TOP = 21 + BUILD_LAYOUT.HEAD       -- the first spell
+BUILD_LAYOUT.GEAR_TOP = BUILD_LAYOUT.BUILD_TOP + (WINDOW.SLOTS + 1) * WINDOW.ROW + 6
+BUILD_LAYOUT.GEAR_ROW = 17
+BUILD_LAYOUT.COLUMN_WIDTH = { rank = 24, cd = 30, range = 34 }
+BUILD_LAYOUT.EMPTY = { 0.45, 0.45, 0.45 }
 
 local buildBox = Box(SurvivorUI_T("Build"))
 buildBox.head = CreateFrame("Frame", nil, buildBox)
 buildBox.head:SetPoint("TOPLEFT", buildBox, "TOPLEFT", 6, -21)
-buildBox.head:SetWidth(INNER)
-buildBox.head:SetHeight(HEAD)
+buildBox.head:SetWidth(WINDOW.INNER)
+buildBox.head:SetHeight(BUILD_LAYOUT.HEAD)
 buildBox.labels = {}
 for _, key in pairs({ "range", "cd", "rank" }) do
 	local label = Font(buildBox.head, 8, { 0.62, 0.62, 0.66 }, nil, "CENTER")
@@ -3239,23 +3471,23 @@ buildBox.over:SetAllPoints(buildBox)
 buildBox.over:SetFrameLevel(buildBox:GetFrameLevel() + 6)
 buildBox.dividers = {}
 for _, key in pairs({ "range", "cd", "rank" }) do
-	local line = Flat(buildBox.over, "OVERLAY", WHITE, 0.14)
+	local line = Flat(buildBox.over, "OVERLAY", BASE.WHITE, 0.14)
 	line:SetWidth(1)
-	line:SetHeight(HEAD + (SLOTS + 1) * ROW - 1)
+	line:SetHeight(BUILD_LAYOUT.HEAD + (WINDOW.SLOTS + 1) * WINDOW.ROW - 1)
 	buildBox.dividers[key] = line
 end
-buildBox.gearTitle = Themed("text", Font(buildBox, 9, GOLD))
-buildBox.gearTitle:SetPoint("TOPLEFT", buildBox, "TOPLEFT", 7, -GEAR_TOP)
+buildBox.gearTitle = Themed("text", Font(buildBox, 9, BASE.GOLD))
+buildBox.gearTitle:SetPoint("TOPLEFT", buildBox, "TOPLEFT", 7, -BUILD_LAYOUT.GEAR_TOP)
 buildBox.gearTitle:SetText(SurvivorUI_T("Jewelry"))
 buildBox.gear = {}
 -- The armor and the weapons under it, an icon a piece, and the set they make.
-buildBox.armorTitle = Themed("text", Font(buildBox, 9, GOLD))
+buildBox.armorTitle = Themed("text", Font(buildBox, 9, BASE.GOLD))
 buildBox.armorTitle:SetText(SurvivorUI_T("Gear"))
-buildBox.armorSet = Font(buildBox, 9, WHITE)
+buildBox.armorSet = Font(buildBox, 9, BASE.WHITE)
 buildBox.armorSet:SetPoint("LEFT", buildBox.armorTitle, "RIGHT", 6, 0)
 buildBox.armor = {}
 -- A text's whole width, measured where no width cuts it.
-buildBox.measure = Font(buildBox, 9, WHITE)
+buildBox.measure = Font(buildBox, 9, BASE.WHITE)
 buildBox.measure:Hide()
 
 -- The columns shown, laid out from the right edge: { [key] = { right, width,
@@ -3270,11 +3502,11 @@ local function BuildColumns(showRange, showCooldown)
 	end
 	local right = 2
 	for index = 1, table.getn(order) do
-		local width = COLUMN_WIDTH[order[index]]
+		local width = BUILD_LAYOUT.COLUMN_WIDTH[order[index]]
 		columns[order[index]] = { right = right, width = width, divider = right + width + 1 }
 		right = right + width + 3
 	end
-	return columns, INNER - right - ROW - 1
+	return columns, WINDOW.INNER - right - WINDOW.ROW - 1
 end
 
 local function PlaceColumn(text, column)
@@ -3292,8 +3524,8 @@ local function SpellRow(index)
 	local row = buildBox.rows[index]
 	if not row then
 		row = CreateFrame("Frame", nil, buildBox)
-		row:SetWidth(INNER)
-		row:SetHeight(ROW)
+		row:SetWidth(WINDOW.INNER)
+		row:SetHeight(WINDOW.ROW)
 		-- A dark base under the color, drawn by the panel under the row.
 		row.base = Flat(buildBox, "ARTWORK", { 0.05, 0.05, 0.07 }, 0.92)
 		row.base:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
@@ -3307,16 +3539,16 @@ local function SpellRow(index)
 		row.rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
 		row.edges = Edges(row)
 		row.icon = row:CreateTexture(nil, "ARTWORK")
-		row.icon:SetWidth(ROW - 4)
-		row.icon:SetHeight(ROW - 4)
+		row.icon:SetWidth(WINDOW.ROW - 4)
+		row.icon:SetHeight(WINDOW.ROW - 4)
 		row.icon:SetPoint("LEFT", row, "LEFT", 2, 0)
 		row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-		row.name = Font(row, 9, WHITE)
-		row.name:SetPoint("LEFT", row, "LEFT", ROW + 2, 0)
+		row.name = Font(row, 9, BASE.WHITE)
+		row.name:SetPoint("LEFT", row, "LEFT", WINDOW.ROW + 2, 0)
 		row.name:SetHeight(12)
-		row.range = Font(row, 8, WHITE, nil, "CENTER")
-		row.cd = Font(row, 8, WHITE, nil, "CENTER")
-		row.rank = Font(row, 10, WHITE, nil, "CENTER")
+		row.range = Font(row, 8, BASE.WHITE, nil, "CENTER")
+		row.cd = Font(row, 8, BASE.WHITE, nil, "CENTER")
+		row.rank = Font(row, 10, BASE.WHITE, nil, "CENTER")
 		CardRow(row, 2)
 		buildBox.rows[index] = row
 	end
@@ -3327,8 +3559,8 @@ end
 local function Bold(row, bold)
 	if row.bold ~= bold then
 		row.bold = bold
-		row.name:SetFont(SurvivorUI_FONT, 9 + FONT_BUMP + (bold and 1 or 0), "OUTLINE")
-		row.rank:SetFont(SurvivorUI_FONT, 10 + FONT_BUMP + (bold and 1 or 0), "OUTLINE")
+		row.name:SetFont(SurvivorUI_FONT, 9 + BASE.FONT_BUMP + (bold and 1 or 0), "OUTLINE")
+		row.rank:SetFont(SurvivorUI_FONT, 10 + BASE.FONT_BUMP + (bold and 1 or 0), "OUTLINE")
 	end
 end
 
@@ -3355,23 +3587,137 @@ local function PaintSpell(row, color, filled, alpha)
 	row.rule:SetVertexColor(color[1], color[2], color[3], 0.28 * alpha)
 end
 
+-- Render the Reborn Jewelry Collection's recorded observations in a run's
+-- tooltip. The saved copy belongs to this run, not the live account-wide book.
+function RunReborn.GearTip(line)
+	local observed = line.observed
+	local stats = observed and observed.stats or {}
+	local rarityNames = { "Common", "Uncommon", "Rare", "Epic", "Legendary" }
+	local rarityColors = {
+		{ 1, 1, 1 }, { 0.12, 1, 0 }, { 0, 0.44, 0.87 },
+		{ 0.64, 0.21, 0.93 }, { 1, 0.5, 0 },
+	}
+	local function Number(value)
+		if value == math.floor(value) then return tostring(value) end
+		return string.format("%.1f", value)
+	end
+	local function Range(low, high)
+		low, high = tonumber(low) or 0, tonumber(high) or 0
+		if low == high then return Number(low) end
+		return Number(low).."-"..Number(high)
+	end
+	local function Values(pattern, seen)
+		local index = 0
+		return string.gsub(pattern or "", "#", function()
+			index = index + 1
+			local value = seen and seen.values and seen.values[index]
+			if value then return Range(value.min, value.max) end
+			return Range(seen and seen.min, seen and seen.max)
+		end)
+	end
+
+	local color = line.color or BASE.WHITE
+	Aside(line, 2)
+	GameTooltip:SetText(line.itemName or "?", color[1], color[2], color[3])
+	if not observed or table.getn(stats) == 0 then
+		if line.itemText and line.itemText ~= "" then
+			GameTooltip:AddLine(line.itemText, 1, 1, 1, true)
+		end
+		GameTooltip:Show()
+		return
+	end
+
+	GameTooltip:AddLine(
+		SurvivorUI_TF(
+			observed.found == 1 and "Found {1} time, the values seen:"
+				or "Found {1} times, the values seen:",
+			observed.found or 1
+		),
+		0.7, 0.7, 0.7
+	)
+	local isJewelryTiered = observed.slot == "Ring" or observed.slot == "Trinket"
+	for index = 1, table.getn(stats) do
+		local stat = stats[index]
+		if isJewelryTiered then
+			GameTooltip:AddLine("  "..Values(stat.pattern, stat), 0.3, 1, 0.4, 1)
+		else
+			local remaining = stat.pattern or ""
+			local valueIndex = 0
+			while remaining ~= "" do
+				local separator = string.find(remaining, "·", 1, true)
+				local part
+				if separator then
+					part = string.sub(remaining, 1, separator - 1)
+					remaining = string.sub(remaining, separator + string.len("·"))
+				else
+					part, remaining = remaining, ""
+				end
+				part = string.gsub(part, "#", function()
+					valueIndex = valueIndex + 1
+					local value = stat.values and stat.values[valueIndex]
+					if value then return Range(value.min, value.max) end
+					return Range(stat.min, stat.max)
+				end)
+				part = string.gsub(part, "^%s+", "")
+				part = string.gsub(part, "%s+$", "")
+				if part ~= "" then GameTooltip:AddLine("  "..part, 0.3, 1, 0.4, 1) end
+			end
+		end
+	end
+
+	if isJewelryTiered then
+		local hasAnyRarity = false
+		for rarity = 1, 5 do
+			local hasValues = false
+			for index = 1, table.getn(stats) do
+				if stats[index].ranks and stats[index].ranks[rarity] then
+					hasValues = true
+					break
+				end
+			end
+			if hasValues then hasAnyRarity = true end
+		end
+		if hasAnyRarity then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(SurvivorUI_T("Observed values by rarity:"), 0.7, 0.7, 0.7)
+			for rarity = 1, 5 do
+				local first = true
+				local c = rarityColors[rarity]
+				for index = 1, table.getn(stats) do
+					local stat = stats[index]
+					local seen = stat.ranks and stat.ranks[rarity]
+					if seen then
+						GameTooltip:AddDoubleLine(
+							first and SurvivorUI_T(rarityNames[rarity]) or "",
+							"  "..Values(stat.pattern, seen),
+							c[1], c[2], c[3], 0.3, 1, 0.4
+						)
+						first = false
+					end
+				end
+			end
+		end
+	end
+	GameTooltip:Show()
+end
+
 local function GearLine(index)
 	local line = buildBox.gear[index]
 	if not line then
 		line = CreateFrame("Frame", nil, buildBox)
-		line:SetWidth(INNER)
-		line:SetHeight(GEAR_ROW - 1)
+		line:SetWidth(WINDOW.INNER)
+		line:SetHeight(BUILD_LAYOUT.GEAR_ROW - 1)
 		line.wash = Flat(line, "BACKGROUND")
 		line.wash:SetAllPoints(line)
 		line.edges = Edges(line, "BORDER")
 		line.icon = line:CreateTexture(nil, "ARTWORK")
-		line.icon:SetWidth(GEAR_ROW - 5)
-		line.icon:SetHeight(GEAR_ROW - 5)
+		line.icon:SetWidth(BUILD_LAYOUT.GEAR_ROW - 5)
+		line.icon:SetHeight(BUILD_LAYOUT.GEAR_ROW - 5)
 		line.icon:SetPoint("LEFT", line, "LEFT", 2, 0)
 		line.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-		line.label = Font(line, 9, WHITE)
-		line.label:SetPoint("LEFT", line, "LEFT", GEAR_ROW, 0)
-		line.tags = Font(line, 9, WHITE, nil, "RIGHT")
+		line.label = Font(line, 9, BASE.WHITE)
+		line.label:SetPoint("LEFT", line, "LEFT", BUILD_LAYOUT.GEAR_ROW, 0)
+		line.tags = Font(line, 9, BASE.WHITE, nil, "RIGHT")
 		line.tags:SetPoint("RIGHT", line, "RIGHT", -4, 0)
 		-- Its piece's tooltip, from the link kept.
 		line:EnableMouse(true)
@@ -3379,12 +3725,14 @@ local function GearLine(index)
 			if ShowKept(this, this.tip, 2) then
 				return
 			end
-			if this.item then
+			if this.reborn then
+				RunReborn.GearTip(this)
+			elseif this.item then
 				Aside(this, 2)
 				GameTooltip:SetHyperlink(this.item)
 				GameTooltip:Show()
 			elseif this.itemName then
-				local color = this.color or WHITE
+				local color = this.color or BASE.WHITE
 				Aside(this, 2)
 				GameTooltip:SetText(this.itemName, color[1], color[2], color[3])
 				if this.itemText and this.itemText ~= "" then
@@ -3405,7 +3753,7 @@ local gearDraw = {}
 
 -- A text's whole width, however wide its string is let be.
 function gearDraw.Measure(text, size)
-	buildBox.measure:SetFont(SurvivorUI_FONT, size + FONT_BUMP, "OUTLINE")
+	buildBox.measure:SetFont(SurvivorUI_FONT, size + BASE.FONT_BUMP, "OUTLINE")
 	buildBox.measure:SetText(text)
 	return buildBox.measure:GetStringWidth()
 end
@@ -3414,7 +3762,7 @@ end
 -- it would run into the name (a legendary amulet gives much); a long name cut
 -- to leave the bonuses some room (the tooltip has it whole).
 function gearDraw.FitLine(line, name, text)
-	local room = INNER - GEAR_ROW - 4
+	local room = WINDOW.INNER - BUILD_LAYOUT.GEAR_ROW - 4
 	local tagsWide = math.min(gearDraw.Measure(text, 7), room * 0.45)
 	local nameWide = math.min(gearDraw.Measure(name, 9), room - tagsWide - 8)
 	line.label:SetText(name)
@@ -3425,7 +3773,7 @@ function gearDraw.FitLine(line, name, text)
 	while size > 6 and gearDraw.Measure(text, size) > left do
 		size = size - 1
 	end
-	line.tags:SetFont(SurvivorUI_FONT, size + FONT_BUMP, "OUTLINE")
+	line.tags:SetFont(SurvivorUI_FONT, size + BASE.FONT_BUMP, "OUTLINE")
 	line.tags:SetWidth(math.min(gearDraw.Measure(text, size), left) + 2)
 end
 
@@ -3452,7 +3800,7 @@ function gearDraw.ArmorIcon(index)
 			if this.item then
 				GameTooltip:SetHyperlink(this.item)
 			else
-				local color = this.color or WHITE
+				local color = this.color or BASE.WHITE
 				GameTooltip:SetText(this.itemName or "", color[1], color[2], color[3])
 			end
 			GameTooltip:Show()
@@ -3523,21 +3871,21 @@ function gearDraw.DrawArmor(run, top)
 	buildBox.armorSet:SetTextColor(0.85, 0.85, 0.88)
 	buildBox.armorSet:Show()
 	-- As large as the row lets them be; the weapons a little apart.
-	local size = math.min(gearDraw.ICON, math.floor((INNER - 4) / count) - 2)
-	local apart = count * (size + 2) + 4 <= INNER and 4 or 0
+	local size = math.min(gearDraw.ICON, math.floor((WINDOW.INNER - 4) / count) - 2)
+	local apart = count * (size + 2) + 4 <= WINDOW.INNER and 4 or 0
 	local x = 0
 	for index = 1, count do
 		local piece = armor[index]
 		local icon = gearDraw.ArmorIcon(index)
 		icon:SetWidth(size)
 		icon:SetHeight(size)
-		local color = piece.color or WHITE
+		local color = piece.color or BASE.WHITE
 		local before = armor[index - 1]
 		if (piece.slot or 0) >= 16 and before and (before.slot or 0) < 16 then
 			x = x + apart
 		end
 		icon.item, icon.itemName, icon.tip, icon.color = piece.item, piece.name, piece.tip, color
-		icon.art:SetTexture(piece.icon or FLAT)
+		icon.art:SetTexture(piece.icon or BASE.FLAT)
 		if piece.icon then
 			icon.art:SetVertexColor(1, 1, 1)
 		else
@@ -3551,7 +3899,7 @@ function gearDraw.DrawArmor(run, top)
 	return top + 14 + size + 6
 end
 
-local GEAR_SLOT_NAMES = { "Neck", "Ring", "Ring", "Trinket", "Trinket" }
+BUILD_LAYOUT.GEAR_SLOT_NAMES = { "Neck", "Ring", "Ring", "Trinket", "Trinket" }
 
 -- The jewelry lines: as kept, or from the first runs kept (v3.0.7's first
 -- builds), the pieces' names by their slots.
@@ -3594,26 +3942,27 @@ local function DrawBuild(run)
 	end
 	for key, line in pairs(buildBox.dividers) do
 		local column = columns[key]
+		line:SetHeight(BUILD_LAYOUT.HEAD + (WINDOW.SLOTS + 1 + BUILD_PASSIVE_ROWS) * WINDOW.ROW - 1)
 		line:ClearAllPoints()
 		if column then
-			line:SetPoint("TOPLEFT", buildBox, "TOPLEFT", 6 + INNER - column.divider, -22)
+			line:SetPoint("TOPLEFT", buildBox, "TOPLEFT", 6 + WINDOW.INNER - column.divider, -22)
 			line:Show()
 		else
 			line:Hide()
 		end
 	end
 	local filledCount = table.getn(spells)
-	buildBox.note:SetText((filledCount >= SLOTS and "|cffff8080" or "|cffd0d0d0")..math.min(filledCount, SLOTS).." / "..SLOTS.."|r")
+	buildBox.note:SetText((filledCount >= WINDOW.SLOTS and "|cffff8080" or "|cffd0d0d0")..math.min(filledCount, WINDOW.SLOTS).." / "..WINDOW.SLOTS.."|r")
 
-	for place = 1, SLOTS + 1 + table.getn(passives) do
+	for place = 1, WINDOW.SLOTS + 1 + BUILD_PASSIVE_ROWS do
 		local row = SpellRow(place)
 		local spell
-		if place <= SLOTS then
+		if place <= WINDOW.SLOTS then
 			spell = spells[place]
-		elseif place == SLOTS + 1 then
+		elseif place == WINDOW.SLOTS + 1 then
 			spell = racial
 		else
-			spell = passives[place - SLOTS - 1]
+			spell = passives[place - WINDOW.SLOTS - 1]
 		end
 		PlaceColumn(row.range, columns.range)
 		PlaceColumn(row.cd, columns.cd)
@@ -3625,7 +3974,7 @@ local function DrawBuild(run)
 		row.traitText = spell and spell.text or nil
 		if spell then
 			local color = spell.color or { 0.8, 0.8, 0.8 }
-			row.icon:SetTexture(spell.icon or OWN_ICON)
+			row.icon:SetTexture(spell.icon or BASE.OWN_ICON)
 			row.icon:SetVertexColor(1, 1, 1)
 			row.icon:SetAlpha(1)
 			local shownName = SurvivorUI_Native(spell.name)
@@ -3639,40 +3988,39 @@ local function DrawBuild(run)
 			row.range:SetText(spell.range or "")
 			row.cd:SetText(spell.cd or "")
 			PaintSpell(row, color, not spell.racial and not spell.passive, (spell.racial or spell.passive) and 0.5 or 1)
-			At(row, buildBox, 6, -BUILD_TOP - (place - 1) * ROW)
-		elseif place <= SLOTS then
-			row.icon:SetTexture(FLAT)
+			At(row, buildBox, 6, -BUILD_LAYOUT.BUILD_TOP - (place - 1) * WINDOW.ROW)
+		else
+			-- Keep the racial and passive positions present when an older run
+			-- has no saved trait data, just as the live Build List does.
+			row.icon:SetTexture(BASE.FLAT)
 			row.icon:SetVertexColor(0.15, 0.15, 0.18)
 			row.icon:SetAlpha(0.8)
 			row.name:SetText(SurvivorUI_T("empty slot"))
 			row.rank:SetText("")
 			row.range:SetText("")
 			row.cd:SetText("")
-			PaintSpell(row, EMPTY, false, 0.6)
-			At(row, buildBox, 6, -BUILD_TOP - (place - 1) * ROW)
-		else
-			row.base:Hide()
-			row:Hide()
+			PaintSpell(row, BUILD_LAYOUT.EMPTY, false, 0.6)
+			At(row, buildBox, 6, -BUILD_LAYOUT.BUILD_TOP - (place - 1) * WINDOW.ROW)
 		end
 	end
 
-	-- Reborn adds its passive racial row below the active racial; keep the
-	-- jewelry panel below every ability row rather than letting them overlap.
-	local gearTop = GEAR_TOP + table.getn(passives) * ROW
+	-- Keep jewelry below the fixed racial and passive rows in both editions.
+	local gearTop = BUILD_LAYOUT.GEAR_TOP + BUILD_PASSIVE_ROWS * WINDOW.ROW
 	buildBox.gearTitle:ClearAllPoints()
 	buildBox.gearTitle:SetPoint("TOPLEFT", buildBox, "TOPLEFT", 7, -gearTop)
 
 	-- The jewelry, a line a slot.
 	local gear = GearLines(run)
-	local lines = math.max(table.getn(gear), table.getn(GEAR_SLOT_NAMES))
+	local lines = math.max(table.getn(gear), table.getn(BUILD_LAYOUT.GEAR_SLOT_NAMES))
 	for index = 1, lines do
-		local piece = gear[index] or { label = GEAR_SLOT_NAMES[index], empty = true }
+		local piece = gear[index] or { label = BUILD_LAYOUT.GEAR_SLOT_NAMES[index], empty = true }
 		local line = GearLine(index)
 		line.item, line.itemName, line.tip, line.itemText = piece.item, piece.name, piece.tip, piece.text
+		line.reborn, line.observed = piece.reborn, piece.observed
 		if piece.empty then
 			line.wash:SetVertexColor(0.5, 0.5, 0.55, 0.06)
 			Tint(line.edges, { 0.5, 0.5, 0.55 }, 0.15)
-			line.icon:SetTexture(FLAT)
+			line.icon:SetTexture(BASE.FLAT)
 			line.icon:SetVertexColor(0.15, 0.15, 0.18, 0.8)
 			gearDraw.FitLine(line, SurvivorUI_GearWords(piece.label or ""), SurvivorUI_T("empty"))
 			line.label:SetTextColor(0.45, 0.45, 0.5)
@@ -3680,15 +4028,21 @@ local function DrawBuild(run)
 		else
 			-- Its icon and its name in its quality's color, over a faint wash
 			-- of it (a run kept before v3.0.60 has no icon: the color there).
-			local color = piece.color or WHITE
+			local color = piece.color or BASE.WHITE
 			line.color = color
 			line.wash:SetVertexColor(color[1], color[2], color[3], 0.1)
 			Tint(line.edges, color, 0.45)
-			line.icon:SetTexture(piece.icon or FLAT)
-			if piece.icon then
+			if piece.reborn then
+				-- Normalize older saved bare icon names too; never show the white-square placeholder.
+				line.icon:SetTexture(RebornGearIcon(piece.icon))
 				line.icon:SetVertexColor(1, 1, 1, 1)
 			else
-				line.icon:SetVertexColor(color[1], color[2], color[3], 0.6)
+				line.icon:SetTexture(piece.icon or BASE.FLAT)
+				if piece.icon then
+					line.icon:SetVertexColor(1, 1, 1, 1)
+				else
+					line.icon:SetVertexColor(color[1], color[2], color[3], 0.6)
+				end
 			end
 			-- Its slot and rank ("Ring  I", "Trinket  III"), as the build list
 			-- reads (Lucas, 2026-11-08: "fica mais organizado"); its name is in
@@ -3697,10 +4051,10 @@ local function DrawBuild(run)
 			line.label:SetTextColor(color[1], color[2], color[3])
 			line.tags:SetTextColor(0.85, 0.85, 0.88)
 		end
-		At(line, buildBox, 6, -gearTop - 15 - (index - 1) * GEAR_ROW)
+		At(line, buildBox, 6, -gearTop - 15 - (index - 1) * BUILD_LAYOUT.GEAR_ROW)
 	end
 	HideAll(buildBox.gear, lines + 1)
-	return gearDraw.DrawArmor(run, gearTop + 15 + lines * GEAR_ROW + 5)
+	return gearDraw.DrawArmor(run, gearTop + 15 + lines * BUILD_LAYOUT.GEAR_ROW + 5)
 end
 
 ------------------------------------------------------------------------------
@@ -3708,62 +4062,92 @@ end
 -- the title, then a bar a source on a dark base, its color to its share of
 -- the first's in an edge of it, the amount and the share in their columns.
 
-local BAR = 18                     -- as the build list's rows
-local SHARE_WIDTH, AMOUNT_WIDTH = 30, 44
-local AMOUNT_RIGHT = SHARE_WIDTH + 6
-local NAME_ROOM = INNER - BAR - 2 - (AMOUNT_RIGHT + AMOUNT_WIDTH + 2) - 4
-local BARS_TOP = 21 + 14 + 2
+local DAMAGE_LAYOUT = { BAR = 18                     } -- as the build list's rows
+DAMAGE_LAYOUT.SHARE_WIDTH, DAMAGE_LAYOUT.AMOUNT_WIDTH = 30, 44
+DAMAGE_LAYOUT.AMOUNT_RIGHT = DAMAGE_LAYOUT.SHARE_WIDTH + 6
+DAMAGE_LAYOUT.NAME_ROOM = WINDOW.INNER - DAMAGE_LAYOUT.BAR - 2 - (DAMAGE_LAYOUT.AMOUNT_RIGHT + DAMAGE_LAYOUT.AMOUNT_WIDTH + 2) - 4
+DAMAGE_LAYOUT.BARS_TOP = 21 + 14 + 2
 
 local damageBox = Box(SurvivorUI_T("Damage Done"))
+-- Empty-state text belongs below the DPS/TOTAL strip, not over it.
+damageBox.none:ClearAllPoints()
+damageBox.none:SetPoint("TOPLEFT", damageBox, "TOPLEFT", 8, -DAMAGE_LAYOUT.BARS_TOP)
 damageBox.strip = CreateFrame("Frame", nil, damageBox)
 damageBox.strip:SetPoint("TOPLEFT", damageBox, "TOPLEFT", 6, -21)
-damageBox.strip:SetWidth(INNER)
+damageBox.strip:SetWidth(WINDOW.INNER)
 damageBox.strip:SetHeight(14)
-damageBox.strip.wash = Flat(damageBox.strip, "BACKGROUND", WHITE, 0.04)
+damageBox.strip.wash = Flat(damageBox.strip, "BACKGROUND", BASE.WHITE, 0.04)
 damageBox.strip.wash:SetAllPoints(damageBox.strip)
 damageBox.cells = {}
 for index = 1, 2 do
 	local cell = {}
 	cell.label = Font(damageBox.strip, 7, { 0.58, 0.58, 0.64 })
-	cell.label:SetPoint("LEFT", damageBox.strip, "LEFT", (index - 1) * INNER / 2 + 6, 0)
-	cell.value = Font(damageBox.strip, 10, WHITE)
+	cell.label:SetPoint("LEFT", damageBox.strip, "LEFT", (index - 1) * WINDOW.INNER / 2 + 6, 0)
+	cell.value = Font(damageBox.strip, 10, BASE.WHITE)
 	cell.value:SetPoint("LEFT", cell.label, "RIGHT", 4, 0)
 	damageBox.cells[index] = cell
 end
 damageBox.cells[1].label:SetText(SurvivorUI_T("DPS"))
-damageBox.cells[1].value:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+damageBox.cells[1].value:SetTextColor(BASE.GOLD[1], BASE.GOLD[2], BASE.GOLD[3])
 damageBox.cells[2].label:SetText(SurvivorUI_T("TOTAL"))
+
+-- The three historical views: clickable text in the panel header, right aligned.
+DAMAGE_LAYOUT.VIEW = "damage"
+damageBox.tabs = {}
+local function DamageTab(key, label, previous, gap)
+	local button = CreateFrame("Button", nil, damageBox)
+	button:SetHeight(14)
+	button.text = Font(button, 8, BASE.MUTED, nil, "RIGHT")
+	button.text:SetPoint("RIGHT", button, "RIGHT", 0, 0)
+	button.text:SetText(SurvivorUI_T(label))
+	button:SetWidth(math.ceil(button.text:GetStringWidth()) + 2)
+	if previous then
+		button:SetPoint("RIGHT", previous, "LEFT", -(gap or 7), 0)
+	else
+		button:SetPoint("TOPRIGHT", damageBox, "TOPRIGHT", -7, -6)
+	end
+	button:SetScript("OnClick", function()
+		DAMAGE_LAYOUT.VIEW = key
+		if Draw then
+			Draw()
+		end
+	end)
+	damageBox.tabs[key] = button
+end
+DamageTab("healing", "Healing")
+DamageTab("dps", "DPS", damageBox.tabs.healing, 10)
+DamageTab("damage", "Damage", damageBox.tabs.dps, 7)
 
 local function SourceBar(index)
 	local bar = damageBox.rows[index]
 	if not bar then
 		bar = CreateFrame("Frame", nil, damageBox)
-		bar:SetWidth(INNER)
-		bar:SetHeight(BAR)
+		bar:SetWidth(WINDOW.INNER)
+		bar:SetHeight(DAMAGE_LAYOUT.BAR)
 		bar.backing = Flat(bar, "BACKGROUND", { 0.05, 0.05, 0.07 }, 0.92)
 		bar.backing:SetAllPoints(bar)
 		bar.fill = Flat(bar, "BORDER")
 		bar.fill:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
-		bar.fill:SetHeight(BAR)
+		bar.fill:SetHeight(DAMAGE_LAYOUT.BAR)
 		bar.edges = Edges(bar)
-		for _, from in pairs({ AMOUNT_RIGHT + AMOUNT_WIDTH + 2, SHARE_WIDTH + 2 }) do
-			local divider = Flat(bar, "OVERLAY", WHITE, 0.14)
+		for _, from in pairs({ DAMAGE_LAYOUT.AMOUNT_RIGHT + DAMAGE_LAYOUT.AMOUNT_WIDTH + 2, DAMAGE_LAYOUT.SHARE_WIDTH + 2 }) do
+			local divider = Flat(bar, "OVERLAY", BASE.WHITE, 0.14)
 			divider:SetWidth(1)
 			divider:SetPoint("TOP", bar, "TOPRIGHT", -from, 0)
 			divider:SetPoint("BOTTOM", bar, "BOTTOMRIGHT", -from, 0)
 		end
 		-- The icon a little inside the bar, the color round it.
 		bar.icon = bar:CreateTexture(nil, "OVERLAY")
-		bar.icon:SetWidth(BAR - 4)
-		bar.icon:SetHeight(BAR - 4)
+		bar.icon:SetWidth(DAMAGE_LAYOUT.BAR - 4)
+		bar.icon:SetHeight(DAMAGE_LAYOUT.BAR - 4)
 		bar.icon:SetPoint("LEFT", bar, "LEFT", 2, 0)
-		bar.name = Font(bar, 9, WHITE)
-		bar.name:SetPoint("LEFT", bar, "LEFT", BAR + 2, 0)
+		bar.name = Font(bar, 9, BASE.WHITE)
+		bar.name:SetPoint("LEFT", bar, "LEFT", DAMAGE_LAYOUT.BAR + 2, 0)
 		bar.name:SetHeight(12)
 		bar.tag = Font(bar, 7, { 0.78, 0.91, 1 })
 		bar.tag:SetText(SurvivorUI_T("(proc)"))
-		bar.value = Font(bar, 9, WHITE, nil, "RIGHT")
-		bar.value:SetPoint("RIGHT", bar, "RIGHT", -AMOUNT_RIGHT, 0)
+		bar.value = Font(bar, 9, BASE.WHITE, nil, "RIGHT")
+		bar.value:SetPoint("RIGHT", bar, "RIGHT", -DAMAGE_LAYOUT.AMOUNT_RIGHT, 0)
 		bar.share = Font(bar, 8, { 0.85, 0.85, 0.85 }, nil, "RIGHT")
 		bar.share:SetPoint("RIGHT", bar, "RIGHT", -3, 0)
 		CardRow(bar, 3)
@@ -3801,19 +4185,70 @@ local function BuildIconOf(run, name)
 	return nil
 end
 
+-- Biggest Crits records the combat event's explicit spell icon. Prefer that
+-- same saved identity for a matching Damage Meter source over a weaker
+-- name-only icon guess captured by the meter snapshot.
+local function CritIconOf(run, name)
+	if not (run and name) then
+		return nil
+	end
+	for _, crit in pairs(run.crits or {}) do
+		if crit and crit.ability == name and type(crit.icon) == "string" and crit.icon ~= "" then
+			return crit.icon
+		end
+	end
+	return nil
+end
+
 local function DrawDamage(run)
-	local seconds = Num(run.time)
-	local total = run.meterTotal or Num(run.dealt)
-	local dps = run.meterDps or (seconds > 0 and Num(run.dealt) / seconds or 0)
+	local mode = DAMAGE_LAYOUT.VIEW or "damage"
+	local sources, total, dps
+	if mode == "healing" then
+		sources = run.healing or {}
+		total, dps = Num(run.healingTotal), Num(run.healingHps)
+	elseif mode == "dps" then
+		sources = run.sources or {}
+		total = Num(run.meterTotal or run.dealt)
+		local seconds = Num(run.time)
+		dps = Num(run.meterDps or (seconds > 0 and Num(run.dealt) / seconds or 0))
+		-- Match Meter.lua's DpsOf: each source's share of the run's average DPS.
+		local per = total > 0 and dps / total or 0
+		local scaled = {}
+		for index = 1, table.getn(sources) do
+			local source = sources[index]
+			scaled[index] = {
+				name = source.name,
+				dmg = source.dps ~= nil and Num(source.dps) or Num(source.dmg) * per,
+				share = source.share, proc = source.proc, color = source.color, icon = source.icon, rank = source.rank,
+			}
+		end
+		sources = scaled
+	else
+		sources = run.sources or {}
+		total = Num(run.meterTotal or run.dealt)
+		local seconds = Num(run.time)
+		dps = Num(run.meterDps or (seconds > 0 and Num(run.dealt) / seconds or 0))
+	end
+
+	for key, tab in pairs(damageBox.tabs) do
+		local selected = key == mode
+		if selected then
+			tab.text:SetTextColor(BASE.GOLD[1], BASE.GOLD[2], BASE.GOLD[3])
+		else
+			tab.text:SetTextColor(BASE.MUTED[1], BASE.MUTED[2], BASE.MUTED[3])
+		end
+	end
+	damageBox.cells[1].label:SetText(SurvivorUI_T(mode == "healing" and "HPS" or "DPS"))
 	damageBox.cells[1].value:SetText(Short(dps))
+	damageBox.cells[2].label:SetText(SurvivorUI_T("TOTAL"))
 	damageBox.cells[2].value:SetText(Short(total))
+
 	-- The ranks, as the meter shows them after the names: kept with the
 	-- source, or the build's.
 	local ranks = {}
 	for _, spell in pairs(run.build or {}) do
 		ranks[spell.name] = spell.rank
 	end
-	local sources = run.sources or {}
 	local top = sources[1] and Num(sources[1].dmg) or 0
 	for index = 1, table.getn(sources) do
 		local source = sources[index]
@@ -3823,42 +4258,47 @@ local function DrawDamage(run)
 		local color = source.color or { 0.8, 0.8, 0.8 }
 		local share = top > 0 and math.min(1, Num(source.dmg) / top) or 0
 		-- Never shorter than the icon's square: the color goes round it.
-		local width = math.max(BAR, math.floor(INNER * share + 0.5))
+		local width = math.max(DAMAGE_LAYOUT.BAR, math.floor(WINDOW.INNER * share + 0.5))
 		bar.fill:SetWidth(width)
 		bar.fill:SetVertexColor(color[1], color[2], color[3], 0.45)
 		Tint(bar.edges, color, 0.6)
 		EdgeTo(bar, width)
-		local icon = source.icon or BuildIconOf(run, source.name)
+		local englishName = SurvivorUI_English and SurvivorUI_English(source.name) or source.name
+		local lifestealIcon = mode == "healing" and run.tracker and run.tracker.reborn
+			and englishName == "Lifesteal" and "Interface\\Icons\\Spell_Shadow_LifeDrain02" or nil
+		local icon = (mode ~= "healing" and CritIconOf(run, source.name)) or source.art or lifestealIcon or source.icon
+			or (mode ~= "healing" and BuildIconOf(run, source.name) or nil)
 		if icon then
 			bar.icon:SetTexture(icon)
 			bar.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		else
-			bar.icon:SetTexture(OWN_ICON)
+			bar.icon:SetTexture(BASE.OWN_ICON)
 			bar.icon:SetTexCoord(0, 1, 0, 1)
 		end
-		local rank = source.rank or ranks[source.name]
+		local rank = source.rank or (mode ~= "healing" and ranks[source.name] or nil)
 		-- Its tag, "(proc)", "(talent)" or "(neck)" (Meter.lua), with its room.
 		if source.proc and SurvivorUI_ProcTag then
 			bar.tag:SetText(SurvivorUI_ProcTag(source.name))
 		end
-		local room = NAME_ROOM - (source.proc and math.floor(bar.tag:GetStringWidth() + 6) or 0)
+		local room = DAMAGE_LAYOUT.NAME_ROOM - (source.proc and math.floor(bar.tag:GetStringWidth() + 6) or 0)
 		bar.name:SetWidth(room)
 		local ranked = rank and rank > 0 and SurvivorUI_RankText and SurvivorUIDB and SurvivorUIDB.meterRanks
 		bar.name:SetText(SurvivorUI_Native(source.name or "?")..(ranked and "  |cffbdbdbd"..SurvivorUI_RankText(rank, true).."|r" or ""))
 		bar.tag:ClearAllPoints()
 		if source.proc then
-			bar.tag:SetPoint("LEFT", bar, "LEFT", BAR + 2 + math.min(bar.name:GetStringWidth(), room) + 3, 0)
+			bar.tag:SetPoint("LEFT", bar, "LEFT", DAMAGE_LAYOUT.BAR + 2 + math.min(bar.name:GetStringWidth(), room) + 3, 0)
 			bar.tag:Show()
 		else
 			bar.tag:Hide()
 		end
 		bar.value:SetText(Short(source.dmg))
 		bar.share:SetText(math.floor(Num(source.share) * 100 + 0.5).."%")
-		At(bar, damageBox, 6, -BARS_TOP - (index - 1) * (BAR + 2))
+		At(bar, damageBox, 6, -DAMAGE_LAYOUT.BARS_TOP - (index - 1) * (DAMAGE_LAYOUT.BAR + 2))
 	end
 	HideRows(damageBox, table.getn(sources) + 1)
-	local height = Nothing(damageBox, table.getn(sources) == 0 and "The game's meter had nothing." or nil)
-	return math.max(height, BARS_TOP + table.getn(sources) * (BAR + 2) + 4)
+	local empty = mode == "healing" and "No healing yet." or "The game's meter had nothing."
+	local height = Nothing(damageBox, table.getn(sources) == 0 and empty or nil)
+	return math.max(height, DAMAGE_LAYOUT.BARS_TOP + table.getn(sources) * (DAMAGE_LAYOUT.BAR + 2) + (table.getn(sources) == 0 and 18 or 4))
 end
 
 ------------------------------------------------------------------------------
@@ -3871,8 +4311,8 @@ local function CritRow(index)
 	local row = critBox.rows[index]
 	if not row then
 		row = CreateFrame("Frame", nil, critBox)
-		row:SetWidth(INNER)
-		row:SetHeight(ROW)
+		row:SetWidth(WINDOW.INNER)
+		row:SetHeight(WINDOW.ROW)
 		row.base = Flat(critBox, "ARTWORK", { 0.05, 0.05, 0.07 }, 0.92)
 		row.base:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
 		row.base:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 1)
@@ -3884,19 +4324,19 @@ local function CritRow(index)
 		row.rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
 		row.rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
 		row.edges = Edges(row)
-		row.divider = Flat(row, "OVERLAY", WHITE, 0.14)
+		row.divider = Flat(row, "OVERLAY", BASE.WHITE, 0.14)
 		row.divider:SetWidth(1)
 		row.divider:SetPoint("TOP", row, "TOPRIGHT", -46, 0)
 		row.divider:SetPoint("BOTTOM", row, "BOTTOMRIGHT", -46, 0)
 		row.icon = row:CreateTexture(nil, "ARTWORK")
-		row.icon:SetWidth(ROW - 4)
-		row.icon:SetHeight(ROW - 4)
+		row.icon:SetWidth(WINDOW.ROW - 4)
+		row.icon:SetHeight(WINDOW.ROW - 4)
 		row.icon:SetPoint("LEFT", row, "LEFT", 2, 0)
-		row.label = Font(row, 9, WHITE)
-		row.label:SetPoint("LEFT", row, "LEFT", ROW + 2, 0)
-		row.label:SetWidth(INNER - ROW - 54)
+		row.label = Font(row, 9, BASE.WHITE)
+		row.label:SetPoint("LEFT", row, "LEFT", WINDOW.ROW + 2, 0)
+		row.label:SetWidth(WINDOW.INNER - WINDOW.ROW - 54)
 		row.label:SetHeight(11)
-		row.value = Font(row, 10, WHITE, nil, "RIGHT")
+		row.value = Font(row, 10, BASE.WHITE, nil, "RIGHT")
 		row.value:SetPoint("RIGHT", row, "RIGHT", -5, 0)
 		CardRow(row, 3)
 		critBox.rows[index] = row
@@ -3911,26 +4351,26 @@ local function DrawCrits(run)
 		local row = CritRow(index)
 		row.ability = crit.ability
 		row.keptCard = run.cards and run.cards[crit.ability] or nil
-		local color = crit.color or (SurvivorUI_MeterColor and SurvivorUI_MeterColor(crit.ability)) or WHITE
+		local color = crit.color or (SurvivorUI_MeterColor and SurvivorUI_MeterColor(crit.ability)) or BASE.WHITE
 		row.label:SetText(SurvivorUI_Native(crit.ability or "?"))
 		row.value:SetText(Short(crit.amount))
 		row.wash:SetVertexColor(color[1], color[2], color[3], 0.45)
 		row.rule:SetVertexColor(color[1], color[2], color[3], 0.28)
 		Tint(row.edges, color, 0.6)
-		local icon = BuildIconOf(run, crit.ability) or crit.icon
+		local icon = crit.icon or BuildIconOf(run, crit.ability)
 		if icon then
 			row.icon:SetTexture(icon)
 			row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 		else
-			row.icon:SetTexture(OWN_ICON)
+			row.icon:SetTexture(BASE.OWN_ICON)
 			row.icon:SetTexCoord(0, 1, 0, 1)
 		end
 		row.base:Show()
-		At(row, critBox, 6, -TOP - (index - 1) * ROW)
+		At(row, critBox, 6, -WINDOW.TOP - (index - 1) * WINDOW.ROW)
 	end
 	HideRows(critBox, table.getn(crits) + 1)
 	local height = Nothing(critBox, table.getn(crits) == 0 and "No crit this run." or nil)
-	return math.max(height, TOP + table.getn(crits) * ROW + 6)
+	return math.max(height, WINDOW.TOP + table.getn(crits) * WINDOW.ROW + 6)
 end
 
 ------------------------------------------------------------------------------
@@ -3940,7 +4380,7 @@ end
 -- them; a run kept before v3.0.53 has none.
 
 local lootBox = Box(SurvivorUI_T("Loot"))
-lootBox.note:SetFont(SurvivorUI_FONT, 11 + FONT_BUMP, "OUTLINE")
+lootBox.note:SetFont(SurvivorUI_FONT, 11 + BASE.FONT_BUMP, "OUTLINE")
 lootBox.note:SetTextColor(1, 0.82, 0)
 lootBox.note:ClearAllPoints()
 lootBox.note:SetPoint("TOPRIGHT", lootBox, "TOPRIGHT", -7, -6)
@@ -3978,23 +4418,97 @@ local function LootRow(index)
 	local row = lootBox.rows[index]
 	if not row then
 		row = CreateFrame("Frame", nil, lootBox)
-		row:SetWidth(INNER)
-		row:SetHeight(ROW)
+		row:SetWidth(WINDOW.INNER)
+		row:SetHeight(WINDOW.ROW)
 		row.border = Flat(row, "BACKGROUND", { 0, 0, 0 }, 1)
 		row.border:SetAllPoints(row)
 		row.wash = Flat(row, "BORDER")
 		row.wash:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
 		row.wash:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 1)
-		row.name = Font(row, 10, WHITE)
+		row.name = Font(row, 10, BASE.WHITE)
 		row.name:SetPoint("LEFT", row, "LEFT", 5, 0)
 		row.name:SetHeight(11)
 		-- The count and "new" after the name, never cut with it.
-		row.extra = Font(row, 10, WHITE)
+		row.extra = Font(row, 10, BASE.WHITE)
 		row.at = Font(row, 11, { 0.88, 0.88, 0.88 }, nil, "RIGHT")
 		row.at:SetPoint("RIGHT", row, "RIGHT", -5, 0)
 		-- Its tooltip: the link kept, else its name and quality.
 		row:EnableMouse(true)
 		row:SetScript("OnEnter", function()
+			-- Reborn's live Loot Log tooltip is built from the AZS item
+			-- record, not from the Original game's item hyperlink.
+			if this.reborn then
+				local item = this.lootData or {}
+				local detail = item.endDetail or {}
+				local color = this.color or BASE.WHITE
+				-- Keep the historical tooltip beside the Run History window,
+				-- just like the other embedded panel tooltips.
+				Aside(this, 3)
+				GameTooltip:SetText(item.name or this.itemName or "?", color[1], color[2], color[3])
+
+				local quality = AZS_ItemWhat and AZS_ItemWhat(item.rarity, item.set)
+				if quality and quality ~= "" then
+					GameTooltip:AddLine(quality, color[1], color[2], color[3])
+				end
+				if item.kind and item.kind ~= "" then
+					GameTooltip:AddLine(tostring(item.kind), 0.75, 0.75, 0.8)
+				end
+				local slot = detail.slot or item.slot
+				if slot and slot ~= "" then
+					local slotName = AZS_SlotName and AZS_SlotName(slot) or tostring(slot)
+					if slotName ~= "" then
+						GameTooltip:AddLine(slotName, 0.75, 0.75, 0.8)
+					end
+				end
+				local ilvl = detail.ilvl or item.ilvl
+				if ilvl and ilvl ~= "" then
+					GameTooltip:AddLine(SurvivorUI_TF("Item Level: {1}", tostring(ilvl)), 1, 1, 1)
+				end
+				local stars = detail.stars or item.stars
+				if tonumber(stars) and tonumber(stars) > 0 then
+					GameTooltip:AddLine(SurvivorUI_TF("Stars: {1}", tostring(stars)), 1, 0.82, 0.2)
+				end
+				local setName = detail.set or item.set
+				if setName and setName ~= "" and setName ~= 0 and setName ~= "0" then
+					GameTooltip:AddLine(SurvivorUI_TF("Set: {1}", tostring(setName)), 0, 0.88, 0.69)
+				end
+				local implicit = detail.implicit
+				if implicit and implicit ~= "" then
+					for stat in string.gfind(implicit, "[^^]+") do
+						GameTooltip:AddLine(stat, 1, 1, 1, true)
+					end
+				end
+				local stats = detail.stats or item.stats
+				if stats and stats ~= "" then
+					local affixes = AZS_AffixText and AZS_AffixText(stats, "\n") or string.gsub(stats, "%^", "\n")
+					if affixes ~= "" then
+						GameTooltip:AddLine(affixes, 1, 1, 1, true)
+					end
+				end
+				if detail.power ~= nil and tonumber(detail.power) then
+					GameTooltip:AddLine(SurvivorUI_TF("Power: {1}", string.format("%.1f", tonumber(detail.power))), 0.7, 0.7, 0.7)
+				end
+				local usable = detail.use
+				if usable == nil then usable = item.use end
+				if tonumber(usable) == 0 then
+					GameTooltip:AddLine(SurvivorUI_T("Not for your class"), 1, 0.35, 0.3)
+				elseif tonumber(usable) == 1 then
+					GameTooltip:AddLine(SurvivorUI_T("Usable by your class"), 0.35, 0.9, 0.5)
+				end
+				local upgrade = detail.up
+				if upgrade == nil then upgrade = item.up end
+				if tonumber(upgrade) == 1 then
+					GameTooltip:AddLine(SurvivorUI_T("Upgrade"), 0.2, 1, 0.2)
+				end
+				if detail.worn and detail.worn ~= "" then
+					GameTooltip:AddLine(SurvivorUI_TF("Worn: {1}", tostring(detail.worn)), 0.7, 0.7, 0.7, true)
+					if detail.wornpower and tonumber(detail.wornpower) then
+						GameTooltip:AddLine(SurvivorUI_TF("Worn power: {1}", string.format("%.1f", tonumber(detail.wornpower))), 0.7, 0.7, 0.7)
+					end
+				end
+				GameTooltip:Show()
+				return
+			end
 			if ShowKept(this, this.tip, 1) then
 				return
 			end
@@ -4003,7 +4517,7 @@ local function LootRow(index)
 			if link then
 				GameTooltip:SetHyperlink(link)
 			else
-				local color = this.color or WHITE
+				local color = this.color or BASE.WHITE
 				GameTooltip:SetText(this.itemName or "?", color[1], color[2], color[3])
 				if this.qualityName then
 					GameTooltip:AddLine(string.upper(string.sub(this.qualityName, 1, 1))..string.sub(this.qualityName, 2), color[1], color[2], color[3])
@@ -4029,9 +4543,9 @@ function lootBox.More()
 		return more
 	end
 	more = CreateFrame("Frame", nil, lootBox)
-	more:SetWidth(INNER)
-	more:SetHeight(ROW)
-	more.text = Font(more, 10, MUTED)
+	more:SetWidth(WINDOW.INNER)
+	more:SetHeight(WINDOW.ROW)
+	more.text = Font(more, 10, BASE.MUTED)
 	more.text:SetPoint("LEFT", more, "LEFT", 5, 0)
 	more:EnableMouse(true)
 	more:SetScript("OnEnter", function()
@@ -4053,7 +4567,114 @@ function lootBox.More()
 	return more
 end
 
+local function TrophyIcon(icon)
+	if type(icon) ~= "string" or icon == "" then
+		return "Interface\\Icons\\INV_Misc_QuestionMark"
+	end
+	if not string.find(icon, "\\", 1, true) then
+		return "Interface\\Icons\\" .. icon
+	end
+	return icon
+end
+
 local function DrawLoot(run)
+	lootBox.run = run
+	local reborn = run.tracker and run.tracker.reborn
+	local view = reborn and (lootBox.view or "trophy") or "loot"
+	local listTop = WINDOW.TOP + (reborn and 16 or 0)
+
+	-- The event currency and Gold total are part of Reborn's live Loot header.
+	local event = reborn and run.eventCurrency
+	if event and event.icon and event.count ~= nil then
+		lootBox.eventIcon:SetTexture(event.icon)
+		lootBox.eventCount:SetText(tostring(math.floor(Num(event.count))))
+		lootBox.eventCount:ClearAllPoints()
+		lootBox.eventCount:SetPoint("RIGHT", lootBox.goldIcon, "LEFT", -9, 0)
+		lootBox.eventIcon:ClearAllPoints()
+		lootBox.eventIcon:SetPoint("RIGHT", lootBox.eventCount, "LEFT", -3, 0)
+		lootBox.eventIcon:Show()
+		lootBox.eventCount:Show()
+	else
+		lootBox.eventIcon:Hide()
+		lootBox.eventCount:Hide()
+	end
+
+	local marks = run.marks
+	local rebornGold = reborn or (marks and marks.currency == "gold")
+	local currencyTotal = rebornGold and Num(run.gold) or Num(marks and marks.total)
+	if rebornGold and currencyTotal == 0 and marks then
+		currencyTotal = Num(marks.total)
+	end
+	if rebornGold then
+		-- Match LootLogReborn.lua: a coin icon and the amount, never a
+		-- textual Gold label. The tooltip still opens saved earned-gold details.
+		lootBox.note:SetText(Amount(currencyTotal))
+		lootBox.goldIcon:ClearAllPoints()
+		lootBox.goldIcon:SetPoint("RIGHT", lootBox.note, "LEFT", -3, 0)
+		lootBox.goldIcon:Show()
+		lootBox.marks:ClearAllPoints()
+		lootBox.marks:SetPoint("LEFT", lootBox.goldIcon, "LEFT", -2, 0)
+		lootBox.marks:SetPoint("RIGHT", lootBox.note, "RIGHT", 2, 0)
+		lootBox.marks:SetHeight(16)
+		lootBox.marks:SetWidth(math.max(14, lootBox.note:GetStringWidth()) + 22)
+	elseif marks then
+		lootBox.note:SetText(SurvivorUI_TF("Marks: {1}", Amount(Num(marks.total))))
+		lootBox.goldIcon:Hide()
+		lootBox.marks:ClearAllPoints()
+		lootBox.marks:SetPoint("TOPRIGHT", lootBox.note, "TOPRIGHT", 4, 3)
+		lootBox.marks:SetWidth(math.max(14, lootBox.note:GetStringWidth()) + 8)
+	else
+		lootBox.note:SetText("")
+		lootBox.goldIcon:Hide()
+	end
+	lootBox.marks.kept = marks
+	if marks then lootBox.marks:Show() else lootBox.marks:Hide() end
+
+	if reborn then
+		lootBox.trophyTab:Show()
+		lootBox.lootTab:Show()
+		lootBox.trophyTab.text:SetTextColor(view == "trophy" and 1 or 0.68, view == "trophy" and 0.82 or 0.68, view == "trophy" and 0.35 or 0.72)
+		lootBox.lootTab.text:SetTextColor(view == "loot" and 1 or 0.68, view == "loot" and 0.82 or 0.68, view == "loot" and 0.35 or 0.72)
+	else
+		lootBox.trophyTab:Hide()
+		lootBox.lootTab:Hide()
+	end
+
+	lootBox.none:ClearAllPoints()
+	lootBox.none:SetPoint("TOPLEFT", lootBox, "TOPLEFT", 8, -listTop - 2)
+	if reborn and view == "trophy" then
+		local trophies = run.trophies or {}
+		HideRows(lootBox, 1)
+		if lootBox.more then lootBox.more:Hide() end
+		for index = 1, table.getn(trophies) do
+			local item = trophies[index]
+			local row = lootBox.TrophyRow(index)
+			if math.mod(index, 2) == 0 then
+				row.back:SetVertexColor(0.24, 0.14, 0.36, 0.90)
+			else
+				row.back:SetVertexColor(0.10, 0.16, 0.22, 0.90)
+			end
+			row.icon:SetTexture(TrophyIcon(item.icon))
+			row.icon:Show()
+			row.name:SetText(item.name or item.key or "?")
+			row.count:SetText("x"..tostring(item.count or 1))
+			At(row, lootBox, 6, -listTop - (index - 1) * WINDOW.ROW)
+		end
+		for index = table.getn(trophies) + 1, table.getn(lootBox.trophyRows) do
+			lootBox.trophyRows[index]:Hide()
+		end
+		local emptyTrophies = table.getn(trophies) == 0
+		local height = Nothing(lootBox, emptyTrophies and "No trophies yet." or nil)
+		-- The empty message needs its own line plus bottom padding inside the
+		-- box; the ordinary one-row minimum was too short for the font baseline.
+		return math.max(height, listTop + (emptyTrophies and 28 or table.getn(trophies) * WINDOW.ROW + 6))
+	end
+
+	-- A different historical run, or the LOOT tab, must not leave
+	-- Trophy rows painted over the saved item list.
+	for index = 1, table.getn(lootBox.trophyRows) do
+		lootBox.trophyRows[index]:Hide()
+	end
 	local loot = run.loot or {}
 	local shown = table.getn(loot)
 	if shown > lootBox.SHOWN + 1 then
@@ -4065,6 +4686,7 @@ local function DrawLoot(run)
 		local color = HexColor(item.color)
 		local quality = SurvivorUI_QualityName and SurvivorUI_QualityName(item.color)
 		row.item, row.itemName, row.color, row.qualityName, row.tip = item.item, item.name, color, quality, item.tip
+		row.reborn, row.lootData = reborn, item
 		row.wash:SetVertexColor(color[1], color[2], color[3], 0.75)
 		local extra = ""
 		if item.count and item.count > 1 then
@@ -4075,15 +4697,14 @@ local function DrawLoot(run)
 		end
 		row.extra:SetText(extra)
 		local extraWidth = extra ~= "" and row.extra:GetStringWidth() or 0
-		-- A long name is cut, the count and "new" after it not.
-		local room = INNER - 48 - extraWidth
+		local room = WINDOW.INNER - 48 - extraWidth
 		row.name:SetWidth(room)
 		row.name:SetText(item.name or "?")
 		local nameWidth = math.min(row.name:GetStringWidth(), room)
 		row.extra:ClearAllPoints()
 		row.extra:SetPoint("LEFT", row, "LEFT", 5 + nameWidth, 0)
 		row.at:SetText(item.at and Clock(item.at) or "")
-		At(row, lootBox, 6, -TOP - (index - 1) * ROW)
+		At(row, lootBox, 6, -listTop - (index - 1) * WINDOW.ROW)
 	end
 	HideRows(lootBox, shown + 1)
 	local lines = shown
@@ -4091,32 +4712,67 @@ local function DrawLoot(run)
 		local more = lootBox.More()
 		more.items, more.from = loot, shown + 1
 		more.text:SetText(SurvivorUI_TF("+{1} more", table.getn(loot) - shown))
-		At(more, lootBox, 6, -TOP - shown * ROW)
+		At(more, lootBox, 6, -listTop - shown * WINDOW.ROW)
 		more:Show()
 		lines = shown + 1
 	elseif lootBox.more then
 		lootBox.more:Hide()
 	end
-	local marks = run.marks
-	-- Reborn's duplicate-loot currency is gold; Original runs still use Marks.
-	-- Prefer the saved currency, with the run's game flag for older snapshots
-	-- that predate the currency field. Do not infer it from the current session.
-	local rebornGold = marks and marks.currency == "gold"
-	if not rebornGold and run.tracker and run.tracker.reborn then
-		rebornGold = true
-	end
-	local currencyLabel = rebornGold and "Gold: {1}" or "Marks: {1}"
-	lootBox.note:SetText(marks and SurvivorUI_TF(currencyLabel, Amount(Num(marks.total))) or "")
-	lootBox.marks.kept = marks
-	lootBox.marks:SetWidth(math.max(14, lootBox.note:GetStringWidth()) + 8)
-	if marks then
-		lootBox.marks:Show()
-	else
-		lootBox.marks:Hide()
-	end
-	local height = Nothing(lootBox, table.getn(loot) == 0 and SurvivorUI_T("Nothing dropped.") or nil)
-	return math.max(height, TOP + lines * ROW + 6)
+	local emptyLoot = table.getn(loot) == 0
+	local height = Nothing(lootBox, emptyLoot and SurvivorUI_T("Nothing dropped.") or nil)
+	return math.max(height, listTop + (emptyLoot and 28 or lines * WINDOW.ROW + 6))
 end
+
+-- Reborn's historical Trophy rows mirror the live TROPHY tab's icon, name
+-- and accumulated count. They are separate from ordinary loot rows.
+function lootBox.TrophyRow(index)
+	local row = lootBox.trophyRows[index]
+	if row then return row end
+	row = CreateFrame("Frame", nil, lootBox)
+	row:SetWidth(WINDOW.INNER)
+	row:SetHeight(WINDOW.ROW)
+	row.back = Flat(row, "BACKGROUND", { 0.04, 0.04, 0.07 }, 0.45)
+	row.back:SetAllPoints(row)
+	row.icon = row:CreateTexture(nil, "ARTWORK")
+	row.icon:SetWidth(14)
+	row.icon:SetHeight(14)
+	row.icon:SetPoint("LEFT", row, "LEFT", 4, 0)
+	row.name = Font(row, 10, BASE.WHITE)
+	row.name:SetPoint("LEFT", row.icon, "RIGHT", 4, 0)
+	row.name:SetPoint("RIGHT", row, "RIGHT", -42, 0)
+	row.count = Font(row, 10, BASE.GOLD, nil, "RIGHT")
+	row.count:SetPoint("RIGHT", row, "RIGHT", -5, 0)
+	lootBox.trophyRows[index] = row
+	return row
+end
+
+function lootBox.MakeTab(key, label, x, width)
+	local button = CreateFrame("Button", nil, lootBox)
+	button:SetWidth(width)
+	button:SetHeight(14)
+	button:SetPoint("TOPLEFT", lootBox, "TOPLEFT", x, -22)
+	button.text = Font(button, 8, BASE.MUTED, nil, "CENTER")
+	button.text:SetAllPoints(button)
+	button.text:SetText(label)
+	button:SetScript("OnClick", function()
+		lootBox.view = key
+		if lootBox.run then DrawLoot(lootBox.run) end
+	end)
+	return button
+end
+
+lootBox.trophyRows = {}
+lootBox.trophyTab = lootBox.MakeTab("trophy", "TROPHY", 6, 42)
+lootBox.lootTab = lootBox.MakeTab("loot", "LOOT", 54, 34)
+lootBox.goldIcon = lootBox:CreateTexture(nil, "OVERLAY")
+lootBox.goldIcon:SetTexture("Interface\\Icons\\INV_Misc_Coin_01")
+lootBox.goldIcon:SetWidth(14)
+lootBox.goldIcon:SetHeight(14)
+lootBox.goldIcon:Hide()
+lootBox.eventIcon = lootBox:CreateTexture(nil, "OVERLAY")
+lootBox.eventIcon:SetWidth(14)
+lootBox.eventIcon:SetHeight(14)
+lootBox.eventCount = Font(lootBox, 9, BASE.WHITE, nil, "RIGHT")
 
 ------------------------------------------------------------------------------
 -- What felled the hero (a run fallen, kept since v3.0.9): the killing blow,
@@ -4136,8 +4792,8 @@ function fallen.Row(index)
 		return row
 	end
 	row = CreateFrame("Frame", nil, fallen.box)
-	row:SetWidth(INNER)
-	row:SetHeight(ROW)
+	row:SetWidth(WINDOW.INNER)
+	row:SetHeight(WINDOW.ROW)
 	row.wash = Flat(row, "BACKGROUND")
 	row.wash:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
 	row.wash:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 1)
@@ -4148,11 +4804,11 @@ function fallen.Row(index)
 	row.rule:SetHeight(1)
 	row.rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
 	row.rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
-	row.label = Font(row, 9, WHITE)
+	row.label = Font(row, 9, BASE.WHITE)
 	row.label:SetPoint("LEFT", row, "LEFT", 5, 0)
-	row.label:SetWidth(INNER - 66)
+	row.label:SetWidth(WINDOW.INNER - 66)
 	row.label:SetHeight(11)
-	row.value = Font(row, 10, WHITE, nil, "RIGHT")
+	row.value = Font(row, 10, BASE.WHITE, nil, "RIGHT")
 	row.value:SetPoint("RIGHT", row, "RIGHT", -5, 0)
 	fallen.box.rows[index] = row
 	return row
@@ -4160,33 +4816,75 @@ end
 
 local function DrawFallen(run)
 	local death = run.death or {}
-	local y, used, heads = TOP, 0, 0
+	local y, used, heads = WINDOW.TOP, 0, 0
 	-- A row: its words, its value, its color, how much of it a bar fills.
-	local function Line(label, value, color, share, strong)
+	local function Line(label, value, color, share, strong, details)
 		used = used + 1
 		local row = fallen.Row(used)
 		row.label:SetText(label)
 		row.value:SetText(value)
 		row.label:SetTextColor(color[1], color[2], color[3])
 		row.value:SetTextColor(color[1], color[2], color[3])
-		row.wash:SetVertexColor(color[1], color[2], color[3], strong and 0.42 or 0.07)
+		if details then
+			-- The full row carries the fatal-hit red; the same red, more opaque,
+			-- fills the proportional share so both the source and its share read.
+			row.wash:SetVertexColor(1.00, 0.36, 0.30, 0.42)
+			row.fill:ClearAllPoints()
+			row.fill:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
+			row.fill:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 1)
+		else
+			row.wash:SetVertexColor(color[1], color[2], color[3], strong and 0.42 or 0.07)
+			row.fill:ClearAllPoints()
+			row.fill:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
+			row.fill:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 1)
+		end
 		row.rule:SetVertexColor(color[1], color[2], color[3], 0.28)
+		if details then
+			-- Reborn source rows have two text lines; give both ends room to breathe.
+			row:SetHeight(WINDOW.ROW + 12)
+			row.label:ClearAllPoints()
+			row.label:SetPoint("TOPLEFT", row, "TOPLEFT", 5, -4)
+			row.label:SetHeight(9)
+			row.value:ClearAllPoints()
+			row.value:SetPoint("TOPRIGHT", row, "TOPRIGHT", -5, -4)
+			if not row.detail then
+				row.detail = Font(row, 7, BASE.MUTED)
+				row.detail:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 5, 4)
+				row.detail:SetWidth(WINDOW.INNER - 10)
+				row.detail:SetHeight(8)
+			end
+			row.detail:SetText(details)
+			row.detail:Show()
+		else
+			row:SetHeight(WINDOW.ROW)
+			row.label:ClearAllPoints()
+			row.label:SetPoint("LEFT", row, "LEFT", 5, 0)
+			row.label:SetHeight(11)
+			row.value:ClearAllPoints()
+			row.value:SetPoint("RIGHT", row, "RIGHT", -5, 0)
+			if row.detail then row.detail:Hide() end
+		end
 		if share then
-			row.fill:SetWidth(math.max(1, INNER * share))
-			row.fill:SetVertexColor(color[1], color[2], color[3], 0.32)
+			row.fill:SetWidth(math.max(1, WINDOW.INNER * share))
+			if details then
+				-- A stronger pass of the fatal-hit red marks the proportional share.
+				row.fill:SetVertexColor(1.00, 0.36, 0.30, 0.42)
+			else
+				row.fill:SetVertexColor(color[1], color[2], color[3], 0.32)
+			end
 			row.fill:Show()
 		else
 			row.fill:Hide()
 		end
 		At(row, fallen.box, 6, -y)
-		y = y + ROW
+		y = y + WINDOW.ROW + (details and 12 or 0)
 	end
 	-- A small title over a part.
 	local function Head(text)
 		heads = heads + 1
 		local head = fallen.heads[heads]
 		if not head then
-			head = Font(fallen.box, 8, MUTED)
+			head = Font(fallen.box, 8, BASE.MUTED)
 			fallen.heads[heads] = head
 		end
 		head:SetText(text)
@@ -4196,11 +4894,11 @@ local function DrawFallen(run)
 	local killer = death.killer
 	if killer then
 		local name = killer.area and "A ground effect" or ((killer.who or "?")..(killer.what and ("  \194\183  "..killer.what) or ""))
-		Line(name, (killer.amount and Short(killer.amount) or "")..(killer.crit and " crit" or ""), { 1.00, 0.36, 0.30 }, nil, true)
+		Line(name, (killer.amount and Short(killer.amount) or "")..(killer.crit and (" "..SurvivorUI_T("Crit")) or ""), { 1.00, 0.36, 0.30 }, nil, true)
 	end
 	local hits = death.hits or {}
 	if table.getn(hits) > 0 then
-		Head(SurvivorUI_T("ITS LAST 10 SECONDS"))
+		Head(SurvivorUI_T("LAST 4 HITS"))
 		for index = 1, math.min(4, table.getn(hits)) do
 			local hit = hits[index]
 			Line(string.format("%.1fs  ", Num(hit.ago))..(hit.who or "?")..(hit.what and ("  \194\183  "..hit.what) or ""),
@@ -4213,13 +4911,18 @@ local function DrawFallen(run)
 		total = total + Num(kind.dmg)
 	end
 	if total > 0 then
-		Head(SurvivorUI_T("DAMAGE TAKEN, BY KIND"))
+		local reborn = run.tracker and run.tracker.reborn
+		Head(SurvivorUI_T(reborn and "TOP 4 DAMAGE TAKEN BY SOURCE" or "TOP 4 DAMAGE TAKEN BY KIND"))
 		for index = 1, math.min(4, table.getn(kinds)) do
 			local kind = kinds[index]
 			local share = Num(kind.dmg) / total
 			local word = kind.source or "?"
-			Line(SurvivorUI_T(string.upper(string.sub(word, 1, 1))..string.sub(word, 2)), math.floor(share * 100 + 0.5).."%  "..Short(kind.dmg),
-				fallen.colors[word] or WHITE, share)
+			local label = SurvivorUI_T(string.upper(string.sub(word, 1, 1))..string.sub(word, 2))
+			local details
+			if reborn then
+				details = SurvivorUI_TF("{1} blows · biggest {2} · {3}%", Num(kind.hits), Short(kind.biggest), math.floor(share * 100 + 0.5))
+			end
+			Line(label, Short(kind.dmg), fallen.colors[word] or BASE.WHITE, share, nil, details)
 		end
 	end
 	HideRows(fallen.box, used + 1)
@@ -4242,7 +4945,7 @@ function statsPanel.Row(index)
 	local row = box.rows[index]
 	if not row then
 		row = CreateFrame("Frame", nil, box)
-		row:SetWidth(INNER)
+		row:SetWidth(WINDOW.INNER)
 		row.wash = Flat(row, "BACKGROUND")
 		row.wash:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -1)
 		row.wash:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 1)
@@ -4250,10 +4953,10 @@ function statsPanel.Row(index)
 		row.rule:SetHeight(1)
 		row.rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 0, 0)
 		row.rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 0, 0)
-		row.label = Font(row, 10, WHITE)
+		row.label = Font(row, 10, BASE.WHITE)
 		row.label:SetPoint("LEFT", row, "LEFT", 5, 0)
 		row.label:SetHeight(11)
-		row.value = Font(row, 10, WHITE, nil, "RIGHT")
+		row.value = Font(row, 10, BASE.WHITE, nil, "RIGHT")
 		row.value:SetPoint("RIGHT", row, "RIGHT", -5, 0)
 		row:EnableMouse(true)
 		row:SetScript("OnEnter", function()
@@ -4289,7 +4992,7 @@ function statsPanel.Draw(run)
 	Nothing(box, nil)
 	-- A number the game had not sent reads as 0, as in the Stats panel.
 	local stats = setmetatable({}, { __index = function(_, key) return kept[key] or 0 end })
-	local used, y = 0, TOP
+	local used, y = 0, WINDOW.TOP
 	local function Place(height, label, value, color, tip)
 		used = used + 1
 		local row = statsPanel.Row(used)
@@ -4351,9 +5054,9 @@ end
 -- renamed it after the run) goes in a row under them. Hover one for its name.
 
 local talentBox = Box(SurvivorUI_T("Talents"))
-local PICK, PICK_STEP = 16, 18    -- four columns to a tree, three trees across a panel
-local TREE_WIDTH = math.floor(INNER / 3)
-local TREE_TOP = TOP + 13
+local TALENT_LAYOUT = { PICK = 16, PICK_STEP = 18 }    -- three columns per tree, three trees across a panel
+TALENT_LAYOUT.TREE_WIDTH = math.floor(WINDOW.INNER / 3)
+TALENT_LAYOUT.TREE_TOP = WINDOW.TOP + 13
 talentBox.labels = {}
 
 local function PickSpot(index)
@@ -4362,16 +5065,16 @@ local function PickSpot(index)
 		return spot
 	end
 	spot = CreateFrame("Frame", nil, talentBox)
-	spot:SetWidth(PICK)
-	spot:SetHeight(PICK)
+	spot:SetWidth(TALENT_LAYOUT.PICK)
+	spot:SetHeight(TALENT_LAYOUT.PICK)
 	spot:EnableMouse(true)
 	spot.icon = spot:CreateTexture(nil, "ARTWORK")
 	spot.icon:SetAllPoints(spot)
 	spot.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-	spot.rank = Font(spot, 9, WHITE, "OUTLINE", "RIGHT")
+	spot.rank = Font(spot, 9, BASE.WHITE, "OUTLINE", "RIGHT")
 	spot.rank:SetPoint("BOTTOMRIGHT", spot, "BOTTOMRIGHT", 0, 0)
 	spot:SetScript("OnEnter", function()
-		GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
+		Aside(this, 2)
 		GameTooltip:SetText(SurvivorUI_Native(this.name), 1, 0.82, 0)
 		GameTooltip:AddLine(SurvivorUI_TF("Rank {1}", this.points), 1, 1, 1)
 		GameTooltip:Show()
@@ -4400,35 +5103,59 @@ end
 local function DrawRebornTalents(run)
 	local trees = SurvivorUI_REBORN_TALENT_TREES
 		and SurvivorUI_REBORN_TALENT_TREES[string.lower(run.classKey or "")] or {}
-	local points, opened = {}, {}
-	for tree, key, rank in string.gfind(run.picks or "", "R(%d+):([^:|]+):(%d+)") do
-		local index = tonumber(tree)
-		points[key] = tonumber(rank)
-		if index then
-			opened[index] = true
+	local points, opened, hubs = {}, {}, {}
+	local exactHubs = run.picks == "B" or string.sub(run.picks or "", 1, 2) == "B|"
+	for token in string.gfind(run.picks or "", "([^|]+)") do
+		local _, _, tree, key, rank = string.find(token, "^R(%d+):([^:|]+):(%d+)$")
+		if tree then
+			local index = tonumber(tree)
+			points[key] = tonumber(rank)
+			if index then
+				opened[index] = true
+			end
+		else
+			local _, _, hub = string.find(token, "^H(%d+)$")
+			if hub then
+				hubs[tonumber(hub)] = true
+			end
 		end
 	end
 	local count, tiers, spent = 0, 0, {}
 	for index = 1, table.getn(trees) do
 		local tree = trees[index]
-		local left = 6 + (index - 1) * TREE_WIDTH
+		local left = 6 + (index - 1) * TALENT_LAYOUT.TREE_WIDTH
 		local label = talentBox.labels[index]
 		if not label then
-			label = Font(talentBox, 9, MUTED)
+			label = Font(talentBox, 9, BASE.MUTED, nil, "CENTER")
 			talentBox.labels[index] = label
 		end
-		label:SetPoint("TOPLEFT", talentBox, "TOPLEFT", left, -TOP)
+		label:ClearAllPoints()
+		label:SetWidth(TALENT_LAYOUT.TREE_WIDTH)
+		label:SetJustifyH("CENTER")
+		label:SetPoint("TOPLEFT", talentBox, "TOPLEFT", left, -WINDOW.TOP)
 		label:SetText(SurvivorUI_Native(tree.name))
-		-- One point opens a tree; only ranked trees can be inferred from this loadout.
-		spent[index] = opened[index - 1] and 1 or 0
+		-- Center the three-column grid by its occupied columns within this tree's third.
+		local minCol, maxCol
+		for each = 1, table.getn(tree) do
+			local col = tonumber(tree[each].col) or 0
+			minCol = minCol and math.min(minCol, col) or col
+			maxCol = maxCol and math.max(maxCol, col) or col
+		end
+		local gridLeft = left
+		if minCol then
+			local gridWidth = (maxCol - minCol) * TALENT_LAYOUT.PICK_STEP + TALENT_LAYOUT.PICK
+			gridLeft = left + math.floor((TALENT_LAYOUT.TREE_WIDTH - gridWidth) / 2) - minCol * TALENT_LAYOUT.PICK_STEP
+		end
+		-- New snapshots retain the exact hub flag; older R-only snapshots infer it.
+		spent[index] = exactHubs and (hubs[index - 1] and 1 or 0) or (opened[index - 1] and 1 or 0)
 		for each = 1, table.getn(tree) do
 			local talent = tree[each]
 			local rank = points[talent.key]
 			count = count + 1
 			local spot = PickSpot(count)
 			PaintPick(spot, talent.name, rank, talent.max, talent.icon)
-			spot:SetPoint("TOPLEFT", talentBox, "TOPLEFT", left + talent.col * PICK_STEP,
-				-TREE_TOP - talent.row * PICK_STEP)
+			spot:SetPoint("TOPLEFT", talentBox, "TOPLEFT", gridLeft + (tonumber(talent.col) or 0) * TALENT_LAYOUT.PICK_STEP,
+				-TALENT_LAYOUT.TREE_TOP - talent.row * TALENT_LAYOUT.PICK_STEP)
 			spent[index] = spent[index] + (rank or 0)
 			points[talent.key] = nil
 			tiers = math.max(tiers, talent.row + 1)
@@ -4436,20 +5163,21 @@ local function DrawRebornTalents(run)
 	end
 	talentBox.note:SetText(table.concat(spent, " / "))
 	-- Keep unknown keys visible if the official catalogue changed after the run.
-	local y, across = -TREE_TOP - tiers * PICK_STEP, 0
+	local y, across = -TALENT_LAYOUT.TREE_TOP - tiers * TALENT_LAYOUT.PICK_STEP, 0
 	for key, rank in pairs(points) do
 		count = count + 1
 		local spot = PickSpot(count)
 		PaintPick(spot, key, rank)
-		spot:SetPoint("TOPLEFT", talentBox, "TOPLEFT", 6 + across * PICK_STEP, y)
+		spot:SetPoint("TOPLEFT", talentBox, "TOPLEFT", 6 + across * TALENT_LAYOUT.PICK_STEP, y)
 		across = across + 1
 	end
 	HideRows(talentBox, count + 1)
-	return -y + (across > 0 and PICK_STEP or 0) + 6
+	return -y + (across > 0 and TALENT_LAYOUT.PICK_STEP or 0) + 6
 end
 
 local function DrawTalents(run)
-	if string.find(run.picks or "", "R%d+:") then
+	local picks = run.picks or ""
+	if string.find(picks, "R%d+:") or picks == "B" or string.sub(picks, 1, 2) == "B|" then
 		return DrawRebornTalents(run)
 	end
 	local trees = SurvivorUI_TALENT_TREES and SurvivorUI_TALENT_TREES[run.classKey or ""] or {}
@@ -4460,13 +5188,13 @@ local function DrawTalents(run)
 	local count, tiers, spent = 0, 0, {}
 	for index = 1, table.getn(trees) do
 		local tree = trees[index]
-		local left = 6 + (index - 1) * TREE_WIDTH
+		local left = 6 + (index - 1) * TALENT_LAYOUT.TREE_WIDTH
 		local label = talentBox.labels[index]
 		if not label then
-			label = Font(talentBox, 9, MUTED)
+			label = Font(talentBox, 9, BASE.MUTED)
 			talentBox.labels[index] = label
 		end
-		label:SetPoint("TOPLEFT", talentBox, "TOPLEFT", left, -TOP)
+		label:SetPoint("TOPLEFT", talentBox, "TOPLEFT", left, -WINDOW.TOP)
 		label:SetText(SurvivorUI_Native(tree.name))
 		spent[index] = 0
 		for each = 1, table.getn(tree) do
@@ -4475,35 +5203,35 @@ local function DrawTalents(run)
 			count = count + 1
 			local spot = PickSpot(count)
 			PaintPick(spot, talent[1], rank, talent[4])
-			spot:SetPoint("TOPLEFT", talentBox, "TOPLEFT", left + talent[3] * PICK_STEP, -TREE_TOP - talent[2] * PICK_STEP)
+			spot:SetPoint("TOPLEFT", talentBox, "TOPLEFT", left + talent[3] * TALENT_LAYOUT.PICK_STEP, -TALENT_LAYOUT.TREE_TOP - talent[2] * TALENT_LAYOUT.PICK_STEP)
 			spent[index] = spent[index] + (rank or 0)
 			points[talent[1]] = nil
 			tiers = math.max(tiers, talent[2] + 1)
 		end
 	end
 	talentBox.note:SetText(table.concat(spent, " / "))
-	local y, across = -TREE_TOP - tiers * PICK_STEP, 0
+	local y, across = -TALENT_LAYOUT.TREE_TOP - tiers * TALENT_LAYOUT.PICK_STEP, 0
 	for name, rank in pairs(points) do
 		count = count + 1
 		local spot = PickSpot(count)
 		PaintPick(spot, name, rank)
-		spot:SetPoint("TOPLEFT", talentBox, "TOPLEFT", 6 + across * PICK_STEP, y)
+		spot:SetPoint("TOPLEFT", talentBox, "TOPLEFT", 6 + across * TALENT_LAYOUT.PICK_STEP, y)
 		across = across + 1
 	end
 	HideRows(talentBox, count + 1)
-	return -y + (across > 0 and PICK_STEP or 0) + 6
+	return -y + (across > 0 and TALENT_LAYOUT.PICK_STEP or 0) + 6
 end
 
-local BOXES = { tracker, talentBox, runBox, buildBox, damageBox, critBox, lootBox, fallen.box, statsPanel.box }
+HISTORY_UI.BOXES = { tracker, talentBox, runBox, buildBox, damageBox, critBox, lootBox, fallen.box, statsPanel.box }
 
 -- A panel at its column's next place, its height given; the place under it
 -- comes back.
 local function Stack(box, column, y, height)
 	box:SetHeight(height)
 	box:ClearAllPoints()
-	box:SetPoint("TOPLEFT", window, "TOPLEFT", PAD + (column - 1) * (BOX + GAP), -y)
+	box:SetPoint("TOPLEFT", window, "TOPLEFT", WINDOW.PAD + (column - 1) * (WINDOW.BOX + WINDOW.GAP), -y)
 	box:Show()
-	return y + height + GAP
+	return y + height + WINDOW.GAP
 end
 
 -- Draw in parts, a function each: the game's Lua (5.0, from the game's
@@ -4526,8 +5254,8 @@ local function DrawEmpty()
 	SetBadge(firstBadge, nil)
 	SetBadge(secondBadge, nil)
 	classIcon:Hide()
-	Theme(GOLD)
-	for _, box in pairs(BOXES) do
+	Theme(BASE.GOLD)
+	for _, box in pairs(HISTORY_UI.BOXES) do
 		box:Hide()
 	end
 	rule:Hide()
@@ -4618,7 +5346,7 @@ local function DrawHeader(run, final, moment)
 	end
 	if coords then
 		-- Cut square inside the art's round edge.
-		local cutX, cutY = (coords[2] - coords[1]) * CROP, (coords[4] - coords[3]) * CROP
+		local cutX, cutY = (coords[2] - coords[1]) * BADGE.CROP, (coords[4] - coords[3]) * BADGE.CROP
 		classIcon.texture:SetTexture(texture)
 		classIcon.texture:SetTexCoord(coords[1] + cutX, coords[2] - cutX, coords[3] + cutY, coords[4] - cutY)
 		PaintIcon({ r, g, b })
@@ -4632,7 +5360,8 @@ local function DrawHeader(run, final, moment)
 	local light = Light({ r, g, b })
 	-- The level as the run tracker and the XP bar write it, "Lv. 18", in the
 	-- line's own color (the class's, lighter).
-	heroText:SetText(SurvivorUI_TF("Lv. {1}", Num(moment.level)).."  "..SurvivorUI_T(run.race or "").." "..SurvivorUI_T(run.class or ""))
+	local race = string.gsub(run.race or "", "(%a)([%a]*)", function(first, rest) return string.upper(first)..rest end)
+	heroText:SetText(SurvivorUI_TF("Lv. {1}", Num(moment.level)).."  "..SurvivorUI_T(race).." "..SurvivorUI_T(run.class or ""))
 	heroText:SetTextColor(light[1], light[2], light[3])
 	party.Draw(run)
 	-- Its affixes as kept (v3.0.37 on, the record's), else its tracker's.
@@ -4643,15 +5372,16 @@ local function DrawHeader(run, final, moment)
 			table.insert(affixes, run.tracker.affixes[each].name)
 		end
 	end
-	DrawMods(run.mods, run.heroic, affixes, run.hyper)
+	local diff = run.diff or (run.tracker and run.tracker.diff)
+	DrawMods(run.mods, run.heroic, affixes, run.hyper, diff)
 end
 
 -- The panels in their four columns, the window's height to hold them.
 local function DrawPanels(moment, base)
-	-- The run: its tracker, its numbers, its loot. The hero: the build and
-	-- the talents. The damage: done, the biggest crits, what felled the hero.
+	-- The run: its tracker and its numbers. The hero: the build and the talents.
+	-- The damage: done, the biggest crits, the loot, what felled the hero.
 	-- The hero's numbers.
-	local first = HEADER
+	local first = WINDOW.HEADER
 	local left = first
 	if moment.tracker then
 		left = Stack(tracker, 1, left, DrawTracker(moment.tracker, moment.result))
@@ -4659,7 +5389,6 @@ local function DrawPanels(moment, base)
 		tracker:Hide()
 	end
 	left = Stack(runBox, 1, left, DrawRun(moment, base))
-	left = Stack(lootBox, 1, left, DrawLoot(moment))
 	local middle = Stack(buildBox, 2, first, DrawBuild(moment))
 	if moment.picks then
 		middle = Stack(talentBox, 2, middle, DrawTalents(moment))
@@ -4668,15 +5397,18 @@ local function DrawPanels(moment, base)
 	end
 	local right = Stack(damageBox, 3, first, DrawDamage(moment))
 	right = Stack(critBox, 3, right, DrawCrits(moment))
-	-- What felled the hero, on a fall kept since v3.0.9.
-	if moment.death and moment.result == "dead" then
-		right = Stack(fallen.box, 3, right, DrawFallen(moment))
-	else
-		fallen.box:Hide()
-	end
 	-- The hero's numbers, a column of their own.
 	local fourth = Stack(statsPanel.box, 4, first, statsPanel.Draw(moment))
-	window:SetHeight(math.max(left, middle, right, fourth) - GAP + PAD + FOOTER)
+	-- When Fallen to is present, keep it below Biggest Crits and move Loot
+	-- beneath Stats. Otherwise Loot remains directly below Biggest Crits.
+	if moment.death and moment.result == "dead" then
+		fourth = Stack(lootBox, 4, fourth, DrawLoot(moment))
+		right = Stack(fallen.box, 3, right, DrawFallen(moment))
+	else
+		right = Stack(lootBox, 3, right, DrawLoot(moment))
+		fallen.box:Hide()
+	end
+	window:SetHeight(math.max(left, middle, right, fourth) - WINDOW.GAP + WINDOW.PAD + HISTORY_UI.FOOTER)
 end
 
 Draw = function()

@@ -77,6 +77,7 @@ local RESPAWN = { 1.00, 0.28, 0.22 }  -- the guardian leash warning.
 local DEFAULTS = {
 	worldDowned = true, worldCaches = true, worldLairs = true, worldArrows = true,
 	worldOrbs = true, worldBars = false, markDrawn = true, worldBeams = true,
+	worldTreasureGoblins = false,
 	rangeMinimap = false, rangeWorld = false,
 	-- The guardians' rings (below, and MapPins.lua's on the minimap).
 	leashWake = true, leashReset = false, leashWarn = false, leashMinimap = false,
@@ -88,6 +89,9 @@ local DEFAULTS = {
 -- hero stands in front.
 local BEAM_TALL, BEAM_WIDE, POOL_WIDE = 6, 2.4, 3.4
 local BEAM_COLOR = { 1.00, 0.77, 0.27 }
+-- Treasure Goblins use a shorter, wider, green beacon and a brighter pulsing pool.
+local GOBLIN_BEAM_TALL, GOBLIN_BEAM_WIDE, GOBLIN_POOL_WIDE = 4.8, 3.0, 4.6
+local GOBLIN_BEAM_COLOR = { 0.38, 1.00, 0.58 }
 -- The range rings (Lucas, 2026-11-02, after an idea of ProTecz's): as far as
 -- the build's longest spell strikes (BuildList.lua, SurvivorUI_LongestReach),
 -- round the hero: on the minimap along MAP_POINTS points of its circle, on
@@ -342,6 +346,7 @@ end
 -- What there is: the catalog's anchors, the friends down, the units' health.
 
 local spots = {}                 -- this read's: { anchor, attachment, lift, look, ... }
+local treasureGoblinSpots = {}   -- live Reborn units, refreshed independently of the anchor catalog
 local heroAt                     -- { x, y, z } from AZS_GetPlayerPosition, read each frame
 local base                       -- an anchor that stays put, for spots by offset: { id, x, y, z }
 local rangeAnchor                -- Reborn's moving local-player anchor, used by its Character ring
@@ -417,6 +422,7 @@ local function EnemySpot(entry, health)
 		end
 	end
 	return { anchor = entry.anchorId, attachment = attachment, lift = lift, look = "enemy", kind = entry.kind,
+		x = reborn and entry.x or nil, y = reborn and entry.y or nil, z = reborn and (entry.z or 0) or nil,
 		mark = mark, defaultIcon = defaultIcon, bar = bar, showName = reborn,
 		arrow = reborn and (mark or defaultIcon) ~= nil,
 		name = entry.name, hp = unit and unit[1], hpm = unit and unit[2],
@@ -624,7 +630,12 @@ end
 -- A beam from its spot on the ground (low) to BEAM_TALL yards up (high), as
 -- wide as the ground's yards there; the pool squashed as the camera tilts (a
 -- yard up looks shorter than a yard across as the camera looks down).
-local function PaintLight(light, low, high, hero, phase)
+local function PaintLight(light, low, high, hero, phase, style)
+	local goblin = style == "goblin"
+	local beamTall = goblin and GOBLIN_BEAM_TALL or BEAM_TALL
+	local beamWide = goblin and GOBLIN_BEAM_WIDE or BEAM_WIDE
+	local poolWide = goblin and GOBLIN_POOL_WIDE or POOL_WIDE
+	local color = goblin and GOBLIN_BEAM_COLOR or BEAM_COLOR
 	local yard = low.uiUnitsPerYard
 	local tall = high.y - low.y
 	if not yard or yard <= 0 or tall <= 1 then
@@ -632,25 +643,26 @@ local function PaintLight(light, low, high, hero, phase)
 		light.beam:Hide()
 		return
 	end
-	local wide = BEAM_WIDE * yard
+	local wide = beamWide * yard
 	light.beam:ClearAllPoints()
 	light.beam:SetPoint("BOTTOM", beams, "BOTTOMLEFT", low.x, low.y)
 	light.beam:SetWidth(wide)
 	light.beam:SetHeight(tall)
-	local up = math.min(1, tall / (BEAM_TALL * yard))
+	local up = math.min(1, tall / (beamTall * yard))
 	local squash = math.max(0.25, math.sqrt(1 - up * up))
-	local pool = POOL_WIDE * yard
+	local pool = poolWide * yard
 	light.pool:ClearAllPoints()
 	light.pool:SetPoint("CENTER", beams, "BOTTOMLEFT", low.x, low.y)
 	light.pool:SetWidth(pool)
 	light.pool:SetHeight(pool * squash)
-	local a = 0.85 + 0.15 * math.sin(GetTime() * 2.2 + phase)
+	local a = goblin and (0.62 + 0.38 * math.sin(GetTime() * 5.0 + phase))
+		or (0.85 + 0.15 * math.sin(GetTime() * 2.2 + phase))
 	if hero and hero.x and math.abs(hero.x - low.x) < wide * 0.7 and hero.y < high.y
 			and hero.y > low.y - 3 * yard and (hero.cameraDepth or 0) < (low.cameraDepth or 0) then
 		a = a * 0.35
 	end
-	light.beam:SetVertexColor(BEAM_COLOR[1], BEAM_COLOR[2], BEAM_COLOR[3], a)
-	light.pool:SetVertexColor(BEAM_COLOR[1], BEAM_COLOR[2], BEAM_COLOR[3], a * 0.8)
+	light.beam:SetVertexColor(color[1], color[2], color[3], a)
+	light.pool:SetVertexColor(color[1], color[2], color[3], a * 0.8)
 	light.pool:Show()
 	light.beam:Show()
 end
@@ -805,6 +817,22 @@ local function Paint(mark, spot, x, y, yards)
 		icon:SetHeight(26 * pulse)
 		icon:SetPoint("CENTER", mark, "CENTER", 0, 0)
 		icon:Show()
+	elseif look == "goblin" then
+		local pulse = 1 + 0.12 * math.sin(GetTime() * 5.0)
+		icon:SetTexture(ART.."RebornPinTreasureGoblin")
+		icon:SetWidth(26 * pulse)
+		icon:SetHeight(26 * pulse)
+		icon:SetPoint("CENTER", mark, "CENTER", 0, 0)
+		icon:Show()
+		-- Survivor Plates owns the goblin's name when its Reborn goblin
+		-- plates are active; keep the world marker's icon and beam either way.
+		if not (SurvivorPlates_GoblinPlatesOn and SurvivorPlates_GoblinPlatesOn()) then
+			name:SetText(SurvivorUI_T and SurvivorUI_T("Treasure Goblin") or "Treasure Goblin")
+			name:SetTextColor(0.48, 1.00, 0.62)
+			name:ClearAllPoints()
+			name:SetPoint("BOTTOM", icon, "TOP", 0, 1)
+			name:Show()
+		end
 	elseif look == "cache" then
 		local texture = SurvivorUI_IsReborn() and CACHE_ICONS[spot.cacheKind or "normal"] or "PinCache"
 		icon:SetTexture(ART..(texture or CACHE_ICONS.normal))
@@ -871,6 +899,8 @@ local function SpotIcon(spot)
 		return spot.mark or (spot.defaultIcon and ART..spot.defaultIcon)
 	elseif spot.look == "cache" and SurvivorUI_IsReborn() then
 		return ART..(CACHE_ICONS[spot.cacheKind or "normal"] or CACHE_ICONS.normal)
+	elseif spot.look == "goblin" and SurvivorUI_IsReborn() then
+		return ART.."RebornPinTreasureGoblin"
 	end
 	return ART..(ICONS[spot.look] or "PinCache")
 end
@@ -928,6 +958,55 @@ local function Spot(wx, wy, wz)
 	return { anchorId = base.id, attachment = "position", offset = { x = wx - base.x, y = wy - base.y, z = wz - base.z } }
 end
 
+-- Follow the game's Goblins.lua: its active vault entry selects the live
+-- creatures, and their positions are refreshed at the same 0.05-second cadence.
+-- These spots have no world-anchor GUID; Draw projects their coordinates from
+-- the moving local-player anchor instead.
+local GOBLIN_READ_EVERY = 0.05
+local goblinReadAt, goblinEntry
+
+local function RefreshTreasureGoblins()
+	if not (SurvivorUI_IsReborn() and On("worldTreasureGoblins")
+		and type(AZS_VAULT) == "table" and AZS_VAULT.st == "open"
+		and type(AZS_WorldUnits) == "function") then
+		treasureGoblinSpots = {}
+		goblinReadAt, goblinEntry = nil, nil
+		return
+	end
+	local entry = tonumber(AZS_VAULT.e)
+	if not entry then
+		treasureGoblinSpots = {}
+		goblinReadAt, goblinEntry = nil, nil
+		return
+	end
+	if goblinEntry ~= entry then
+		goblinEntry = entry
+		goblinReadAt = nil
+		treasureGoblinSpots = {}
+	end
+	local now = GetTime()
+	if goblinReadAt and now - goblinReadAt < GOBLIN_READ_EVERY then
+		return
+	end
+	goblinReadAt = now
+	local ok, units = pcall(AZS_WorldUnits, 0)
+	if not ok or type(units) ~= "table" then
+		treasureGoblinSpots = {}
+		return
+	end
+	local found = {}
+	for index = 1, table.getn(units) do
+		local unit = units[index]
+		local x, y = type(unit) == "table" and tonumber(unit.x), type(unit) == "table" and tonumber(unit.y)
+		if type(unit) == "table" and tonumber(unit.entry) == entry and unit.alive and x and y then
+			table.insert(found, { x = x, y = y, z = tonumber(unit.z) or 0,
+				look = "goblin", name = unit.name or "Treasure Goblin",
+				arrow = true, beam = true, beamStyle = "goblin", lift = 1.8 })
+		end
+	end
+	treasureGoblinSpots = found
+end
+
 local function HideFrom(list, first)
 	for index = first, table.getn(list) do
 		list[index]:Hide()
@@ -935,6 +1014,11 @@ local function HideFrom(list, first)
 end
 
 local function Draw()
+	-- Reborn has a moving local-player anchor, so use it as the projection
+	-- origin even when this run has no cache or guardian-lair anchor.
+	if SurvivorUI_IsReborn() and rangeAnchor and heroAt then
+		base = { id = rangeAnchor.id, x = heroAt.x, y = heroAt.y, z = heroAt.z }
+	end
 	local requests, wanted = {}, {}
 	for index = 1, table.getn(spots) do
 		local spot = spots[index]
@@ -948,14 +1032,29 @@ local function Draw()
 			table.insert(wanted, spot)
 		end
 	end
+	-- Goblins have live coordinates but no anchor id to match. Project each
+	-- from the moving player anchor just like the other coordinate-based spots.
+	for index = 1, table.getn(treasureGoblinSpots) do
+		local spot = treasureGoblinSpots[index]
+		if base and spot.x and spot.y then
+			table.insert(requests, Spot(spot.x, spot.y, spot.z + (spot.lift or 0)))
+			table.insert(wanted, spot)
+		end
+	end
 	-- Each beam's foot and top.
 	local lit = {}
 	for index = 1, table.getn(wanted) do
 		local spot = wanted[index]
 		if spot.beam then
-			table.insert(requests, { anchorId = spot.anchor, attachment = "position", offset = { x = 0, y = 0, z = 0 } })
-			table.insert(requests, { anchorId = spot.anchor, attachment = "position", offset = { x = 0, y = 0, z = BEAM_TALL } })
-			table.insert(lit, table.getn(requests) - 1)
+			local height = spot.beamStyle == "goblin" and GOBLIN_BEAM_TALL or BEAM_TALL
+			if spot.anchor then
+				table.insert(requests, { anchorId = spot.anchor, attachment = "position", offset = { x = 0, y = 0, z = 0 } })
+				table.insert(requests, { anchorId = spot.anchor, attachment = "position", offset = { x = 0, y = 0, z = height } })
+			else
+				table.insert(requests, Spot(spot.x, spot.y, spot.z))
+				table.insert(requests, Spot(spot.x, spot.y, spot.z + height))
+			end
+			table.insert(lit, { first = table.getn(requests) - 1, style = spot.beamStyle })
 		end
 	end
 	-- The hero's spot, for the arrows' way and the beams it stands in front of.
@@ -998,10 +1097,11 @@ local function Draw()
 	local hero = heroIndex and entries[heroIndex]
 	local glowing = 0
 	for index = 1, table.getn(lit) do
-		local low, high = entries[lit[index]], entries[lit[index] + 1]
+		local beam = lit[index]
+		local low, high = entries[beam.first], entries[beam.first + 1]
 		if low and high and low.state == "onScreen" and high.state == "onScreen" and low.x and high.x then
 			glowing = glowing + 1
-			PaintLight(Light(glowing), low, high, hero and hero.state == "onScreen" and hero or nil, index)
+			PaintLight(Light(glowing), low, high, hero and hero.state == "onScreen" and hero or nil, index, beam.style)
 		end
 	end
 	HideLights(glowing + 1)
@@ -1020,11 +1120,13 @@ local function Draw()
 		local ways = {}
 		for index = 1, math.min(table.getn(away), MOST_ARROWS) do
 			local spot = away[index]
-			local dx, dy, dz = spot.x - heroAt.x, spot.y - heroAt.y, 0
-			local length = math.sqrt(dx * dx + dy * dy)
-			if length > 0.5 then
-				table.insert(ways, spot)
-				table.insert(requests, Spot(heroAt.x + dx / length * WAY, heroAt.y + dy / length * WAY, heroAt.z))
+			if spot.x and spot.y and heroAt then
+				local dx, dy = spot.x - heroAt.x, spot.y - heroAt.y
+				local length = math.sqrt(dx * dx + dy * dy)
+				if length > 0.5 then
+					table.insert(ways, spot)
+					table.insert(requests, Spot(heroAt.x + dx / length * WAY, heroAt.y + dy / length * WAY, heroAt.z))
+				end
 			end
 		end
 		if table.getn(ways) > 0 then
@@ -1517,6 +1619,7 @@ local function Frame()
 	end
 	local p = AZS_GetPlayerPosition()
 	heroAt = p and p.x and p.y and { x = p.x, y = p.y, z = p.z or 0 } or nil
+	RefreshTreasureGoblins()
 	Draw()
 	DrawRing()
 end

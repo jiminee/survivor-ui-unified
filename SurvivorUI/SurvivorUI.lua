@@ -809,6 +809,10 @@ local noted, notedAt, notedRecord, notedTop
 
 -- The ability a crit's line names, as Biggest Crits names it.
 local function CritAbility(line)
+	local _, _, periodicAbility = string.find(line or "", "^.+ suffers %d+ .+ damage from your (.-)%.?$")
+	if periodicAbility then
+		return periodicAbility
+	end
 	local _, _, ability = string.find(line, "^Your (.+) crits ")
 	if ability then
 		return ability
@@ -1360,6 +1364,19 @@ for index = 1, DEBUFFS do
 end
 
 local function UpdateDebuffs()
+	-- Never leave icons from a previous target/combat state visible.
+	-- This also handles the player dying while the target remains selected.
+	if not UnitExists("target")
+		or UnitIsDead("target") or UnitIsGhost("target")
+		or UnitIsDead("player") or UnitIsGhost("player") then
+		for index = 1, DEBUFFS do
+			local icon = debuffs[index]
+			icon.count:SetText("")
+			icon:Hide()
+		end
+		return
+	end
+
 	-- Reborn supplies boss and guardian debuffs by the target's game ID.
 	-- Read the current AZS_TARGET and API each update: Reborn replaces its
 	-- tables as target and debuff data change.
@@ -1392,6 +1409,7 @@ local function UpdateDebuffs()
 			icon.count:SetText(count and count > 1 and count or "")
 			icon:Show()
 		else
+			icon.count:SetText("")
 			icon:Hide()
 		end
 	end
@@ -1407,9 +1425,7 @@ unitUpdater:SetScript("OnUpdate", function()
 	elapsed = 0
 	UpdateUnitFrame(player)
 	UpdateUnitFrame(target)
-	if UnitExists("target") then
-		UpdateDebuffs()
-	end
+	UpdateDebuffs()
 end)
 
 local function HideStockUnitFrames()
@@ -4201,14 +4217,6 @@ local RANGED = { ["Auto Shot"] = true, ["Shoot"] = true, ["Shot"] = true, ["Auto
 local iconCache, iconCacheAt = {}, 0
 
 local function SourceIcon(source, spellId)
-	-- Reborn's combat feed supplies the exact spell ID for pet abilities;
-	-- prefer it before the name cache, which cannot distinguish unknown pets.
-	if spellId and SurvivorUI_MeterIcon then
-		local icon = SurvivorUI_MeterIcon(source, spellId)
-		if icon then
-			return icon, false
-		end
-	end
 	-- Melee hits use the weapon currently equipped in the main hand.
 	if source == "Melee" then
 		return GetInventoryItemTexture("player", 16) or OWN_ICON, false
@@ -4236,6 +4244,15 @@ local function SourceIcon(source, spellId)
 	end
 	-- Use the resolved icon when available.
 	if iconCache[source] then return iconCache[source], false end
+
+	-- Reborn's combat feed is the last resort: keep the meter's normal
+	-- name-based result first, including its summoned-pet icon fallback.
+	if spellId and SurvivorUI_MeterIcon then
+		local icon = SurvivorUI_MeterIcon(source, spellId)
+		if icon then
+			return icon, false
+		end
+	end
 
 	-- Show the SurvivorUI icon only when no source icon can be found.
 	return OWN_ICON, true
@@ -4447,7 +4464,7 @@ do
 				if one.kind == "damage" and one.anchorId and amount then
 					local hit = table.remove(feed.spare) or {}
 					hit.at, hit.id, hit.name, hit.amount, hit.crit = now, one.anchorId, one.targetName, amount, one.critical
-					hit.ability, hit.meter, hit.source, hit.spellId, hit.held = one.abilityName, one.meterSource, one.sourceId, tonumber(one.spellId), nil
+					hit.ability, hit.meter, hit.source, hit.spellId, hit.periodic, hit.held = one.abilityName, one.meterSource, one.sourceId, tonumber(one.spellId), one.periodic == true, nil
 					hit.key = Key(amount, hit.crit)
 					feed.last = feed.last + 1
 					feed.ring[feed.last] = hit
@@ -4479,7 +4496,7 @@ do
 	end
 
 	-- The first hit of its amount and crit on that target not yet held.
-	local function Anchor(target, amount, crit)
+	local function Anchor(target, amount, crit, periodic)
 		local list = feed.byAmount[Key(amount, crit)]
 		if not list then
 			return nil
@@ -4494,7 +4511,7 @@ do
 		local stop = math.min(list.tail, list.open + feed.LOOK - 1)
 		for index = list.open, stop do
 			local hit = list[index]
-			if not hit.held and hit.name == target then
+			if not hit.held and hit.name == target and hit.periodic == (periodic == true) then
 				hit.held = true
 				return hit.id
 			end
@@ -4503,7 +4520,7 @@ do
 	end
 
 	-- The last hit of its amount and crit, that spell's when there is one.
-	local function Last(amount, crit, name)
+	local function Last(amount, crit, name, periodic, target)
 		local list = feed.byAmount[Key(amount, crit)]
 		if not list then
 			return nil
@@ -4512,24 +4529,31 @@ do
 		local stop = math.max(list.head, list.tail - feed.LOOK + 1)
 		for index = list.tail, stop, -1 do
 			local hit = list[index]
-			if hit.ability == name then
-				return hit
+			if hit.periodic == (periodic == true) then
+				if hit.ability == name and (not target or hit.name == target) then
+					return hit
+				end
+				-- Keep the established loose fallback for direct hits, where a
+				-- proc may be credited under a different meter source. Periodic
+				-- ticks must not borrow another spell or target's identity.
+				if not periodic then
+					found = found or hit
+				end
 			end
-			found = found or hit
 		end
 		return found
 	end
 
-	HitAnchor = function(target, amount, crit)
+	HitAnchor = function(target, amount, crit, periodic)
 		amount = tonumber(amount)
 		if not (AZS_GetCombatTextEvents and amount) then
 			return nil
 		end
 		Fresh()
-		local id = Anchor(target, amount, crit)
+		local id = Anchor(target, amount, crit, periodic)
 		if not id then
 			ReadHits()
-			id = Anchor(target, amount, crit)
+			id = Anchor(target, amount, crit, periodic)
 		end
 		return id
 	end
@@ -4538,21 +4562,39 @@ do
 	-- line names (the game's 0.139): a Flametongue Weapon's Fire Nova, a Shadow
 	-- Weaving strike under Shadow Word: Pain. Nil for the spell itself, and for a
 	-- hit not found: by its amount and crit, the same spell's first.
-	function SurvivorUI_HitLine(name, line)
+	function SurvivorUI_HitLine(name, line, periodic)
 		if not AZS_GetCombatTextEvents then
 			return nil
 		end
-		local _, _, amount = string.find(line, " for (%d+)")
-		amount = tonumber(amount)
+		periodic = periodic == true or (periodic == nil and string.find(line or "", " suffers ", 1, true) ~= nil)
+		local target, amount
+		if periodic then
+			local _, _, who, value = string.find(line or "", "^(.+) suffers (%d+) .+ damage from your .-%.?$")
+			target, amount = who, tonumber(value)
+		else
+			local _, _, who, value = string.find(line or "", " crits (.+) for (%d+)")
+			if not value then _, _, who, value = string.find(line or "", " crit (.+) for (%d+)") end
+			if not value then _, _, who, value = string.find(line or "", " hits (.+) for (%d+)") end
+			if not value then _, _, who, value = string.find(line or "", " hit (.+) for (%d+)") end
+			target, amount = who, tonumber(value)
+		end
 		if not amount then
 			return nil
 		end
 		Fresh()
-		local crit = string.find(line, " crit", 1, true) ~= nil
-		local found = Last(amount, crit, name)
+		local crit = periodic and false or (string.find(line, " crit", 1, true) ~= nil)
+		local found = Last(amount, crit, name, periodic, target)
+		if not found and periodic then
+			found = Last(amount, true, name, true, target)
+			if not found then found = Last(amount, false, name, true, target) end
+		end
 		if not found then
 			ReadHits()
-			found = Last(amount, crit, name)
+			found = Last(amount, crit, name, periodic, target)
+			if not found and periodic then
+				found = Last(amount, true, name, true, target)
+				if not found then found = Last(amount, false, name, true, target) end
+			end
 		end
 		local meter = found and found.meter and SurvivorUI_English(found.meter)
 		-- A pet's hit on the meter's Pets, that pet on a line of its own
@@ -4561,9 +4603,9 @@ do
 			meter = SurvivorUI_MeterPetById(found.source) or meter
 		end
 		if meter and meter ~= found.ability then
-			return meter, found and found.spellId
+			return meter, found and found.spellId, found and found.crit == true, found and found.periodic == true, found
 		end
-		return nil, found and found.spellId
+		return nil, found and found.spellId, found and found.crit == true, found and found.periodic == true, found
 	end
 
 	-- The numeric spell identity for the same matched Reborn combat-log hit.
@@ -4639,7 +4681,7 @@ local function SpawnDamage(target, amount, crit, periodic, source, spellId)
 	end
 	text.side = nil
 	text.addKey, text.relabel = nil, nil
-	text.anchor = target and HitAnchor(target, amount, crit) or nil
+	text.anchor = target and HitAnchor(target, amount, crit, periodic) or nil
 	text.away, text.offX, text.offY, text.far = nil, nil, nil, nil
 	amount = Amount(amount)
 
@@ -4813,11 +4855,16 @@ local function ParseDamage(message)
 	end
 	-- "Kobold Vermin suffers 12 Fire damage from your Flame Shock."
 	local spell
-	_, _, target, amount, spell = string.find(message, "^(.+) suffers (%d+) .+ from your (.-)%.?$")
+	_, _, target, amount, spell = string.find(message, "^(.+) suffers (%d+) .+ damage from your (.-)%.?$")
 	if target then
-		local source = SurvivorUI_SourceOf(spell, message)
-		local spellId = SurvivorUI_HitSpellId and SurvivorUI_HitSpellId(spell, message)
-		return target, amount, false, true, source, spellId
+		-- Reborn's combat feed, not the chat wording, tells whether this tick
+		-- was critical and which meter source and spell ID own it.
+		local meter, spellId, critical
+		if SurvivorUI_HitLine then
+			meter, spellId, critical = SurvivorUI_HitLine(spell, message, true)
+		end
+		local source = SurvivorUI_SourceOf(spell, message) or meter or spell
+		return target, amount, critical == true, true, source, spellId
 	end
 end
 
@@ -4961,7 +5008,7 @@ function recordList.Add()
 	text:SetText(Amount(recordShown.amount))
 	local icon, whole = nil, false
 	if recordShown.source and ct.ctIcons then
-		icon, whole = SourceIcon(recordShown.source)
+		icon, whole = SourceIcon(recordShown.source, recordShown.spellId)
 	end
 	if icon then
 		text.icon:SetTexture(icon)
@@ -5024,13 +5071,13 @@ function SurvivorUI_ShowCritRecord(fx)
 	ShowRecord(12345, nil, fx)
 end
 
-function ShowRecord(amount, source, fx)
+function ShowRecord(amount, source, fx, spellId)
 	local ct = CT()
 	-- The one showing steps up over it.
 	if recordShown:IsShown() and recordShown.amount then
 		recordList.Add()
 	end
-	recordShown.amount, recordShown.source = amount, source
+	recordShown.amount, recordShown.source, recordShown.spellId = amount, source, spellId
 	PlaceRecord()
 	local scale = ct.ctRecordSize or 1
 	recordShown.scale = scale
@@ -5252,11 +5299,17 @@ function storm.Rest(line)
 	if amount then
 		crit = string.find(line, " crit", 1, true) ~= nil
 	else
-		_, _, amount = string.find(line, " suffers (%d+) ")
-		if not (amount and string.find(line, " from your ", 1, true)) then
+		local target, spell
+		_, _, target, amount, spell = string.find(line, "^(.+) suffers (%d+) .+ damage from your (.-)%.?$")
+		if not (amount and spell) then
 			return false
 		end
 		periodic, key = true, "dealt~"
+		local _, _, feedCrit
+		if SurvivorUI_HitLine then
+			_, _, feedCrit = SurvivorUI_HitLine(spell, line, true)
+		end
+		crit = feedCrit == true
 	end
 	amount = tonumber(amount)
 	if crit and amount > SurvivorUI_CritFloor() then
@@ -5300,7 +5353,7 @@ damageEvents:SetScript("OnEvent", function()
 	if target then
 		-- A crit that beats its ability's best, or the run's biggest, as
 		-- chosen: its moment, held still.
-		if crit and not periodic then
+		if crit then
 			local mine, top = SurvivorUI_NoteCrit(amount, arg1)
 			local ct = CT()
 			local record = mine
@@ -5308,7 +5361,7 @@ damageEvents:SetScript("OnEvent", function()
 				record = top
 			end
 			if record and ct.ctRecord ~= false then
-				ShowRecord(amount, source)
+				ShowRecord(amount, source, nil, spellId)
 				return
 			end
 		end

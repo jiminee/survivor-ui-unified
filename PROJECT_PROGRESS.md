@@ -1,8 +1,8 @@
 # SurvivorUI Unified — Project Progress & Roadmap
 
 **Document created:** November 20, 2026
-**Last updated:** December 26, 2026
-**Project status as of:** December 26, 2026
+**Last updated:** December 29, 2026
+**Project status as of:** December 29, 2026
 **Repository:** https://github.com/jiminee/survivor-ui-unified
 **Current branch:** `main`
 
@@ -901,54 +901,98 @@ The candidate work recorded below was subsequently published in v3.1.0.
 
 ---
 
-# 5. Current Local Change Set
+## 4.47 v4.0.0 — Run History, Loot, Notifications, and Reborn 0.8.30
 
-Latest published state:
-- v3.2.0 — published December 22, 2026, commit `de7181d`, annotated tag `v3.2.0`.
+**Date:** December 27–29, 2026
+**Candidate:** v4.0.0; both addon TOCs declare version 4.0.0.
+**Status:** Candidate source review completed for this pass. The Toasts native-suppression correction was confirmed working in-game by the user. Documentation review is underway; final Git review has not started.
 
-Current candidate:
-- v3.3.0 — both addon TOCs declare version 3.3.0.
-- The user's confirmed candidate inventory contains exactly 22 changed SurvivorUI/SurvivorPlates source paths, listed in Section 4.46, plus six changed files under `data/reborn/`.
-- The six changed Reborn JSON files are `classes.json`, `index.json`, `legends.json`, `set_bonuses.json`, `spells.json`, and `talents.json`.
-- Generated `JewelryDataReborn.lua` and `TalentTreesReborn.lua` are updated; `SpellsDataReborn.lua` is unchanged.
-- The candidate source snapshot and approved correction deliverables are references for the user's local working tree, not a complete inventory of that working tree.
+**Objective:**
+- Expand Run History and historical run data, improve Reborn Loot and notification presentation, add Treasure Goblin map integration, and continue compatibility work while preserving Original behavior.
 
-The main repository remains read-only to the assistant. The assistant has not edited it or performed Git operations. The user performs all Git operations and release publication.
+**Changes recorded for the candidate:**
+- Expanded Run History dropdown, Mythic difficulty presentation, embedded tracker, conditional Loot List, historical Loot List, and historical Damage Meter views.
+- Decoupled Run History Loot collection from the live Loot List module toggle.
+- Improved Run History talent allocation, jewelry icons and descriptions, death recap, fallen-to details, race capitalization, localization, and Lua local-variable usage.
+- Improved combat-feed spell attribution by retaining resolved spell IDs for attributed sources; extended DoT handling across Damage Meter, Biggest Crits, Record Crits, and Combat Text.
+- Corrected icon issues including Beast Cleave and stale target-debuff icons.
+- Added Treasure Goblin world markers, off-screen arrows, minimap pins, and 0.8.30 position handling; added Reborn Goblin nameplate support.
+- Added Guardian and Final Boss nameplate live-preview icons.
+- Added the auto-skip Jewelry Upgrades minimap button and a right-click Party kick option using the game's native behavior.
+- Added Reborn Loot pickup cards and expanded Toasts options for Loot, Trophy, and Achievement.
+- Kept the Toasts options on one scrollable page with vertically arranged independent toggles in Loot, Trophy, Achievement order. Loot retains rarity coloring and item-specific information.
+- Refined Trophy row backgrounds and embedded Run History Build List dividers.
+- Updated Reborn cooldown-floor integration and shared spell-catalogue/load-order handling.
+- Updated selected Reborn JSON reference data to game patch 0.8.30, API schema 1, content revision `7186fccba35c4151`.
+- Retained `/splates diagnose` for the ongoing tall-boss positioning investigation.
 
-Before staging, the user should confirm that the final local working tree contains the approved source corrections, review the complete diff, and stage only the intended candidate and documentation files. The runtime ZIP is built only after the user has committed/pushed and tagged the release; the ZIP excludes `data/`.
+**Testing and review boundaries:**
+- The user confirmed the Run History embedded Build List passive-row divider fix works in Original and Reborn.
+- The user confirmed the Toasts native Achievement/Trophy suppression correction works in-game.
+- Other feature-specific testing and accepted limitations remain as recorded in the relevant task discussions; this milestone does not claim a complete Original/Reborn regression pass or full Lua syntax validation.
+- The candidate's Treasure Goblin marker artwork reference remains a release-review item. The asset will be checked during final Git review; no replacement is assumed here.
+- Damage Meter source-name feed attribution may retain only the most recently observed spell ID for a shared source name; this bounded fallback ambiguity was reviewed and not changed.
+- Historical Loot enrichment intentionally avoids assigning details when duplicate name/rarity matches make the target row ambiguous.
+- The two tall-boss cases remain under investigation; the diagnostic command is intentionally retained.
+
+**Release preparation:**
+- Root README and this progress record are updated in the documentation deliverable.
+- `data/reborn/README.md` remains accurate for the 0.8.30 reference snapshot and requires no change.
+- Full v4.0.0 release notes are prepared.
+- Final Git review remains pending. The user performs all Git operations; no main-repository changes, commits, pushes, or tags have been made by the assistant.
+- ZIP creation and release publication remain gated on verified commit and annotated remote tag.
 
 ---
 
-# 6. Current Git and Review Status — December 26, 2026
+# 5. Current Local Change Set
 
-The latest published release is v3.2.0 (commit `de7181d`, tag `v3.2.0`). The v3.3.0 candidate has passed the agreed source review and release documentation is prepared; the user's final Git review remains.
+Latest published state:
+- v3.3.0 — published; commit `d622c39e1e3f53117cfbbce600350a0de0acba36`, annotated tag `v3.3.0`.
 
-The assistant has not modified the unified repository and has not performed Git operations there. The user performs all Git operations for the unified repository; the assistant must not write to that repository, commit, push, create tags, or publish releases.
+Current candidate:
+- v4.0.0 — both addon TOCs declare version 4.0.0.
+- The current temp-repository root snapshot is a flattened source overlay, not a complete addon directory tree.
+- Candidate scope is summarized in Section 4.47 and includes Run History, combat attribution, Goblin map/nameplate integration, Loot cards, Toasts, Party, Trophy rows, cooldown-floor integration, and Reborn 0.8.30 reference data.
+- The candidate references `SurvivorUI/Art/RebornPinTreasureGoblin`; asset availability remains to be confirmed during final Git review.
+- `/splates diagnose` is intentionally retained for the two tall-boss positioning cases.
+
+The main repository remains read-only to the assistant. The user performs all Git operations. Temp-repository deliverables are review artifacts only and are not a substitute for the user's local working tree.
+
+---
+
+# 6. Current Git and Review Status — December 29, 2026
+
+The latest published release is v3.3.0 (commit `d622c39e1e3f53117cfbbce600350a0de0acba36`, annotated tag `v3.3.0`). The v4.0.0 candidate source review is complete for the current pass. Documentation review is the current gate; final Git review has not started.
+
+The assistant has not modified the main unified repository and has not performed Git operations there. The user performs all Git operations, commits, pushes, tagging, and release publication.
 
 ## Review and Testing Status
 
-Confirmed for the v3.3.0 candidate:
-- Both addon TOCs declare version 3.3.0.
-- The user confirmed the Lua chunk local-variable-limit startup error no longer occurs in the reduced-local-count build.
-- The user confirmed the Reborn Floor Hourglass indicator and Party shield overlay work in-game.
-- The user confirmed the Jewelry Collection class-specific missing-icon fix.
-- The user accepted the Reborn card-selection styling and update-banner treatment.
-- The Reborn reference snapshot is associated with game patch 0.8.29 and API content revision `1a7e6aa6c2730972`; its manifest reports the counts recorded in Section 4.46.
-- SurvivorPlates' Reborn positional and named-record access was checked against the 0.8.29 API schemas. Seven targeted source checks passed.
-- The Reborn chat-frame managed-position suppression was source-reviewed against AzerothSurvivorsUI's implementation and accepted by the user.
+Confirmed:
+- The user confirmed the Run History embedded Build List passive-row divider fix works in both Original and Reborn.
+- The user confirmed the Toasts native Achievement/Trophy suppression correction works in-game.
+- Both candidate TOCs declare version 4.0.0.
+- The selected Reborn reference snapshot is associated with game patch 0.8.30 and API content revision `7186fccba35c4151`.
 
-Accepted limitations and verification boundaries:
-- The user accepts small camera-angle-dependent tall-boss nameplate differences; `/splates diagnose` remains in the candidate.
-- Intermittent SurvivorPlates nameplate flicker remains accepted for this release.
-- The chat-frame positioning issue could not be reproduced locally by the user. The correction is source-reviewed and accepted, not confirmed by an in-game reproduction.
-- SurvivorPlates field-index checks are source-level only; no Lua parser or in-game validation was performed for that correction.
+Reviewed with bounded caveats:
+- Goblin native-marker ownership and update lifecycle were checked against the authoritative Reborn 0.8.30 archive. The custom marker artwork reference still needs verification against the final local repository tree.
+- Damage Meter feed attribution's fallback stores one resolved spell ID per source name; repeated abilities attributed to the same source may replace the fallback ID. This was not changed.
+- Historical Loot enrichment deliberately avoids assigning details when duplicate name/rarity matches are ambiguous.
+- Original/Reborn separation was reviewed in the inspected paths, but this is not a complete compatibility audit.
+
+Verification boundaries:
+- `/splates diagnose` remains available for the two tall-boss positioning cases; do not remove it as routine release cleanup.
 - A complete Original/Reborn regression pass and full Lua syntax validation are not claimed.
+- The missing Goblin marker asset check remains open until final Git review.
 
 Remaining release steps:
-- Review the final local working-tree and staged diffs, including the 22 source paths and six Reborn JSON files.
-- Run the user's final whitespace check.
-- User stages, commits, and pushes the changes, then creates and pushes the annotated tag.
-- Build and inspect the ZIP from the pushed tag while publishing the GitHub release. Its root must contain exactly `LICENSE`, `SurvivorUI/`, and `SurvivorPlates/`.
+- Complete review of README, Reborn README status, PROJECT_PROGRESS, and v4.0.0 release notes.
+- Perform the final local Git review, including the missing Goblin marker asset check and confirmation that `/splates diagnose` remains.
+- User stages only intended files, runs the final whitespace check, commits, and pushes.
+- User creates and pushes the annotated version tag.
+- Verify the remote annotated tag and peeled commit before packaging.
+- Build and inspect the ZIP from the verified pushed tag; its root must contain exactly `LICENSE`, `SurvivorUI/`, and `SurvivorPlates/`.
+- Publish and verify the GitHub Release and asset, then update the addon catalog separately using the Addon Submission Guide.
 
 ---
 
@@ -1242,8 +1286,8 @@ Suggested format:
 ### Milestone — v3.2.0 Reborn Data, UI, Map Pins, and Nameplate Fixes
 
 **Date:** December 19–21, 2026
-**Commit:** Pending; candidate remains in the user's local working tree.
-**Release:** Not yet published.
+**Commit:** `de7181d`.
+**Release:** Published as v3.2.0.
 
 **Objective:**
 - Update Reborn support to game patch 0.8.25 and complete the current interface/nameplate refinements while preserving Original behavior.
@@ -1265,7 +1309,7 @@ Suggested format:
 - Complete cross-edition regression, full Lua syntax validation, BLP internal validation, and final ZIP verification are not claimed.
 
 **Follow-up:**
-- Complete remaining candidate review, artwork/package verification, release communications, and final Git review before staging.
+- The v3.2.0 release is complete; subsequent candidate work is tracked in Sections 4.46 and 4.47.
 - User performs all Git operations and publishes the release.
 
 

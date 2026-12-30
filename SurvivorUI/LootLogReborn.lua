@@ -60,6 +60,8 @@ local function MaybeSelectLootOnFirstPopulation()
 	local db = shared.Settings()
 	if db.lootFirstPopulationRunId == runId then return end
 	db.lootFirstPopulationRunId = runId
+	-- Record the first drop even while hidden, but never switch a disabled panel.
+	if not db.lootLog then return end
 	if SelectTab then
 		if activeTab ~= "loot" then SelectTab("loot") end
 	else
@@ -96,7 +98,9 @@ local function AddEventLoot(loot)
 	while table.getn(entries) > 30 do
 		table.remove(entries)
 	end
-	shared.Draw(true)
+	-- Collection belongs to Run History even when the live panel is disabled.
+	-- Only refresh the visible panel when its setting is enabled.
+	if shared.Settings().lootLog then shared.Draw(true) end
 	MaybeSelectLootOnFirstPopulation()
 end
 
@@ -109,11 +113,11 @@ if type(AZS_Fields) == "function" and AZS and AZS.On then
 		eventCurrencyRunId = CurrentLootRunId()
 		eventCurrencyKey = event.key
 		eventCurrencyCount = tonumber(event.n)
-		if UpdateCurrencyHeader then UpdateCurrencyHeader() end
+		if shared.Settings().lootLog and UpdateCurrencyHeader then UpdateCurrencyHeader() end
 	end)
 
 	AZS.On("AZSLOOT", function(msg)
-		if not shared.Settings().lootLog then return end
+		-- Always collect drops for the run snapshot; lootLog controls only the live panel.
 		local loot = AZS_Fields(msg)
 		if type(loot) ~= "table" then return end
 		AddEventLoot(loot)
@@ -172,7 +176,7 @@ if type(AZS_Fields) == "function" and AZS and AZS.On then
 			match.up = detail.up or match.up
 			match.use = detail.use or match.use
 			match.color = shared.LootRarityColor(match.rarity, match.set) or match.color
-			shared.Draw()
+			if shared.Settings().lootLog then shared.Draw() end
 		end
 	end)
 end
@@ -576,6 +580,11 @@ DrawTrophies = function()
 	for index = 1, count do
 		local item = data.items[data.order[index]]
 		local row = TrophyRow(index)
+		if math.mod(index, 2) == 0 then
+			row.back:SetVertexColor(0.24, 0.14, 0.36, 0.90)
+		else
+			row.back:SetVertexColor(0.10, 0.16, 0.22, 0.90)
+		end
 		row.icon:SetTexture(TrophyIcon(item.icon))
 		row.name:SetText(item.name or data.order[index])
 		row.count:SetText("x" .. tostring(item.count or 1))
@@ -733,12 +742,8 @@ local function AdjustLootSubheader()
 end
 
 local function AddTrophyRecord(trophy)
-	if not shared.Settings().lootLog then
-		return false
-	end
-	if SyncTrophyRun() then
-		-- A run transition discards the previous run before this award is added.
-	end
+	-- A run transition discards the previous run before this award is added.
+	SyncTrophyRun()
 	local runId = CurrentRunId()
 	if not runId then
 		return false
@@ -769,7 +774,7 @@ local function AddTrophyRecord(trophy)
 		item.icon = trophy.icon
 	end
 	item.count = (tonumber(item.count) or 0) + quantity
-	if activeTab == "trophy" then
+	if shared.Settings().lootLog and activeTab == "trophy" then
 		DrawTrophies()
 	end
 	return true
@@ -837,26 +842,31 @@ if BuildTrophyView() then
 	local runWatcher = CreateFrame("Frame")
 	local elapsed = 0
 	runWatcher:SetScript("OnUpdate", function()
-		AdjustLootSubheader()
+		if shared.Settings().lootLog then AdjustLootSubheader() end
 		elapsed = elapsed + arg1
 		if elapsed < 0.5 then return end
 		elapsed = 0
-		if SyncLootRun() then shared.Draw() end
-		if UpdateCurrencyHeader then UpdateCurrencyHeader() end
+		if SyncLootRun() and shared.Settings().lootLog then shared.Draw() end
+		if shared.Settings().lootLog and UpdateCurrencyHeader then UpdateCurrencyHeader() end
 		-- The shared draw may run from other callbacks too; keep the Reborn
 		-- header free of its "Gold:" label after this periodic safety refresh.
 		local label = log.marks and log.marks:GetText()
 		if type(label) == "string" then
 			log.marks:SetText(string.gsub(label, "^[^:]+:%s*", ""))
 		end
-		if SyncTrophyRun() and activeTab == "trophy" then
-			DrawTrophies()
-		end
-		if activeTab == "trophy" then
-			DrawTrophies()
+		if shared.Settings().lootLog then
+			if SyncTrophyRun() and activeTab == "trophy" then
+				DrawTrophies()
+			end
+			if activeTab == "trophy" then
+				DrawTrophies()
+			else
+				AdjustLootSubheader()
+				UpdateLootEmpty()
+			end
 		else
-			AdjustLootSubheader()
-			UpdateLootEmpty()
+			-- Keep run-scoped trophy state in sync without drawing the hidden panel.
+			SyncTrophyRun()
 		end
 	end)
 end

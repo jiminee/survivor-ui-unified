@@ -131,6 +131,7 @@ local KINDS = {
 	normal   = { width = 81,  height = 8,  name = 8,  share = 7, color = { 0.77, 0.12, 0.12 } },
 	elite    = { width = 95,  height = 9,  name = 9,  share = 7, color = { 0.35, 1.00, 0.20 },
 		skull = "EliteSkull", skullSize = 14, rise = 10 },
+	goblin   = { width = 95,  height = 9,  name = 9,  share = 7, color = { 0.38, 1.00, 0.58 } },
 	guardian = { width = 106, height = 10, name = 9,  share = 8, color = { 0.00, 0.44, 0.87 },
 		skull = "MinimapSkull", skullSize = 19, rise = 20 },
 	rift     = { width = 119, height = 11, name = 10, share = 8, color = { 0.72, 0.32, 1.00 },
@@ -159,7 +160,7 @@ local FRIEND_KINDS = { pet = true, totem = true, party = true }
 local FADE = 0.75                -- the rank and file's colors, behind the rest
 -- Each enemy kind's switch (the final boss's is the bosses'), and its mark's
 -- in Survivor UI's Raid marks.
-local SWITCH = { normal = "normal", elite = "elite", guardian = "guardian", rift = "rift", boss = "boss", final = "boss" }
+local SWITCH = { normal = "normal", elite = "elite", goblin = "goblin", guardian = "guardian", rift = "rift", boss = "boss", final = "boss" }
 local MARKED = { elite = "elite", guardian = "guardian", rift = "rift", boss = "boss", final = "boss" }
 -- World anchors and AZS_UnitKind supply exact Reborn kinds; live API data
 -- supplies Original special-enemy kinds and Reborn boss/guardian fallbacks.
@@ -235,7 +236,8 @@ local function ClassColor(class)
 	return color and { color.r, color.g, color.b } or nil
 end
 
--- A party member's class by its name (party1 to party4), nil for anyone else.
+-- A party member's class by its name. Original and ordinary parties use
+-- party1 to party4; Reborn Warbands expose members through raid1 to raid10.
 local function PartyClass(name)
 	if not name then
 		return nil
@@ -245,6 +247,15 @@ local function PartyClass(name)
 		if UnitExists(unit) and UnitName(unit) == name then
 			local _, class = UnitClass(unit)
 			return class or "?"
+		end
+	end
+	if IsReborn() then
+		for index = 1, 10 do
+			local unit = "raid"..index
+			if UnitExists(unit) and UnitName(unit) == name then
+				local _, class = UnitClass(unit)
+				return class or "?"
+			end
 		end
 	end
 end
@@ -331,6 +342,24 @@ local function RefreshLiveKinds()
 							riftBossesByName[name] = { unit }
 							else
 							table.insert(matches, unit)
+						end
+					end
+				end
+			end
+		end
+		-- Follow the game's Goblins.lua: the open vault's entry identifies
+		-- living units in AZS_WorldUnits(0). Their native nameplate names are
+		-- classified directly; no extra anchor/GUID projection path is needed.
+		if type(AZS_VAULT) == "table" and AZS_VAULT.st == "open"
+				and type(AZS_WorldUnits) == "function" then
+			local entry = tonumber(AZS_VAULT.e)
+			if entry then
+				local ok, units = pcall(AZS_WorldUnits, 0)
+				if ok and type(units) == "table" then
+					for index = 1, table.getn(units) do
+						local unit = units[index]
+						if type(unit) == "table" and tonumber(unit.entry) == entry and unit.alive then
+							AddLiveKind(found, unit.name or "Treasure Goblin", "goblin")
 						end
 					end
 				end
@@ -471,9 +500,11 @@ local function Settings()
 		db.names = true
 		db.targetPlate = false
 	end
-	-- Reborn Rift Bosses: on by default, without overwriting the player's choice.
-	if IsReborn() and db.show.rift == nil then
-		db.show.rift = true
+	-- Reborn Rift Bosses and Treasure Goblins: on by default, without
+	-- overwriting the player's choice.
+	if IsReborn() then
+		if db.show.rift == nil then db.show.rift = true end
+		if db.show.goblin == nil then db.show.goblin = true end
 	end
 	db.scale = db.scale or 1
 	-- From v3.0.36 clicks go through the plates, as asked on Discord.
@@ -905,6 +936,13 @@ function SurvivorPlates_PlateShows(unit)
 	return false
 end
 
+-- World markers leave the goblin name to Survivor Plates only while its
+-- custom Reborn goblin plates are enabled. Other marker elements remain.
+function SurvivorPlates_GoblinPlatesOn()
+	local settings = Settings()
+	return IsReborn() and not settings.hidden and settings.show and settings.show.goblin == true
+end
+
 -- The enemy Survivor UI's boss bar under the mouse is, by its name and its
 -- unit's id; nil for none.
 function SurvivorPlates_Light(name, id)
@@ -986,7 +1024,7 @@ end
 -- elite's while it is your target or under the mouse.
 local PLATE_DEBUFFS = 8
 local DEBUFF_SIZE = 15
-local INSIDE_KINDS = { elite = true, guardian = true, boss = true, final = true }
+local INSIDE_KINDS = { elite = true, goblin = true, guardian = true, boss = true, final = true }
 local INSIDE_EVERY = 0.2
 local INSIDE_ROOM = 24          -- the health's share, at the bar's right end
 
@@ -1714,6 +1752,10 @@ local function Update(overlay, settings, hasTarget, now)
 		elseif named[name] == "rift" then
 			-- Keep a confirmed Rift Boss purple when it becomes the target.
 			kind = "rift"
+		elseif overlay.baseKind == "goblin" then
+			-- The active vault entry classifies the live goblin plate by name,
+			-- including when the goblin is the current target.
+			kind = "goblin"
 		elseif isTarget and targetKind and not (reborn and targetKind == "guardian") then
 			-- Reborn target classification alone cannot bypass lair confirmation.
 			kind = targetKind
@@ -2904,14 +2946,18 @@ end
 -- Each kind's command (all, friends: the earlier ones) and its name.
 local COMMAND_KINDS = { normal = "normal", all = "normal", elites = "elite", guardians = "guardian", bosses = "boss",
 	pets = "pet", friends = "pet", totems = "totem", party = "party", coop = "party" }
--- Rift Bosses are a separate toggle, available only in Reborn.
+-- Rift Bosses and Treasure Goblins are separate toggles, available only in Reborn.
 if IsReborn() then
 	COMMAND_KINDS.rift = "rift"
+	COMMAND_KINDS.goblins = "goblin"
 end
 local KIND_NAMES = { normal = "The rank and file", elite = "Elites", guardian = "Guardians", boss = "Bosses",
 	pet = "Your pets and summons", totem = "Your totems", party = "Co-op members" }
--- Include Rift in the Suggested setup only on Reborn.
-if IsReborn() then KIND_NAMES.rift = "Rift Bosses" end
+-- Include Reborn-only enemy kinds in the command names.
+if IsReborn() then
+	KIND_NAMES.rift = "Rift Bosses"
+	KIND_NAMES.goblin = "Treasure Goblins"
+end
 
 BINDING_HEADER_SURVIVORPLATES = "Survivor Plates"
 BINDING_NAME_SURVIVORPLATES_TOGGLE = "Nameplates on or off"
@@ -3002,7 +3048,9 @@ SlashCmdList["SURVIVORPLATES"] = function(msg)
 		settings.scale = math.max(0.5, math.min(2, number))
 		Say("scale "..settings.scale..".")
 	else
-		Say("/splates none | normal | elites | guardians | bosses | pets | totems | party | suggested | target | names | keys | click | count | diagnose | scale 0.5-2")
+		local commands = "/splates none | normal | elites | guardians | bosses"
+		if IsReborn() then commands = commands.." | rift | goblins" end
+		Say(commands.." | pets | totems | party | suggested | target | names | keys | click | count | diagnose | scale 0.5-2")
 		return
 	end
 	Restyle()
@@ -3072,7 +3120,10 @@ function SurvivorPlates_Defaults()
 	show.normal = false
 	show.elite, show.guardian, show.boss = true, true, true
 	show.pet, show.totem, show.party = true, true, true
-	if IsReborn() then show.rift = true end
+	if IsReborn() then
+		show.rift = true
+		show.goblin = true
+	end
 	settings.friendsChosen = true
 	settings.names = true
 	settings.targetPlate = false

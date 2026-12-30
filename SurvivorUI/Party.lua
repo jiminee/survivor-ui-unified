@@ -249,6 +249,46 @@ holder:Hide()
 
 local rows = {}
 
+-- The game's kick menu is opened only after its asynchronous "coop" reply.
+-- EasyMenu's "cursor" anchor would therefore use wherever the cursor moved
+-- after the right-click. Hold the original click position and substitute a
+-- tiny frame at that position when the native kick menu is finally opened.
+local kickMenuAnchor = CreateFrame("Frame", nil, UIParent)
+kickMenuAnchor:SetWidth(1)
+kickMenuAnchor:SetHeight(1)
+kickMenuAnchor:SetAlpha(0)
+kickMenuAnchor:EnableMouse(false)
+kickMenuAnchor:Show()
+
+local kickMenuEasyMenu
+
+local function PreserveKickMenuPosition()
+	if not EasyMenu or not GetCursorPosition then
+		return
+	end
+	local x, y = GetCursorPosition()
+	local scale = UIParent:GetScale() or 1
+	if scale == 0 then
+		scale = 1
+	end
+	kickMenuAnchor:ClearAllPoints()
+	kickMenuAnchor:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", x / scale, y / scale)
+
+	-- EasyMenu is global in the game client. Intercept only AzerothSurvivorsUI's
+	-- named kick menu; every other EasyMenu call keeps its original arguments.
+	if not kickMenuEasyMenu then
+		kickMenuEasyMenu = EasyMenu
+		EasyMenu = function(menuList, menuFrame, anchor, offsetX, offsetY, displayMode, autoHideDelay)
+			if menuFrame and menuFrame.GetName and menuFrame:GetName() == "AZSKickMenu" and anchor == "cursor" then
+				EasyMenu = kickMenuEasyMenu
+				kickMenuEasyMenu = nil
+				return EasyMenu(menuList, menuFrame, kickMenuAnchor, offsetX, offsetY, displayMode, autoHideDelay)
+			end
+			return kickMenuEasyMenu(menuList, menuFrame, anchor, offsetX, offsetY, displayMode, autoHideDelay)
+		end
+	end
+end
+
 -- A friend's card: the class, the health, the damage this run.
 local function Tip(row)
 	local unit = row.unit
@@ -354,6 +394,18 @@ local function Row(index)
 			end
 		else
 			TargetUnit(this.unit)
+		end
+	end)
+	-- Reborn: reuse the game's own right-click kick flow. It checks the
+	-- server-reported co-op host role, then opens the native Kick/Cancel menu
+	-- and confirmation dialog. Left-click inspection/targeting stays unchanged.
+	row:SetScript("OnMouseUp", function()
+		if arg1 ~= "RightButton" or this.sample or not UnitExists(this.unit) then
+			return
+		end
+		if IsReborn() and AZS and AZS.OnGroupFrameMouseUp then
+			PreserveKickMenuPosition()
+			AZS.OnGroupFrameMouseUp(this, arg1)
 		end
 	end)
 	row:SetScript("OnEnter", function() Tip(this) end)

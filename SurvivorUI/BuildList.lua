@@ -2953,7 +2953,12 @@ local function RebornSpellYards(class, key)
 	for index = 1, table.getn(entries or {}) do
 		local entry = entries[index]
 		if entry and entry[1] == key then
-			return tonumber(entry[3])
+			local yards = tonumber(entry[3])
+			-- A missing, blank, or zero range is not a usable range source.
+			if yards and yards > 0 then
+				return yards
+			end
+			return nil
 		end
 	end
 end

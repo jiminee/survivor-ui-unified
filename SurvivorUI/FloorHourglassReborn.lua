@@ -18,7 +18,11 @@ if not (SurvivorUI_IsReborn and SurvivorUI_IsReborn()) then return end
 
 local ART = "Interface\\AddOns\\SurvivorUI\\Art\\"
 
-local FLOOR = 0.25
+-- Reborn enforces a minimum cooldown of 20% of the spell's base
+-- cooldown. AZS_SPELLS[].cdmax is rounded to one decimal by the API, so
+-- compare against the calculated floor with a half-tenth tolerance.
+local FLOOR_PCT = 0.20
+local BASE_COOLDOWNS = {}
 local FLOORS = {
 	hellfire = 0.5,
 	shield_wall = 6,
@@ -49,17 +53,37 @@ local function Field(entry, name, index)
 	return entry[index]
 end
 
+-- The TOC loads SpellsDataReborn.lua before this file, so the shared
+-- catalog is ready here. Keep one lookup for the session.
+for _, spells in pairs(SURVIVORUI_REBORN_SPELLS) do
+	for index = 1, table.getn(spells or {}) do
+		local spell = spells[index]
+		local key = spell and spell[1]
+		local base = spell and tonumber(spell[4])
+		if key and base and base > 0 then
+			BASE_COOLDOWNS[key] = base
+		end
+	end
+end
+
 -- A spell's cooldown, by its key in AZS_SPELLS and the cdmax the game sent,
--- as near as the game tells it, and its floor while it is at it (else nil):
--- a 0.2 is the floor's 0.25. Unknown keys (nil) and OWN_WAY's as sent.
+-- as near as the game's one-decimal value tells it, and its floor while at it.
 function SurvivorUI_TrueCooldown(key, cdmax)
 	cdmax = tonumber(cdmax) or 0
 	if not key or cdmax <= 0 or OWN_WAY[key] then
 		return cdmax, nil
 	end
-	local floor = FLOORS[key] or FLOOR
-	-- At the floor, sent rounded to a decimal: 0.25 as 0.2, 0.5, 6.0 or 7.0.
-	if cdmax < floor + 0.001 then
+	local floor = FLOORS[key]
+	if not floor then
+		local base = BASE_COOLDOWNS[key]
+		if base then
+			floor = base * FLOOR_PCT
+		end
+	end
+	if not floor then
+		return cdmax, nil
+	end
+	if math.abs(cdmax - floor) < 0.051 then
 		return floor, floor
 	end
 	return cdmax, nil

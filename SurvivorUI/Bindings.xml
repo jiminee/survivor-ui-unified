@@ -8,4 +8,7 @@
 	<Binding name="SURVIVORUI_RANGERING">
 		if SurvivorUI_ToggleRangeRing then SurvivorUI_ToggleRangeRing() end
 	</Binding>
+	<Binding name="SURVIVORUI_JEWELRYAUTOSKIP" header="SURVIVORUI">
+		if SurvivorUI_ToggleJewelryAutoSkip then SurvivorUI_ToggleJewelryAutoSkip() end
+	</Binding>
 </Bindings>

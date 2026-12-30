@@ -1241,6 +1241,107 @@ if SurvivorUI_IsReborn() and AZS and AZS.On and AZS.ParseList then
 	end
 end
 
+-- The Damage Meter learns its own spell icons from the Reborn combat feed.
+-- This listener belongs here, not in RunPanel: the meter must work when
+-- Biggest Crits and the whole run panel are hidden or disabled.
+local meterFeedIcons = {} -- [meter source] = a spell ID matched to that same ability
+local function RememberFeedIcon(ability, message, critical)
+	if not (SurvivorUI_IsReborn and SurvivorUI_IsReborn()
+		and ability and message and SurvivorUI_HitSpellId) then
+		return
+	end
+	local lookupName = ability
+	if critical then
+		local _, _, owner, petSpell = string.find(ability, "^(.-)'s (.+)$")
+		lookupName = petSpell or ability
+	end
+	local spellId = SurvivorUI_HitSpellId(lookupName, message)
+	local source = SurvivorUI_SourceOf and SurvivorUI_SourceOf(ability, message) or ability
+	if not (tonumber(spellId) and tonumber(spellId) > 0) then
+		return
+	end
+	-- The combat feed's source attribution is authoritative for this meter
+	-- row, even when the underlying combat ability has a different name
+	-- (for example, Bite damage credited to Beast Cleave).
+	meterFeedIcons[English(source)] = tonumber(spellId)
+end
+
+local function FeedHit(message)
+	if not (string.find(message, " hits ", 1, true) or string.find(message, "You hit ", 1, true)) then
+		return
+	end
+	local _, _, ability, _, amount = string.find(message, "^Your (.+) hits (.+) for (%d+)")
+	if not ability then
+		_, _, _, amount = string.find(message, "^You hit (.+) for (%d+)")
+		if amount then ability = "Melee" end
+	end
+	if not ability then
+		local owner
+		_, _, owner, ability, _, amount = string.find(message, "^(.+)'s (.+) hits (.+) for (%d+)")
+		if owner and SurvivorUI_IsPet and SurvivorUI_IsPet(owner) then
+			ability = owner.."'s "..ability
+		end
+	end
+	if not ability then
+		_, _, ability, _, amount = string.find(message, "^(.+) hits (.+) for (%d+)")
+	end
+	if ability and amount then
+		RememberFeedIcon(ability, message, false)
+	end
+end
+
+local function FeedCrit(message)
+	if not string.find(message, " crit", 1, true) then
+		return
+	end
+	local _, _, ability, _, amount = string.find(message, "^Your (.+) crits (.+) for (%d+)")
+	if not ability then
+		_, _, _, amount = string.find(message, "^You crit (.+) for (%d+)")
+		if amount then ability = "Melee" end
+	end
+	if not ability then
+		local owner
+		_, _, owner, ability, _, amount = string.find(message, "^(.+)'s (.+) crits (.+) for (%d+)")
+		if owner and SurvivorUI_IsPet and SurvivorUI_IsPet(owner) then
+			ability = owner.."'s "..ability
+		end
+	end
+	if not ability then
+		_, _, ability, _, amount = string.find(message, "^(.+) crits (.+) for (%d+)")
+	end
+	if ability and amount then
+		RememberFeedIcon(ability, message, true)
+	end
+end
+
+local function FeedPeriodic(message)
+	-- "Target suffers 12 Fire damage from your Flame Shock."
+	local _, _, target, amount, school, ability = string.find(message or "", "^(.+) suffers (%d+) (.-) damage from your (.-)%.?$")
+	if ability and amount then
+		RememberFeedIcon(ability, message, false)
+	end
+end
+
+local meterFeedEvents = CreateFrame("Frame")
+for _, feedEvent in pairs({
+	"CHAT_MSG_COMBAT_SELF_HITS", "CHAT_MSG_SPELL_SELF_DAMAGE",
+	"CHAT_MSG_COMBAT_PET_HITS", "CHAT_MSG_SPELL_PET_DAMAGE",
+	"CHAT_MSG_SPELL_PERIODIC_CREATURE_DAMAGE",
+}) do
+	meterFeedEvents:RegisterEvent(feedEvent)
+end
+meterFeedEvents:SetScript("OnEvent", function()
+	if not (SurvivorUI_IsReborn and SurvivorUI_IsReborn()) then
+		return
+	end
+	local message = arg1 or ""
+	FeedCrit(message)
+	FeedHit(message)
+	if event == "CHAT_MSG_SPELL_PERIODIC_CREATURE_DAMAGE" and string.find(message, "from your", 1, true) then
+		FeedPeriodic(message)
+	end
+end)
+
 -- A burst that goes off under a name of its own (the game's 0.98): the icon
 -- of the spell it comes from, whichever of them the hero has.
 local BORROWED = {
@@ -2114,7 +2215,29 @@ local function PaintBar(bar, line, top, key)
 	local rank = not line.art and not folded and RankOf(name)
 	-- With no icon of its own found, the addon's (the minimap button's),
 	-- whole. A party's hero: the class's. Others: its lines' icons, small.
-	local icon = not folded and (line.art or IconSpell(line.iconSpell or meterIcons[name]) or IconOf(name))
+	-- The Reborn feed fallback is learned independently by this file.
+	local icon
+	if not folded then
+		local rowSpellId = line.iconSpell or meterIcons[name]
+		local rowIcon = IconSpell(rowSpellId)
+		-- The native Reborn Healing meter treats Lifesteal as a special
+		-- spell-0 row and supplies its icon directly instead of using GetSpellInfo.
+		local lifestealIcon
+		if key == "healing" and English(name) == "Lifesteal"
+			and SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
+			lifestealIcon = "Interface\\Icons\\Spell_Shadow_LifeDrain02"
+		end
+		local nameIcon
+		if not (line.art or lifestealIcon or rowIcon) then
+			nameIcon = IconOf(name)
+		end
+		local feedSpellId = meterFeedIcons[English(name)]
+		local feedIcon
+		if not (line.art or lifestealIcon or rowIcon or nameIcon) and SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
+			feedIcon = IconSpell(feedSpellId)
+		end
+		icon = line.art or lifestealIcon or rowIcon or nameIcon or feedIcon
+	end
 	bar.icon:SetVertexColor(1, 1, 1)
 	for index = 1, 4 do
 		bar.tiles[index]:Hide()

@@ -665,7 +665,12 @@ SurvivorUI_WORDS.zh = {
 	["ENDLESS"] = "无尽",
 	["LEFT"] = "离开",
 	["ITS LAST 10 SECONDS"] = "最后10秒",
+	["LAST 4 HITS"] = "最近4次受击",
+	["TOP 4 DAMAGE TAKEN BY KIND"] = "承受伤害类型前4名",
+	["TOP 4 DAMAGE TAKEN BY SOURCE"] = "承受伤害来源前4名",
 	["DAMAGE TAKEN, BY KIND"] = "承受伤害（按类型）",
+	["DAMAGE TAKEN BY SOURCE"] = "承受伤害（按来源）",
+	["{1} blows · biggest {2} · {3}%"] = "{1} 次攻击 · 最大 {2} · {3}%",
 	["Boss melee"] = "首领近战",
 	["Boss spell"] = "首领法术",
 	["Elite"] = "精英",
@@ -681,6 +686,18 @@ SurvivorUI_WORDS.zh = {
 	["Troll"] = "巨魔",
 	["In all:  {1}  \194\183  {2} won|r  \194\183  {3} fallen|r  \194\183  {4} left|r"] = "总计：  {1}  \194\183  {2}胜利|r  \194\183  {3}阵亡|r  \194\183  {4}离开|r",
 	["{1} played  \194\183  {2} kills  \194\183  {3} damage  \194\183  {4} gold  \194\183  +{5} talent experience"] = "游戏时间{1}  \194\183  {2}击杀  \194\183  {3}伤害  \194\183  {4}金币  \194\183  +{5}天赋经验",
+	["Alive"] = "存活",
+	["Rift boss"] = "裂隙首领",
+	["(passive)"] = "（被动）",
+	["Item Level: {1}"] = "物品等级：{1}",
+	["Stars: {1}"] = "星级：{1}",
+	["Set: {1}"] = "套装：{1}",
+	["Power: {1}"] = "战力：{1}",
+	["Not for your class"] = "不适用于你的职业",
+	["Usable by your class"] = "适用于你的职业",
+	["Upgrade"] = "升级",
+	["Worn: {1}"] = "已穿戴：{1}",
+	["Worn power: {1}"] = "已穿戴装备战力：{1}",
 
 	-- The other pieces: boss bars, loot, party, summons, map, minimap, chat,
 	-- the time setter, the records.
@@ -768,6 +785,11 @@ SurvivorUI_WORDS.zh = {
 	["Click to tick your computer's time, or untick it and slide to the time zone you want, and to pick 24 or 12 hours."] = "点击后可勾选电脑时间，或取消勾选并拖动滑块选择想要的时区，也可选择24或12小时制。",
 	["Survivor UI: the spells are locked on the bar, where the game lays them (Frames & bar, Spells locked on the bar, unlocks them)."] = "Survivor UI：法术已锁定在动作条上游戏放置的位置（Frames & bar，Spells locked on the bar 可解锁）。",
 	["Survivor UI: the sample shows SurvivorUI's numbers; choose SurvivorUI in Combat text first."] = "Survivor UI：示例显示的是SurvivorUI的数字；请先在Combat text中选择SurvivorUI。",
+	["Guardian's lair: {1}"] = "守护者的巢穴：{1}",
+	["A guardian holds this lair"] = "守护者占据着这个巢穴",
+	["Empty lair"] = "空巢穴",
+	["Treasure Goblin"] = "宝藏哥布林",
+	["Treasure Goblin minimap pins are only supported in Reborn."] = "宝藏哥布林小地图标记仅在 Reborn 版本中受支持。",
 
 	-- /sui's help (SurvivorUI.lua): the commands stay as they are typed.
 	["Survivor UI: /sui opt  opens the options: every piece on or off, panel size, and a move mode with a grid"] = "Survivor UI：/sui opt  打开选项：开关每个部件、面板大小，以及带网格的移动模式",
@@ -1411,11 +1433,6 @@ SurvivorUI_WORDS.zh = {
     ["The Overlapping setting must be true or false."] = "Overlapping 设置必须为 true 或 false。",
 	["The package contains an unknown settings section."] = "设置包包含未知的设置部分。",
 
-	-- Reborn minimap and world-marker localization.
-	["Guardian's lair: {1}"] = "守护者的巢穴：{1}",
-	["A guardian holds this lair"] = "守护者占据着这个巢穴",
-	["Empty lair"] = "空巢穴",
-
 	-- Reborn Loot Log currency tooltips.
 	["Gold earned during this run"] = "本局获得的金币",
 	["Event currency"] = "活动货币",
@@ -1425,5 +1442,4 @@ SurvivorUI_WORDS.zh = {
 	["AzerothSurvivorsUI has been disabled because it conflicts with SurvivorUI. Reload the UI now to apply the change?"] = "AzerothSurvivorsUI 已因与 SurvivorUI 冲突而被禁用。现在重新加载界面以应用更改吗？",
 	["AzerothSurvivorsUI has been disabled. Type /reload to apply the change."] = "AzerothSurvivorsUI 已被禁用。输入 /reload 以应用更改。",
 	["Reload"] = "重新加载",
-
 }

@@ -29,7 +29,7 @@ bannersRebornElite bannersRebornGuardian bannersRebornBoss
 bannersRebornRift bannersRebornCurse bannersRebornGameplay
 bannersRebornRunes bannersRebornRunUpdates bannersRebornRunEvents
 bannersRebornParty bannersRebornOther
-toastsEnabled toastsAchievements toastsTrophies toastsScale toastsIconSize
+toastsEnabled toastsLoot toastsAchievements toastsTrophies toastsLootOpacity toastsScale toastsIconSize
 toastsTextSize toastsDuration toastsMaximum toastsSpacing
 toastsTrophyOpacity toastsTrophyBorder toastsTrophyColor
 toastsAchievementOpacity toastsAchievementBorder toastsAchievementColor
@@ -48,7 +48,7 @@ dotCounter fearCounter shoutCounter totemCounter totemCounterColor
 totemCounterFormat totemCounterSize features floorHourglass globalFont
 guardians guardiansBarArrows guardiansBarHeight guardiansCount
 guardiansDocked guardiansFree guardiansNorth guideMapButton heroMarkerColor
-hideCharFriendsButtons paneStatsStep
+hideCharFriendsButtons jewelryMapButton paneStatsStep
 historyKeep historyKeepWins historyLongest historyPhotos historyWhich
 hover classMarks itemLinks lootBackground lootLines lootLinesReborn lootLog
 jewelry jewelryColor jewelryEmpty jewelryNames jewelryRank jewelrySlot
@@ -64,7 +64,7 @@ nowMeter nowMeterLines nowMeterMode nowMeterWidth
 numberFont numberFontSize optionsAdvanced
 pace paceBanner paceBannerHold paceClassOnly paceEffects paceMinRuns paceWindow
 pieceFonts panelScale partScale partyBuffSide partyBuffs partyDown partyRange perf
-pinBosses pinCaches pinCacheSize pinChestRiftSize pinEdge pinElites pinEmpty
+pinBosses pinCaches pinCacheSize pinChestRiftSize pinEdge pinElites pinEmpty pinGoblins
 pinFollow pinLairSize pinLairs pinParty pinPartySize pinRift pinTimers
 playerHealth rangeMinimap rangeSpells rangeWorld recordFxByClass
 reviveBar shieldText shortCooldowns
@@ -78,7 +78,7 @@ trackerCoinShine trackerCompact trackerDialAffixes trackerDialCompass
 trackerDialDifficulty trackerDialRing trackerDialYards trackerDifficulty
 trackerElites trackerElitesHide trackerElitesMax trackerHealth
 trackerHealthLook trackerLineUp trackerLook trackerTagWords trackerTags
-trackerTagsCentered trackerTitle
+trackerTagsCentered trackerTitle worldTreasureGoblins
 xpBar xpBarEta xpBarLuck xpBarOddsLook xpBarOddsSide xpBarRate xpBarRibbon
 characterLeft characterTop rebornCharacterPaneLeft rebornCharacterPaneTop
 chatLeft chatBottom chatWidth chatHeight critsLeft critsTop critsBottom
@@ -131,7 +131,7 @@ hidden show scale names targetPlate insideDebuffs ccMark clickThrough
 -- Only real plate categories are portable. The obsolete companion field and
 -- old migration fields are deliberately excluded.
 local EXPORT_PLATE_SHOW_FIELDS = ExportApprovedSet([[
-normal elite guardian rift boss pet totem party
+normal elite goblin guardian rift boss pet totem party
 ]])
 
 -- Copy only approved fields, leaving the live saved variables untouched.
@@ -246,10 +246,14 @@ function SurvivorUI_ExportSettingsPackage()
 		ui = ExportApprovedSettings(SurvivorUIDB, EXPORT_UI_FIELDS),
 		plates = ExportPlateSettings(SurvivorPlatesDB),
 	}
+	if SurvivorUI_IsReborn() and type(AZS_Setting) == "function" then settings.ui.autoSkipJewels = AZS_Setting("autoSkipJewels") == true end
 
 	-- Reborn-only Toast settings and placement never travel in Original packages.
 	if not SurvivorUI_IsReborn() then
-		for _, key in ipairs({ "toastsEnabled", "toastsAchievements", "toastsTrophies", "toastsScale",
+		settings.ui.worldTreasureGoblins = nil
+		settings.ui.pinGoblins = nil
+		settings.ui.jewelryMapButton = nil
+		for _, key in ipairs({ "toastsEnabled", "toastsLoot", "toastsAchievements", "toastsTrophies", "toastsLootOpacity", "toastsScale",
 			"toastsIconSize", "toastsTextSize", "toastsDuration", "toastsMaximum", "toastsSpacing",
 			"toastsTrophyOpacity", "toastsTrophyBorder", "toastsTrophyColor",
 			"toastsAchievementOpacity", "toastsAchievementBorder", "toastsAchievementColor",
@@ -471,7 +475,14 @@ local function ParseSettingsPackage(package)
 	end
 
 	if not reborn and type(settings.ui) == "table" then
-		for _, key in ipairs({ "toastsEnabled", "toastsAchievements", "toastsTrophies", "toastsScale",
+		if settings.ui.autoSkipJewels ~= nil or settings.ui.jewelryMapButton ~= nil then ImportError("Auto-Skip Jewelry Upgrades is only supported in Reborn.") end
+		if settings.ui.worldTreasureGoblins ~= nil then
+			ImportError("Treasure Goblin markers are only supported in Reborn.")
+		end
+		if settings.ui.pinGoblins ~= nil then
+			ImportError("Treasure Goblin minimap pins are only supported in Reborn.")
+		end
+		for _, key in ipairs({ "toastsEnabled", "toastsLoot", "toastsAchievements", "toastsTrophies", "toastsLootOpacity", "toastsScale",
 			"toastsIconSize", "toastsTextSize", "toastsDuration", "toastsMaximum", "toastsSpacing",
 			"toastsTrophyOpacity", "toastsTrophyBorder", "toastsTrophyColor",
 			"toastsAchievementOpacity", "toastsAchievementBorder", "toastsAchievementColor",
@@ -479,7 +490,11 @@ local function ParseSettingsPackage(package)
 			if settings.ui[key] ~= nil then ImportError("Toasts settings are only supported in Reborn.") end
 		end
 	end
-	local uiCount = ValidateSettingsMap(settings.ui, EXPORT_UI_FIELDS, "SurvivorUI")
+	local approvedUI = {}
+	for key in pairs(EXPORT_UI_FIELDS) do approvedUI[key] = true end
+	if reborn then approvedUI.autoSkipJewels = true end
+	local uiCount = ValidateSettingsMap(settings.ui, approvedUI, "SurvivorUI")
+	if settings.ui.autoSkipJewels ~= nil and type(settings.ui.autoSkipJewels) ~= "boolean" then ImportError("Auto-Skip Jewelry Upgrades must be true or false.") end
 	local plateCount = ValidateSettingsMap(settings.plates, EXPORT_PLATE_PACKAGE_FIELDS, "SurvivorPlates")
     if settings.plates.overlapping ~= nil
         and type(settings.plates.overlapping) ~= "boolean" then
@@ -603,6 +618,10 @@ function SurvivorUI_ValidateSettingsPackage(package, includeLayout)
     local uiChanges = CountChangedUISettings(
         SurvivorUIDB, settings.ui, includeLayout
     )
+	if settings.ui.autoSkipJewels ~= nil and type(AZS_Setting) == "function"
+		and AZS_Setting("autoSkipJewels") ~= settings.ui.autoSkipJewels then
+		uiChanges = uiChanges + 1
+	end
 
 	local plateChanges = CountChangedPlateSettings(
 		SurvivorPlatesDB, settings.plates
@@ -657,8 +676,11 @@ function SurvivorUI_ImportSettingsPackage(package, includeLayout)
 	end
 
     local uiChanges = CountChangedUISettings(SurvivorUIDB, settings.ui, includeLayout)
+	if settings.ui.autoSkipJewels ~= nil and type(AZS_Setting) == "function" and AZS_Setting("autoSkipJewels") ~= settings.ui.autoSkipJewels then uiChanges = uiChanges + 1 end
 	local plateChanges = CountChangedPlateSettings(SurvivorPlatesDB, settings.plates)
     local ui = ReplaceImportedUISettings(SurvivorUIDB, settings.ui, includeLayout)
+	local importedAutoSkipJewels = settings.ui.autoSkipJewels
+	ui.autoSkipJewels = nil
 	local plates = SurvivorPlatesDB
 	if type(plates) ~= "table" then plates = {} end
 
@@ -687,6 +709,10 @@ function SurvivorUI_ImportSettingsPackage(package, includeLayout)
 
 	SurvivorUIDB = ui
 	SurvivorPlatesDB = plates
+	if importedAutoSkipJewels ~= nil and SurvivorUI_IsReborn() and type(AZS_SetSetting) == "function" and type(AZS_ApplyUpgradeSettings) == "function" then
+		AZS_SetSetting("autoSkipJewels", importedAutoSkipJewels)
+		AZS_ApplyUpgradeSettings()
+	end
     -- Apply the native Overlapping choice when the package contains it.
     -- Older packages omit this field and leave the current choice unchanged.
     if settings.plates.overlapping ~= nil

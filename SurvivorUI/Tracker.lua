@@ -1777,6 +1777,7 @@ function SurvivorUI_TrackerSnapshot()
 		zone = zoneName, phase = phase, lives = Num(game.lives), seconds = seconds,
 		length = reborn and 0 or length,
 		endless = IsEndless(game) or nil, heroic = tonumber(zone.heroic),
+		diff = zone.diff,
 		reborn = reborn or nil,
 		riftBased = game.nbm == "rift" and not IsEndless(game) or nil,
 		rift = game.nbm == "rift" and math.max(0, math.min(100, tonumber(game.rift) or 0)) or nil,
@@ -1784,6 +1785,36 @@ function SurvivorUI_TrackerSnapshot()
 		slots = math.max(BOSS_SLOTS, Num(zone.bt), table.getn(schedule)),
 		bosses = {},
 	}
+	-- Keep Reborn's optional Rift encounter in history even after its live unit
+	-- vanishes: RiftBossRow remembers the name and latches the defeated state.
+	if reborn then
+		local unit
+		if not riftBossDefeated and SurvivorUI_Units then
+			local units = SurvivorUI_Units()
+			for index = 1, table.getn(units) do
+				local candidate = units[index]
+				if Field(candidate, "kind", 1) == "rift" then
+					unit = candidate
+					break
+				end
+			end
+		end
+		if unit then
+			riftBossName = Field(unit, "name", 3) or riftBossName or SurvivorUI_T("Rift boss")
+			local hp, hpm = Num(Field(unit, "hp", 4)), Num(Field(unit, "hpm", 5))
+			if hp <= 0 then
+				riftBossDefeated = true
+			end
+			shot.riftBoss = {
+				name = riftBossName,
+				hp = hpm > 0 and math.max(0, math.min(1, hp / hpm)) or 1,
+				defeated = riftBossDefeated or nil,
+			}
+		elseif riftBossName then
+			riftBossDefeated = true
+			shot.riftBoss = { name = riftBossName, hp = 0, defeated = true }
+		end
+	end
 	for index = 1, table.getn(schedule) do
 		local entry = schedule[index]
 		local name = Field(entry, "name", 3) or "?"

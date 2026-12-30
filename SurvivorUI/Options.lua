@@ -526,11 +526,60 @@ for index = 1, table.getn(TABS) do
 		page.y = 0
 		page.key, page.label, page.group = tab.key, tab.label, group.name
 		page:Hide()
+		local content = page
+		if tab.key == "toasts" then
+			local scroll = CreateFrame("ScrollFrame", nil, page)
+			scroll:SetPoint("TOPLEFT", page, "TOPLEFT", 0, 0)
+			scroll:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", 0, 0)
+			scroll:EnableMouseWheel(true)
+			content = CreateFrame("Frame", nil, scroll)
+			content:SetWidth(PAGE_WIDTH)
+			content:SetHeight(1)
+			scroll:SetScrollChild(content)
+			local bar = CreateFrame("Slider", nil, page)
+			bar:SetOrientation("VERTICAL")
+			bar:SetWidth(8)
+			bar:SetPoint("TOPRIGHT", page, "TOPRIGHT", -2, 0)
+			bar:SetPoint("BOTTOMRIGHT", page, "BOTTOMRIGHT", -2, 0)
+			bar:SetMinMaxValues(0, 0)
+			bar:SetValue(0)
+			bar:EnableMouseWheel(true)
+			bar.track = bar:CreateTexture(nil, "BACKGROUND")
+			bar.track:SetTexture(FLAT)
+			bar.track:SetVertexColor(0.14, 0.14, 0.18, 1)
+			bar.track:SetWidth(3)
+			bar.track:SetPoint("TOP", bar, "TOP", 0, -2)
+			bar.track:SetPoint("BOTTOM", bar, "BOTTOM", 0, 2)
+			bar:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+			local thumb = bar:GetThumbTexture()
+			if thumb then
+				thumb:SetVertexColor(0.75, 0.75, 0.80, 1)
+				thumb:SetWidth(8)
+				thumb:SetHeight(28)
+			end
+			local function Wheel(delta)
+				local maximum = scroll:GetVerticalScrollRange() or 0
+				local nextScroll = scroll:GetVerticalScroll() - (delta or 0) * 40
+				nextScroll = math.max(0, math.min(maximum, nextScroll))
+				scroll:SetVerticalScroll(nextScroll)
+				bar:SetValue(nextScroll)
+			end
+			scroll:SetScript("OnMouseWheel", function() Wheel(arg1) end)
+			bar:SetScript("OnMouseWheel", function() Wheel(arg1) end)
+			bar:SetScript("OnValueChanged", function() scroll:SetVerticalScroll(this:GetValue()) end)
+			scroll:SetScript("OnVerticalScroll", function()
+				local offset = arg1 or 0
+				if math.abs(bar:GetValue() - offset) > 1 then bar:SetValue(offset) end
+			end)
+			page.scroll, page.scrollBar, page.content = scroll, bar, content
+			content.scrollFrame, content.scrollBar = scroll, bar
+		end
+		content.color = tab.color
+		content.y = 0
+		content.key, content.label, content.group = tab.key, tab.label, group.name
 		pages[tab.key] = page
-		-- Found by its name too.
-		table.insert(side.index, { page = page, key = tab.key, label = tab.label, y = 0, height = 22,
+		table.insert(side.index, { page = content, key = tab.key, label = tab.label, y = 0, height = 22,
 			words = string.lower(tab.label.." "..group.name), order = table.getn(side.index) })
-
 		-- The tab: its name, a bar of its color at the left, a wash when chosen;
 		-- set in its place as its group opens.
 		local button = CreateFrame("Button", nil, panel)
@@ -864,6 +913,13 @@ function side.Go(entry)
 	end
 	ShowPage(entry.key)
 	local holder = entry.page
+	if holder.scrollFrame then
+		local scroll = holder.scrollFrame
+		local maximum = scroll:GetVerticalScrollRange() or 0
+		local target = math.max(0, math.min(maximum, -(entry.y or 0) - 24))
+		scroll:SetVerticalScroll(target)
+		if holder.scrollBar then holder.scrollBar:SetValue(target) end
+	end
 	if not holder.light then
 		holder.light = Fill(holder, "BORDER", 1, 1, 1, 0)
 	end
@@ -933,12 +989,13 @@ end
 
 -- Grey words across the page, as many lines as they take.
 local function Note(page, text)
+	local width = page.full or PAGE_WIDTH
 	local hint = Text(page, 9, MUTED)
 	hint:SetPoint("TOPLEFT", page, "TOPLEFT", 0, page.y)
-	hint:SetWidth(PAGE_WIDTH)
+	hint:SetWidth(width)
 	hint:SetJustifyH("LEFT")
 	hint:SetText(text)
-	page.y = page.y - 13 * Lines(hint, PAGE_WIDTH) - 4
+	page.y = page.y - 13 * Lines(hint, width) - 4
 	return hint
 end
 
@@ -971,7 +1028,7 @@ end
 -- A check: a square with a mark in the page's color when on (it reads in any
 -- color, a priest's white too), and its label; a note in grey beside it, or
 -- under it when it does not fit.
-local function Check(page, label, isOn, toggle, note, enabled)
+local function Check(page, label, isOn, toggle, note, enabled, noteBelow, noteLineWidth)
 	local check = CreateFrame("Button", nil, page)
 	check:SetWidth(PAGE_WIDTH)
 	check:SetHeight(ROW)
@@ -996,13 +1053,13 @@ local function Check(page, label, isOn, toggle, note, enabled)
 		check.note = Text(check, 9, MUTED)
 		check.note:SetText(note)
 		local room = PAGE_WIDTH - 24 - check.label:GetStringWidth() - 8
-		if check.note:GetStringWidth() < room * 0.9 then
+		if not noteBelow and check.note:GetStringWidth() < room * 0.9 then
 			check.note:SetPoint("LEFT", check.label, "RIGHT", 8, 0)
 		else
 			check.note:SetPoint("TOPLEFT", check.label, "BOTTOMLEFT", 0, -3)
 			check.note:SetWidth(PAGE_WIDTH - 24)
 			check.note:SetJustifyH("LEFT")
-			check:SetHeight(ROW + 13 * Lines(check.note, PAGE_WIDTH - 24))
+			check:SetHeight(ROW + 13 * Lines(check.note, noteLineWidth or PAGE_WIDTH - 24))
 		end
 	end
 
@@ -1330,8 +1387,9 @@ end
 -- A slider: its label, a flat track filled in the page's color up to the
 -- thumb, and the value on the right. set() runs as it moves.
 local function Slider(page, label, low, high, step, get, set, format)
+	local width = page.full or PAGE_WIDTH
 	local holder = CreateFrame("Frame", nil, page)
-	holder:SetWidth(PAGE_WIDTH)
+	holder:SetWidth(width)
 	holder:SetHeight(20)
 	holder:SetPoint("TOPLEFT", page, "TOPLEFT", 0, page.y)
 	local color = page.color
@@ -1345,9 +1403,9 @@ local function Slider(page, label, low, high, step, get, set, format)
 
 	local slider = CreateFrame("Slider", nil, holder)
 	slider:SetOrientation("HORIZONTAL")
-	slider:SetWidth(PAGE_WIDTH - 190)
+	slider:SetWidth(page.sliderWidth or width - 190)
 	slider:SetHeight(14)
-	slider:SetPoint("LEFT", holder, "LEFT", 140, 0)
+	slider:SetPoint("LEFT", holder, "LEFT", page.sliderOffset or 140, 0)
 	slider:SetMinMaxValues(low, high)
 	slider:SetValueStep(step)
 	slider:EnableMouseWheel(true)
@@ -2372,6 +2430,7 @@ local GAME = {
 -- Nameplates use the same native-option handling as the other modules.
 -- The game's setting restores native plates; unticked with SurvivorPlates
 -- also off, neither native nor custom plates are shown.
+local ToggleToasts
 SurvivorUI_GameHud = SurvivorUI_GameHud or {}
 SurvivorUI_GameHud.plates = function()
 	if SurvivorPlates_SetNativeShown then
@@ -2380,6 +2439,19 @@ SurvivorUI_GameHud.plates = function()
 end
 if SurvivorPlates_SetNativeShown then
 	SurvivorPlates_SetNativeShown(not DB().noGameNameplates)
+end
+
+-- Reborn Toasts share the game's native loot HUD. Either mode can be turned
+-- off; enabling SurvivorUI's clears the native-off preference.
+if SurvivorUI_IsReborn() then
+	ToggleToasts = function()
+		DB().toastsEnabled = DB().toastsEnabled == false
+		if DB().toastsEnabled ~= false then DB().noGameLoot = nil end
+		if SurvivorUI_ToastsRefresh then SurvivorUI_ToastsRefresh() end
+	end
+	SurvivorUI_GameHud.loot = function()
+		if SurvivorUI_ToastsRefresh then SurvivorUI_ToastsRefresh() end
+	end
 end
 
 -- Original only: Banners uses the same native-option handling as the other
@@ -2708,16 +2780,13 @@ if SurvivorUI_IsReborn() then
 		nil, nil, GAME.bannersReborn
 	})
 
-	-- Toasts has no native game setting; its Modules switch shares the
-	-- master enable state used by the Toasts Options page.
+	-- Toasts and the game's native Loot notices are mutually exclusive.
 	table.insert(MODULES[4][2], {
 		"Toasts",
 		function() return DB().toastsEnabled ~= false end,
-		function()
-			DB().toastsEnabled = DB().toastsEnabled == false
-			if SurvivorUI_ToastsRefresh then SurvivorUI_ToastsRefresh() end
-		end,
-		"Achievement and Trophy notifications, set in the Toasts tab."
+		ToggleToasts,
+		"Loot, Trophy, and Achievement notifications, set in the Toasts tab.",
+		nil, nil, GAME.loot, ToggleToasts
 	})
 
 	local function ToggleDashButton()
@@ -3276,7 +3345,7 @@ function Kit.Chips(page, items)
 		chip.label:SetText(item[1])
 		local chipWidth = 24 + math.ceil(chip.label:GetStringWidth()) + 11
 		chip:SetWidth(chipWidth)
-		if x > 0 and x + chipWidth > width then
+		if x > 0 and (item.newRow or x + chipWidth > width) then
 			x, row = 0, row + 1
 		end
 		chip:SetPoint("TOPLEFT", page, "TOPLEFT", left + x, page.y - row * 27)
@@ -9538,7 +9607,8 @@ do
 	-- The lairs' size is the bosses' and the elites' too.
 	function Needs.Skulls()
 		local db = DB()
-		return Needs.Pins() and (db.pinLairs ~= false or db.pinBosses ~= false or db.pinElites == true)
+		return Needs.Pins() and (db.pinLairs ~= false or db.pinBosses ~= false or db.pinElites == true
+			or (SurvivorUI_IsReborn() and db.pinGoblins == true))
 	end
 	function Needs.Caches()
 		return Needs.Pins() and DB().pinCaches ~= false
@@ -9571,7 +9641,7 @@ do
 		elseif not Needs.Pins() then
 			return "Pins on the minimap are off."
 		elseif usable == Needs.Skulls then
-			return "Lairs, Bosses and Elites are all off."
+			return SurvivorUI_IsReborn() and "Lairs, Bosses, Elites and Goblins are all off." or "Lairs, Bosses and Elites are all off."
 		elseif usable == Needs.Caches then
 			return SurvivorUI_IsReborn() and "Chests are off." or "Caches are off."
 		elseif usable == Needs.Party then
@@ -10069,8 +10139,14 @@ do
 		"A horned skull on each boss, where it is, 4 px larger than a lair's; the final boss in an orange glow (the game's 0.139.2 on).", usable = Needs.Pins })
 	table.insert(pinOptions, { "Elites", OnlyIfOn("pinElites"), function() DB().pinElites = not DB().pinElites end,
 		"A bone skull on each elite, where it is, 2 px smaller than a lair's.", usable = Needs.Pins })
-	table.insert(pinOptions, { reborn and "Chests" or "Caches", OnUnlessOff("pinCaches"), Flip("pinCaches"),
-		reborn and "Caches, boss chests and cursed chests on the minimap." or "A chest for each one on the field.", usable = Needs.Pins })
+	if reborn then
+		table.insert(pinOptions, { "Goblins", OnlyIfOn("pinGoblins"), function() DB().pinGoblins = not DB().pinGoblins end,
+			"Treasure Goblins on the minimap.", usable = Needs.Pins })
+	end
+	local chestOption = { reborn and "Chests" or "Caches", OnUnlessOff("pinCaches"), Flip("pinCaches"),
+		reborn and "Caches, boss chests and cursed chests on the minimap." or "A chest for each one on the field.", usable = Needs.Pins }
+	if reborn then chestOption.newRow = true end
+	table.insert(pinOptions, chestOption)
 	if reborn then
 		table.insert(pinOptions, { "Party", OnUnlessOff("pinParty"), Flip("pinParty"),
 			"Show the Downed Player marker on the minimap when a party member is downed.", usable = Needs.Pins })
@@ -10283,11 +10359,12 @@ do
 		end
 	end
 	local PIN_SIZES = { { "S", 12 }, { "M", 16 }, { "L", 20 } }
-	Kit.Split(tab)
-	Kit.Size(tab, "Lair and boss pins", 10, 28, 1, function() return PinSize("lair") end, SetPin("lair", Needs.Skulls), PIN_SIZES, "%d px")
-	Needs.Size("Lair and boss pins", Needs.Skulls)
-	Kit.Right(tab)
 	local rebornPinSize = SurvivorUI_IsReborn()
+	local enemySizeLabel = rebornPinSize and "Enemy Pins" or "Lair and boss pins"
+	Kit.Split(tab)
+	Kit.Size(tab, enemySizeLabel, 10, 28, 1, function() return PinSize("lair") end, SetPin("lair", Needs.Skulls), PIN_SIZES, "%d px")
+	Needs.Size(enemySizeLabel, Needs.Skulls)
+	Kit.Right(tab)
 	local sizeKind = rebornPinSize and "chestRift" or "cache"
 	local sizeLabel = rebornPinSize and "Chest and Rift pins" or "Cache pins"
 	local sizeNeeds = rebornPinSize and Needs.ChestRift or Needs.Caches
@@ -10318,7 +10395,9 @@ do
 			-- so switching back does not change Original's behavior.
 			local keys = { "pinLairs", "pinBosses", "pinElites", "pinCaches", "pinEdge", "minimapClock", "clock12",
 				"heroMarkerSize", "heroMarkerColor" }
-			if not SurvivorUI_IsReborn() then
+			if SurvivorUI_IsReborn() then
+				table.insert(keys, "pinGoblins")
+			else
 				table.insert(keys, 1, "pinFollow")
 				table.insert(keys, 2, "pinEmpty")
 				table.insert(keys, 3, "pinTimers")
@@ -10441,7 +10520,9 @@ do
 		{ "sound", "Sound effects button", "Mutes spells, hits and clicks; the music stays." },
 		{ "range", "Range indicator button", "Your range on the minimap and round you." },
 	}
-	if not SurvivorUI_IsReborn() then
+	if SurvivorUI_IsReborn() then
+		table.insert(BUTTONS, { "jewelry", "Auto-Skip Jewelry Upgrades", "Automatically skip (for gold) jewelry upgrades." })
+	else
 		table.insert(BUTTONS, { "guide", "Guide button", "How the game's numbers work; a ! with a page unread." })
 	end
 	local LINES = {}
@@ -11230,10 +11311,11 @@ else
 end
 
 ------------------------------------------------------------------------------
--- Achievement and Trophy toasts (Reborn only).
+-- Loot, Trophy and Achievement toasts (Reborn only).
 if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
 	local toastPage = pages.toasts
 	page = toastPage
+	local toastContent = toastPage.content
 	local toastPalette = {
 		{ 1.00, 0.82, 0.00 }, { 1.00, 0.55, 0.12 }, { 0.25, 0.72, 1.00 }, { 0.35, 0.90, 0.48 },
 		{ 0.78, 0.48, 1.00 }, { 1.00, 0.38, 0.38 }, { 0.92, 0.92, 0.96 }, { 0.45, 0.48, 0.55 },
@@ -11241,110 +11323,167 @@ if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
 	local function ToastNumber(key, fallback, low, high)
 		return math.max(low, math.min(high, tonumber(DB()[key]) or fallback))
 	end
+	local function LootPreviewLabel()
+		local what = AZS_ItemWhat and AZS_ItemWhat(3) or "Epic"
+		local slot = AZS_SlotName and AZS_SlotName("head") or "Head"
+		if slot == "" then slot = "Head" end
+		local itemLevel = AZS_L and AZS_L["Item Level %d"] or "Item Level %d"
+		local upgrade = AZS_L and AZS_L["Upgrade"] or "Upgrade"
+		return what .. " · " .. slot .. " · " .. string.format(itemLevel, 80)
+			.. "  |cff33ff33" .. upgrade .. "|r"
+	end
 	local function RefreshToasts()
-		-- Capture the Toasts page: the shared Options builder reuses the
-		-- global "page" variable for every tab after this one is built.
 		if toastPage.preview then toastPage.preview:Refresh() end
 		if SurvivorUI_ToastsRefresh then SurvivorUI_ToastsRefresh() end
 	end
 	function Paint.Toasts(self)
 		self:Begin()
 		local enabled = DB().toastsEnabled ~= false
+		local samples = {}
+		if enabled and DB().toastsLoot ~= false then table.insert(samples, { "loot", "Ancient Fang", "INV_Chest_Cloth_17" }) end
+		if enabled and DB().toastsTrophies ~= false then table.insert(samples, { "trophy", "Ancient Fang x2", "INV_Misc_MonsterFang_01" }) end
+		if enabled and DB().toastsAchievements ~= false then table.insert(samples, { "achievement", "First Blood", "Achievement_General" }) end
 		local scale = ToastNumber("toastsScale", 1, 0.5, 1.5)
 		local iconSize = ToastNumber("toastsIconSize", 44, 24, 64) * scale
 		local textSize = ToastNumber("toastsTextSize", 0, -4, 8)
-		-- Keep the preview compact: draw the real toast layout at 70% by
-		-- default, shrinking further only when unusually large settings need it.
 		local cardWidth = 280 * scale
-		local cardHeight = math.max(58, ToastNumber("toastsIconSize", 44, 24, 64) + 14) * scale
-		local gap = ToastNumber("toastsSpacing", 44, 0, 100) * scale
-		local maximum = ToastNumber("toastsMaximum", 4, 1, 8)
-		local duration = ToastNumber("toastsDuration", 5, 2, 15)
-		local font = SurvivorUI_FONT or "Fonts\\FRIZQT__.TTF"
-		local sampleScale = math.min(0.7, 118 / math.max(1, 2 * cardHeight + gap))
-		cardWidth, cardHeight, gap = cardWidth * sampleScale, cardHeight * sampleScale, gap * sampleScale
+		local sampleCount = table.getn(samples)
+		-- Match the live cards' individual heights and use the actual configured
+		-- stack gap. Only scale the whole preview when it would exceed its area.
+		local previewGap = ToastNumber("toastsSpacing", 44, 0, 100) * scale
+		local stackHeight = math.max(0, sampleCount - 1) * previewGap
+		for i = 1, sampleCount do
+			local kind = samples[i][1]
+			local height = kind == "loot"
+				and math.max(62, ToastNumber("toastsIconSize", 44, 24, 64) + 18) * scale
+				or math.max(58, ToastNumber("toastsIconSize", 44, 24, 64) + 14) * scale
+			stackHeight = stackHeight + height
+		end
+		local sampleScale = math.min(0.7, 118 / math.max(1, stackHeight))
+		local cardHeight = math.max(62, ToastNumber("toastsIconSize", 44, 24, 64) + 18) * scale
+		cardWidth, cardHeight, previewGap = cardWidth * sampleScale, cardHeight * sampleScale, previewGap * sampleScale
 		iconSize = iconSize * sampleScale
+		local font = SurvivorUI_FONT or "Fonts\\FRIZQT__.TTF"
+		local function DrawEdge(background, color, width, height, edge)
+			local top = self:Box(color[1], color[2], color[3], 1)
+			top:SetPoint("TOPLEFT", background, "TOPLEFT", 0, 0); top:SetWidth(width); top:SetHeight(edge)
+			local bottom = self:Box(color[1], color[2], color[3], 1)
+			bottom:SetPoint("BOTTOMLEFT", background, "BOTTOMLEFT", 0, 0); bottom:SetWidth(width); bottom:SetHeight(edge)
+			local left = self:Box(color[1], color[2], color[3], 1)
+			left:SetPoint("TOPLEFT", background, "TOPLEFT", 0, 0); left:SetWidth(edge); left:SetHeight(height)
+			local right = self:Box(color[1], color[2], color[3], 1)
+			right:SetPoint("TOPRIGHT", background, "TOPRIGHT", 0, 0); right:SetWidth(edge); right:SetHeight(height)
+		end
 		local function DrawCard(kind, sampleName, iconName, top)
-			local prefix = kind == "trophy" and "toastsTrophy" or "toastsAchievement"
-			local index = ToastNumber(prefix .. "Color", 1, 1, table.getn(toastPalette))
-			local color = toastPalette[index]
+			local prefix = kind == "loot" and "toastsLoot" or (kind == "trophy" and "toastsTrophy" or "toastsAchievement")
+			local color
+			if kind == "loot" then
+				local r, g, b
+				if AZS_ItemRgb then r, g, b = AZS_ItemRgb(3) end
+				color = { r or 0.64, g or 0.21, b or 0.93 }
+			else
+				color = toastPalette[ToastNumber(prefix .. "Color", 1, 1, table.getn(toastPalette))]
+			end
 			local x = (PAGE_WIDTH - cardWidth) / 2
 			local background = self:Box(0.035, 0.035, 0.045, ToastNumber(prefix .. "Opacity", 0.92, 0, 1))
 			background:SetPoint("TOPLEFT", self, "TOPLEFT", x, -top)
 			background:SetWidth(cardWidth); background:SetHeight(cardHeight)
-			if DB()[prefix .. "Border"] ~= false then
-				local edge = math.max(1, sampleScale)
-				local topEdge = self:Box(color[1], color[2], color[3], 1)
-				topEdge:SetPoint("TOPLEFT", background, "TOPLEFT", 0, 0)
-				topEdge:SetWidth(cardWidth); topEdge:SetHeight(edge)
-				local bottomEdge = self:Box(color[1], color[2], color[3], 1)
-				bottomEdge:SetPoint("BOTTOMLEFT", background, "BOTTOMLEFT", 0, 0)
-				bottomEdge:SetWidth(cardWidth); bottomEdge:SetHeight(edge)
-				local leftEdge = self:Box(color[1], color[2], color[3], 1)
-				leftEdge:SetPoint("TOPLEFT", background, "TOPLEFT", 0, 0)
-				leftEdge:SetWidth(edge); leftEdge:SetHeight(cardHeight)
-				local rightEdge = self:Box(color[1], color[2], color[3], 1)
-				rightEdge:SetPoint("TOPRIGHT", background, "TOPRIGHT", 0, 0)
-				rightEdge:SetWidth(edge); rightEdge:SetHeight(cardHeight)
+			if kind == "loot" or DB()[prefix .. "Border"] ~= false then
+				DrawEdge(background, color, cardWidth, cardHeight, math.max(1, sampleScale))
 			end
 			local icon = self:Box(1, 1, 1, 1, "Interface\\Icons\\" .. iconName)
 			icon:SetPoint("LEFT", background, "LEFT", 8 * scale * sampleScale, 0)
-			icon:SetWidth(iconSize); icon:SetHeight(iconSize)
-			icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-			local titleColor = { 1, 0.82, 0.35 }
-			local title = self:Word(font, math.max(6, math.max(7, (11 + textSize) * scale) * sampleScale), "OUTLINE",
-				titleColor[1], titleColor[2], titleColor[3], string.upper(kind))
-			-- Match the runtime toast: anchor the text block to the icon's
-			-- top-right, which centers the two-line block vertically beside it.
+			icon:SetWidth(iconSize); icon:SetHeight(iconSize); icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			if kind == "loot" then
+				-- Mirror NewLootCard: a border-only frame around the icon and
+				-- the game's own three-star row, reused across preview refreshes.
+				if not self.lootRing then
+					self.lootRing = CreateFrame("Frame", nil, self)
+				end
+				local ring = self.lootRing
+				ring:SetPoint("TOPLEFT", icon, "TOPLEFT", -2 * scale * sampleScale, 2 * scale * sampleScale)
+				ring:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 2 * scale * sampleScale, -2 * scale * sampleScale)
+				ring:SetBackdrop({ edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 2 * scale * sampleScale })
+				ring:SetBackdropBorderColor(color[1], color[2], color[3], 1)
+				if AZS_StarRow then
+					if not self.lootStars then
+						self.lootStars = AZS_StarRow(self, icon, "TOPLEFT", 1, -1, 13 * scale * sampleScale)
+					end
+					if self.lootStars and self.lootStars.Paint then self.lootStars:Paint(3) end
+				end
+			end
+			local titleText = kind == "loot" and LootPreviewLabel() or string.upper(kind)
+			local titleSize = math.max(6, math.max(7, (11 + textSize) * scale) * sampleScale)
+			local title = self:Word(font, titleSize, "OUTLINE", color[1], color[2], color[3], titleText)
+			local textWidth = cardWidth - iconSize - 30 * scale * sampleScale
 			title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10 * scale * sampleScale, -5 * scale * sampleScale)
-			title:SetWidth(cardWidth - iconSize - 30 * scale * sampleScale)
-			local name = self:Word(font, math.max(6, math.max(8, (16 + textSize) * scale) * sampleScale), "OUTLINE", 1, 1, 1, sampleName)
-			name:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2 * scale * sampleScale)
-			name:SetWidth(cardWidth - iconSize - 30 * scale * sampleScale)
+			title:SetWidth(textWidth)
+			if kind == "loot" then
+				for size = math.floor(titleSize), 6, -1 do
+					title:SetFont(font, size, "OUTLINE")
+					if title:GetStringWidth() <= textWidth then break end
+				end
+			end
+			local name = self:Word(font, math.max(6, math.max(8, (16 + textSize) * scale) * sampleScale),
+				"OUTLINE", kind == "loot" and color[1] or 1, kind == "loot" and color[2] or 1,
+				kind == "loot" and color[3] or 1, sampleName)
+			if kind == "loot" then
+				name:SetPoint("LEFT", icon, "RIGHT", 10 * scale * sampleScale, 0)
+				name:SetPoint("RIGHT", background, "RIGHT", -6 * scale * sampleScale, 0)
+				local affixes = AZS_AffixText and AZS_AffixText("Critical Strike^!Haste^#Power", ", ")
+					or "Critical Strike, Haste, Power"
+				local stats = self:Word(font, math.max(5, 8 * scale * sampleScale), "OUTLINE", 0.3, 1, 0.3, affixes)
+				stats:SetPoint("BOTTOMLEFT", icon, "BOTTOMRIGHT", 10 * scale * sampleScale, -2 * scale * sampleScale)
+				stats:SetWidth(textWidth)
+			else
+				name:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -2 * scale * sampleScale)
+				name:SetWidth(textWidth)
+			end
 		end
-		local samples = {}
-		-- The preview follows the master switch and each notification type's
-		-- switch, so it always reflects what the user has enabled.
-		if enabled and DB().toastsTrophies ~= false then
-			table.insert(samples, { "trophy", "Ancient Fang x2", "INV_Misc_MonsterFang_01" })
-		end
-		if enabled and DB().toastsAchievements ~= false then
-			table.insert(samples, { "achievement", "First Blood", "Achievement_General" })
-		end
-		for i = 1, table.getn(samples) do
+		for i = 1, sampleCount do
 			local sample = samples[i]
-			DrawCard(sample[1], sample[2], sample[3], (25 + (i - 1) * (math.max(58, ToastNumber("toastsIconSize", 44, 24, 64) + 14) * scale + ToastNumber("toastsSpacing", 44, 0, 100) * scale)) * sampleScale)
+			DrawCard(sample[1], sample[2], sample[3], 25 + (i - 1) * (cardHeight + previewGap))
 		end
-		local status = table.getn(samples) .. " samples  ·  cap " .. maximum
+		local maximum = ToastNumber("toastsMaximum", 4, 1, 8)
+		local duration = ToastNumber("toastsDuration", 5, 2, 15)
+		local status = sampleCount .. " samples  ·  cap " .. maximum
 		if not enabled then status = "notifications off"
-		elseif table.getn(samples) == 0 then status = "no notification types enabled" end
+		elseif sampleCount == 0 then status = "no notification types enabled" end
 		local detail = self:Word(font, 8, "", 0.65, 0.70, 0.65, status .. "  ·  " .. duration .. " sec")
 		detail:SetPoint("TOPRIGHT", self, "TOPRIGHT", -9, -7)
 	end
-	Kit.Head(page, { line = "Customize Achievement and Trophy notifications.",
+	Kit.Head(page, { line = "Customize Loot, Trophy, and Achievement notifications.",
 		isOn = function() return DB().toastsEnabled ~= false end,
-		toggle = function() DB().toastsEnabled = DB().toastsEnabled == false; RefreshToasts() end })
-	Kit.Preview(page, 145, Paint.Toasts)
-	Kit.Section(page, "Notifications")
-	Kit.Split(page)
-	local notificationY = page.y + 1
-	local trophyToggle = Kit.Switch(page, 0, notificationY,
-		function() return DB().toastsTrophies ~= false end,
-		function() DB().toastsTrophies = DB().toastsTrophies == false; RefreshToasts() end)
-	local trophyLabel = Text(page, 10, TEXT)
-	trophyLabel:SetPoint("LEFT", trophyToggle, "RIGHT", 2, 0)
-	trophyLabel:SetText("Trophy Toasts")
-	page.y = page.y - 24
-	Kit.Right(page)
-	local achievementToggle = Kit.Switch(page, page.left, notificationY,
-		function() return DB().toastsAchievements ~= false end,
-		function() DB().toastsAchievements = DB().toastsAchievements == false; RefreshToasts() end)
-	local achievementLabel = Text(page, 10, TEXT)
-	achievementLabel:SetPoint("LEFT", achievementToggle, "RIGHT", 2, 0)
-	achievementLabel:SetText("Achievement Toasts")
-	page.y = page.y - 24
-	Kit.Join(page)
+		toggle = ToggleToasts, game = GAME.loot, gameToggle = ToggleToasts })
+	Kit.Preview(page, 165, Paint.Toasts)
 
+	-- The preview remains fixed above the settings. The scrollbar and viewport
+	-- begin at the preview's lower edge, with room reserved for the scrollbar.
+	local scrollTop = page.y - 4
+	toastPage.scroll:ClearAllPoints()
+	toastPage.scroll:SetPoint("TOPLEFT", toastPage, "TOPLEFT", 0, scrollTop)
+	toastPage.scroll:SetPoint("BOTTOMRIGHT", toastPage, "BOTTOMRIGHT", -12, 0)
+	toastPage.scrollBar:ClearAllPoints()
+	toastPage.scrollBar:SetPoint("TOPRIGHT", toastPage, "TOPRIGHT", -2, scrollTop)
+	toastPage.scrollBar:SetPoint("BOTTOMRIGHT", toastPage, "BOTTOMRIGHT", -2, 0)
+	toastContent:SetWidth(PAGE_WIDTH - 16)
+	toastContent.full = PAGE_WIDTH - 16
+	page = toastContent
+	page.y = 0
+	Kit.Section(page, "Notifications")
+	local function NotificationRow(key, label)
+		local y = page.y + 1
+		local toggle = Kit.Switch(page, 0, y,
+			function() return DB()[key] ~= false end,
+			function() DB()[key] = DB()[key] == false; RefreshToasts() end)
+		local text = Text(page, 10, TEXT)
+		text:SetPoint("LEFT", toggle, "RIGHT", 2, 0); text:SetText(label)
+		side.Index(page, label, nil, y, 20)
+		page.y = page.y - 24
+	end
+	NotificationRow("toastsLoot", "Loot Toasts")
+	NotificationRow("toastsTrophies", "Trophy Toasts")
+	NotificationRow("toastsAchievements", "Achievement Toasts")
 	Kit.Section(page, "Shared Appearance and Behavior")
 	Slider(page, "Overall scale", 0.7, 1.3, 0.05,
 		function() return tonumber(DB().toastsScale) or 1 end,
@@ -11368,83 +11507,93 @@ if SurvivorUI_IsReborn and SurvivorUI_IsReborn() then
 		function() return tonumber(DB().toastsSpacing) or 44 end,
 		function(v) DB().toastsSpacing = v ~= 25 and v or nil; RefreshToasts() end,
 		function(v) return tostring(v) .. " px" end)
-
 	Kit.Section(page, "Individual Appearance")
-	Kit.Fine(page, {
-		{ "Trophy background opacity", 0, 1, 0.05,
-			function() return tonumber(DB().toastsTrophyOpacity) or 0.92 end,
-			function(v) DB().toastsTrophyOpacity = v ~= 0.92 and v or nil; RefreshToasts() end,
-			function(v) return math.floor(v * 100 + 0.5) .. "%" end },
-		{ "Achievement background opacity", 0, 1, 0.05,
-			function() return tonumber(DB().toastsAchievementOpacity) or 0.92 end,
-			function(v) DB().toastsAchievementOpacity = v ~= 0.92 and v or nil; RefreshToasts() end,
-			function(v) return math.floor(v * 100 + 0.5) .. "%" end },
-	})
-	Kit.Split(page)
-	local function AppearanceColumn(x, prefix, heading)
-		local head = Text(page, 10, page.color)
-		head:SetPoint("TOPLEFT", page, "TOPLEFT", x, page.y); head:SetText(heading)
-		local y = page.y - 22
-		local borderLabel = Text(page, 9, TEXT)
-		borderLabel:SetPoint("TOPLEFT", page, "TOPLEFT", x, y); borderLabel:SetText("Border")
-		Kit.Switch(page, x + 70, y + 2, function() return DB()[prefix .. "Border"] ~= false end,
+	local function AppearanceSeparator()
+		local rule = Fill(page, "ARTWORK", page.color[1], page.color[2], page.color[3], 0.22)
+		rule:SetHeight(1)
+		rule:SetPoint("TOPLEFT", page, "TOPLEFT", 0, page.y - 4)
+		rule:SetPoint("TOPRIGHT", page, "TOPRIGHT", 0, page.y - 4)
+		page.y = page.y - 16
+	end
+	local function BorderControls(prefix)
+		local y = page.y
+		local borderLabel = Text(page, 10, TEXT)
+		borderLabel:SetPoint("TOPLEFT", page, "TOPLEFT", 2, y - 2)
+		borderLabel:SetText("Border")
+		Kit.Switch(page, 140, y, function() return DB()[prefix .. "Border"] ~= false end,
 			function() DB()[prefix .. "Border"] = DB()[prefix .. "Border"] == false; RefreshToasts() end)
-		y = y - 25
-		local colorLabel = Text(page, 9, TEXT)
-		colorLabel:SetPoint("TOPLEFT", page, "TOPLEFT", x, y)
+		side.Index(page, "Border", nil, y, 20)
+		page.y = page.y - 25
+
+		local colorLabel = Text(page, 10, TEXT)
+		colorLabel:SetPoint("TOPLEFT", page, "TOPLEFT", 2, page.y - 2)
 		colorLabel:SetText("Border Color")
-		y = y - 18
 		local colors = {
 			{ 1.00, 0.82, 0.00 }, { 1.00, 0.55, 0.12 }, { 0.25, 0.72, 1.00 }, { 0.35, 0.90, 0.48 },
 			{ 0.78, 0.48, 1.00 }, { 1.00, 0.38, 0.38 }, { 0.92, 0.92, 0.96 }, { 0.45, 0.48, 0.55 },
 		}
 		local swatches = {}
 		local function RefreshSwatches()
-			-- Use the same saved index and fallback as Paint.Toasts.
 			local selected = math.floor(ToastNumber(prefix .. "Color", 1, 1, table.getn(colors)) + 0.5)
 			for index = 1, 8 do
 				local swatch = swatches[index]
-				if swatch then
-					swatch.edge:SetVertexColor(1, 1, 1, index == selected and 1 or 0.35)
-				end
+				if swatch then swatch.edge:SetVertexColor(1, 1, 1, index == selected and 1 or 0.35) end
 			end
 		end
-		-- Keep the selected pip synchronized after profile loads, imports,
-		-- or any other Options-wide refresh, not only after a pip click.
-		local swatchGroup = { Refresh = RefreshSwatches }
-		table.insert(widgets, swatchGroup)
-		for i = 1, 8 do
-			local index = i
+		table.insert(widgets, { Refresh = RefreshSwatches })
+		for index = 1, 8 do
+			local choice = index
 			local swatch = CreateFrame("Button", nil, page)
 			swatch:SetWidth(15); swatch:SetHeight(15)
-			swatch:SetPoint("TOPLEFT", page, "TOPLEFT", x + (index - 1) * 19, y)
+			swatch:SetPoint("TOPLEFT", page, "TOPLEFT", 140 + (choice - 1) * 19, page.y - 1)
 			swatch.edge = Fill(swatch, "BORDER", 0.25, 0.25, 0.28, 1)
 			swatch.edge:SetAllPoints(swatch)
-			swatch.fill = Fill(swatch, "ARTWORK", colors[index][1], colors[index][2], colors[index][3], 1)
+			swatch.fill = Fill(swatch, "ARTWORK", colors[choice][1], colors[choice][2], colors[choice][3], 1)
 			swatch.fill:SetPoint("TOPLEFT", swatch, "TOPLEFT", 2, -2)
 			swatch.fill:SetPoint("BOTTOMRIGHT", swatch, "BOTTOMRIGHT", -2, 2)
-			swatches[index] = swatch
+			swatches[choice] = swatch
 			swatch:SetScript("OnClick", function()
-				DB()[prefix .. "Color"] = index
-				RefreshSwatches()
-				RefreshToasts()
+				DB()[prefix .. "Color"] = choice
+				RefreshSwatches(); RefreshToasts()
 			end)
 		end
 		RefreshSwatches()
-		page.y = y - 24
+		side.Index(page, "Border Color", nil, page.y, 20)
+		page.y = page.y - 25
 	end
-	AppearanceColumn(0, "toastsTrophy", "Trophy")
-	Kit.Right(page)
-	AppearanceColumn(page.left, "toastsAchievement", "Achievement")
-	Kit.Join(page)
-	Note(page, "Achievement and Trophy notifications share the same screen area and can stack on top of each other.")
-	Kit.Foot(page, {
-		strong = { "Show a sample", function()
-			if SurvivorUI_ToastsSample then SurvivorUI_ToastsSample() end
-		end },
-	})
+	local function AppearanceGroup(prefix, heading, hasBorder)
+		Kit.Section(page, heading)
+		-- The longer opacity labels need their own track start and a shorter
+		-- track so neither the label nor the percentage is covered.
+		page.sliderOffset = 225
+		page.sliderWidth = page.full - page.sliderOffset - 50
+		Slider(page, heading .. " background opacity", 0, 1, 0.05,
+			function() return tonumber(DB()[prefix .. "Opacity"]) or 0.92 end,
+			function(value) DB()[prefix .. "Opacity"] = value ~= 0.92 and value or nil; RefreshToasts() end,
+			function(value) return math.floor(value * 100 + 0.5) .. "%" end)
+		page.sliderOffset, page.sliderWidth = nil, nil
+		if hasBorder then BorderControls(prefix) end
+	end
+	AppearanceGroup("toastsLoot", "Loot", false)
+	Note(page, "Loot toast borders automatically match the item's rarity color.")
+	AppearanceSeparator()
+	AppearanceGroup("toastsTrophy", "Trophy", true)
+	AppearanceSeparator()
+	AppearanceGroup("toastsAchievement", "Achievement", true)
+	Note(page, "Loot, Trophy, and Achievement notifications share the same screen area and can stack on top of each other.")
+	-- Keep the action outside the scroll child so the viewport cannot clip it.
+	Kit.Foot(toastPage, { strong = { "Show a sample", function()
+		if SurvivorUI_ToastsSample then SurvivorUI_ToastsSample() end
+	end } })
+	if toastPage.scroll then
+		local contentHeight = math.max(toastPage.scroll:GetHeight(), -toastContent.y + 36)
+		toastContent:SetHeight(contentHeight)
+		local maximum = math.max(0, contentHeight - toastPage.scroll:GetHeight())
+		toastPage.scrollBar:SetMinMaxValues(0, maximum)
+		toastPage.scrollBar:SetValue(0)
+		toastPage.scroll:SetVerticalScroll(0)
+	end
 end
-
 ------------------------------------------------------------------------------
 -- Experimental (a group of its own, Lucas, 2026-11-04): what is tried out
 -- before it settles somewhere. Each page its own block.
@@ -12765,11 +12914,12 @@ do
 			{ "pet", "Voidwalker", 1, "Pet or summon", "pet" },
 			{ "totem", "Totem", 1, "Totem", "totem" },
 		}
-		-- Reborn has a separate Rift Boss plate in its preview; Original keeps
-		-- the original eight samples and three-row arrangement.
+		-- Reborn adds Rift Bosses and Treasure Goblins to the preview;
+		-- Original keeps the original eight samples and three-row arrangement.
 		if SurvivorUI_IsReborn() then
 			table.insert(Paint.PLATES, 6, { "rift", "Rift Boss", 0.74, "Rift boss", "rift" })
-			Paint.PLATE_ROWS = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 } }
+			table.insert(Paint.PLATES, { "goblin", "Treasure Goblin", 0.72, "Treasure Goblins", "goblin" })
+			Paint.PLATE_ROWS = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 }, { 10 } }
 		else
 			Paint.PLATE_ROWS = { { 1, 2, 3 }, { 4, 5 }, { 6, 7, 8 } }
 		end
@@ -12817,7 +12967,17 @@ do
 				name:SetTextColor(1, 1, 1, a)
 				name:SetPoint("BOTTOM", canvas, "TOPLEFT", x, top + 2 * zoom)
 				if look.skull then
-					local art = canvas:Box(1, 1, 1, a, look.skull, "OVERLAY")
+					local skullArt = look.skull
+					-- Match SurvivorPlates.lua: Reborn uses its Lair Awake and
+					-- Final Boss pins; Original retains its existing skulls.
+					if SurvivorUI_IsReborn() then
+						if plate.entry[1] == "guardian" then
+							skullArt = "Interface\\AddOns\\SurvivorUI\\Art\\RebornPinLairAwake"
+						elseif plate.entry[1] == "final" then
+							skullArt = "Interface\\AddOns\\SurvivorUI\\Art\\RebornPinFinalBoss"
+						end
+					end
+					local art = canvas:Box(1, 1, 1, a, skullArt, "OVERLAY")
 					art:SetWidth(skull * zoom)
 					art:SetHeight(skull * zoom)
 					art:SetPoint("BOTTOM", name, "TOP", 0, 0)
@@ -13074,11 +13234,13 @@ do
 			{ "Your target, whatever its kind", function() return SurvivorPlates_TargetPlate and SurvivorPlates_TargetPlate() end,
 				function() Plates("target") end, "Your target's plate, its line in gold, even when its kind is off.", gold and gold.target },
 		}
-		-- Rift Bosses have their own plate toggle in Reborn only.
-		-- Insert before the target chip; Original keeps its original controls.
+		-- Reborn-only kinds begin the second row, ahead of the target toggle.
+		-- Treasure Goblins come first, followed by Rift Bosses; Original is unchanged.
 		if SurvivorUI_IsReborn() then
 			table.insert(enemyChips, 5, Kind("Rift Bosses", "rift", "rift",
 				"A separate Rift Boss classification, in purple with its own skull."))
+			table.insert(enemyChips, 6, Kind("Treasure Goblins", "goblin", "goblins",
+				"In green, while the Goblin Treasury is open."))
 		end
 		Kit.PlateChips(tab, enemyChips)
 		Kit.Section(tab, "Friends", "Thin plates in a gold rim, apart from the enemies'.")
@@ -13130,8 +13292,12 @@ do
 		})
 		Kit.Join(tab)
 
+		local resetDescription = "The plates on: the elites', guardians', bosses' and every friend's, not the rank and file's, your target's only with its kind; a name on every plate, the debuffs inside, overlapping, clicks through, V and Shift+V ignored, the first size. The key stays."
+		if SurvivorUI_IsReborn() then
+			resetDescription = "The plates on: Treasure Goblins, the elites', guardians', bosses' and every friend's, not the rank and file's, your target's only with its kind; a name on every plate, the debuffs inside, overlapping, clicks through, V and Shift+V ignored, the first size. The key stays."
+		end
 		Kit.Foot(tab, { reset = Asked("Nameplates back to default?",
-			"The plates on: the elites', guardians', bosses' and every friend's, not the rank and file's, your target's only with its kind; a name on every plate, the debuffs inside, overlapping, clicks through, V and Shift+V ignored, the first size. The key stays.", "Back to default",
+			resetDescription, "Back to default",
 			function()
 				if SurvivorPlates_Defaults then
 					SurvivorPlates_Defaults()
@@ -13279,9 +13445,9 @@ Note(page, "Every row off and with no mark; the marks on the heroes and on your 
 page = pages.world
 Header(page, "World markers", "From the game's 0.139.2: marks drawn on the world itself, over what they point at, wherever the camera turns, with no nameplate and no target taken. Only you see them.")
 do
-	local function WorldCheck(label, key, note)
+	local function WorldCheck(label, key, note, noteBelow, noteLineWidth)
 		Check(page, label, function() return SurvivorUI_WorldOn and SurvivorUI_WorldOn(key) end,
-			function() if SurvivorUI_ToggleWorld then SurvivorUI_ToggleWorld(key) end end, note)
+			function() if SurvivorUI_ToggleWorld then SurvivorUI_ToggleWorld(key) end end, note, nil, noteBelow, noteLineWidth)
 	end
 	Subheader(page, "Co-op")
 	WorldCheck("Friends down", "worldDowned", "a gold cross over a friend who is down, their name and how far; their party frame says how far too")
@@ -13302,8 +13468,12 @@ do
 	Subheader(page, "Your range")
 	Kit.Link(page, "The range ring round you and on the minimap, its look and its key, in", "range")
 	Subheader(page, "Enemies")
-	WorldCheck("Explosive orbs", "worldOrbs", "in a run with the Explosive affix, a pulsing mark over each orb: only direct hits hurt them")
+	WorldCheck("Explosive orbs", "worldOrbs", "in a run with the Explosive affix, a pulsing mark over each orb: only direct hits hurt them", nil, (PAGE_WIDTH - 24) / 0.9)
 	WorldCheck("Bars over elites, guardians and bosses", "worldBars", "a test: their name and health over them, in their kind's color, with no nameplate")
+	if SurvivorUI_IsReborn() then
+		WorldCheck("Treasure Goblins", "worldTreasureGoblins", "marks every Treasure Goblin inside Goblin Treasury.", true)
+	end
+	page.y = page.y - 10
 	Note(page, "The enemies' marks are on the Raid marks tab: with \"Draw the enemies' marks\" on, they are drawn here too.")
 end
 
@@ -14129,7 +14299,13 @@ do
 		if not spell then
 			GameTooltip:AddLine(SurvivorUI_OT("The longest reach among your build's spells that strike: heals, shields, buffs and the racial left out. The default."), 1, 1, 1, 1)
 		else
-			GameTooltip:AddLine(SurvivorUI_OTF(SP.REACH[spell[4] or "range"], spell[3]), 1, 1, 1, 1)
+			-- Reborn uses spell[4] for base cooldown, not a reach-kind
+			-- string. Keep the tooltip template valid even if the edition
+			-- check is unavailable during an early UI refresh.
+			local kind = SurvivorUI_IsReborn and SurvivorUI_IsReborn()
+				and "range" or (type(spell[4]) == "string" and spell[4] or "range")
+			local template = SP.REACH[kind] or SP.REACH.range
+			GameTooltip:AddLine(SurvivorUI_OTF(template, spell[3]), 1, 1, 1, 1)
 			if row.held then
 				local held, yards = false, nil
 				if SurvivorUI_SpellReach then
@@ -14284,7 +14460,14 @@ do
 		SP.Pill(row, nil)
 		local list = SP.SPELLS[class] or {}
 		for index = 1, table.getn(list) do
-			SP.Pill(row, list[index])
+			local spell = list[index]
+			-- Reborn's shared catalog also contains cooldown-only spells.
+			-- Offer only spells with a positive range in Spell-per-class;
+			-- keep Original's existing list behavior unchanged.
+			local yards = spell and tonumber(spell[3])
+			if not SurvivorUI_IsReborn() or spell[5] == true then
+				SP.Pill(row, spell)
+			end
 		end
 		table.insert(SP.rows, row)
 	end

@@ -15,7 +15,7 @@
 {"key":"heroic_throw","class":"warrior","id":57755,"name":"Heroic Throw","icon":"INV_Axe_66","school":1,"hit":100,"cooldown":4,"range":30,"legendary":true},
 {"key":"shield_wall","class":"warrior","id":871,"name":"Shield Wall","icon":"Ability_Warrior_ShieldWall","school":1,"hit":0,"cooldown":45,"range":0,"legendary":true},
 {"key":"victory_rush","class":"warrior","id":34428,"name":"Victory Rush","icon":"Ability_Warrior_Devastate","school":1,"hit":70,"cooldown":4,"range":10,"legendary":true},
-{"key":"consecration","class":"paladin","id":26573,"name":"Consecration","icon":"Spell_Holy_InnerFire","school":2,"hit":48,"cooldown":8,"range":0,"legendary":true},
+{"key":"consecration","class":"paladin","id":26573,"name":"Consecration","icon":"Spell_Holy_InnerFire","school":2,"hit":44,"cooldown":8,"range":0,"legendary":true},
 {"key":"exorcism","class":"paladin","id":879,"name":"Exorcism","icon":"Spell_Holy_Excorcism_02","school":2,"hit":170,"cooldown":3.5,"range":25,"legendary":true},
 {"key":"hammer_of_wrath","class":"paladin","id":24275,"name":"Hammer of Wrath","icon":"Ability_ThunderClap","school":2,"hit":67,"cooldown":1.6,"range":28,"legendary":true},
 {"key":"holy_shock","class":"paladin","id":20473,"name":"Holy Shock","icon":"Spell_Holy_SearingLight","school":2,"hit":130,"cooldown":3,"range":22,"legendary":true},
